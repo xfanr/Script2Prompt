@@ -20,19 +20,7 @@
       <div class="workspace">
         <header v-if="workspaceView !== 'preparation'" class="workspace-header" :class="{ 'is-library': workspaceView === 'library' }">
           <div class="workspace-header-left">
-            <section class="sidebar-brand">
-              <div class="brand-mark"><img :src="brandIconUrl" alt="Script2Prompt" /></div>
-              <div class="brand-text">
-                <strong>短剧工作台</strong>
-                <el-tooltip v-if="pendingResults.total > 0" placement="bottom">
-                  <template #content>
-                    <div v-for="description in pendingResults.descriptions" :key="description">{{ description }}</div>
-                  </template>
-                  <span class="brand-pending-results">{{ pendingResults.total }}</span>
-                </el-tooltip>
-                <span v-else>Script2Prompt</span>
-              </div>
-            </section>
+            <WorkspaceBrand :pending-results="pendingResults" />
             <nav v-if="workspaceView === 'editor' && activeEpisode" class="stage-page-title" aria-label="剧集导航">
               <el-button class="workspace-back-button" :icon="HomeBackIcon" aria-label="返回主页" title="返回主页" @click="returnToLibrary" />
               <el-dropdown class="stage-group-switch" trigger="click" popper-class="stage-title-switch-dropdown" @command="switchActiveEpisodeGroup">
@@ -159,20 +147,19 @@
                 <footer class="project-card-footer" @click.stop>
                   <div><span>整剧成本</span><strong>{{ card.totalCost }}</strong></div>
                   <div><span>平均单集</span><strong>{{ card.averageEpisodeCost }}</strong></div>
-                  <el-dropdown trigger="click" popper-class="project-card-dropdown" @command="card.group ? handleGroupCommand($event, card.group.id) : handleEpisodeCommand($event, card.episodes[0])">
-                    <el-button class="project-card-more sidebar-row-action-button" :icon="MoreOneIcon" text aria-label="更多操作" @click.stop />
-                    <template #dropdown>
-                      <el-dropdown-menu v-if="card.group">
-                        <el-dropdown-item command="summary" :icon="DataLine">数据</el-dropdown-item>
-                        <el-dropdown-item command="archive" :icon="ArchiveFolder">{{ card.group.archived ? '取消归档' : '归档' }}</el-dropdown-item>
-                        <el-dropdown-item command="delete" :icon="Delete">删除</el-dropdown-item>
-                      </el-dropdown-menu>
-                      <el-dropdown-menu v-else>
-                        <el-dropdown-item command="summary" :icon="DataAnalysis">数据</el-dropdown-item>
-                        <el-dropdown-item command="delete" :icon="Delete">删除</el-dropdown-item>
-                      </el-dropdown-menu>
-                    </template>
-                  </el-dropdown>
+                  <div class="project-card-actions">
+                    <el-button class="sidebar-row-action-button" :icon="card.group ? DataLine : DataAnalysis" text title="数据" aria-label="数据"
+                      @click.stop="card.group ? openGroupSummary(card.group.id) : handleEpisodeCommand('summary', card.episodes[0])" />
+                    <el-dropdown trigger="click" popper-class="project-card-dropdown" @command="card.group ? handleGroupCommand($event, card.group.id) : handleEpisodeCommand($event, card.episodes[0])">
+                      <el-button class="sidebar-row-action-button" :icon="MoreOneIcon" text aria-label="更多操作" @click.stop />
+                      <template #dropdown>
+                        <el-dropdown-menu>
+                          <el-dropdown-item v-if="card.group" command="archive" :icon="ArchiveFolder">{{ card.group.archived ? '取消归档' : '归档' }}</el-dropdown-item>
+                          <el-dropdown-item command="delete" :icon="Delete">删除</el-dropdown-item>
+                        </el-dropdown-menu>
+                      </template>
+                    </el-dropdown>
+                  </div>
                 </footer>
               </article>
               </template>
@@ -181,7 +168,12 @@
           </div>
         </main>
 
-        <ScriptPreparationWorkspace v-else-if="workspaceView === 'preparation' && preparationOwner.preparation" v-model="preparationBatch" :state="state" :group-id="preparationEpisode.groupId" :group-title="getEpisodeGroupTitle(preparationEpisode.groupId)" :saving="preparationSaving" @close="leavePreparation" @apply="applyPreparation" @add-material="openPreparationMaterialAdd" @edit-character="openPreparationCharacterEdit" @edit-scene="openPreparationSceneEdit" />
+        <ScriptPreparationWorkspace v-else-if="workspaceView === 'preparation' && preparationOwner.preparation"
+          v-model="preparationBatch" :state="state" :group-id="preparationEpisode.groupId" :group-title="getEpisodeGroupTitle(preparationEpisode.groupId)"
+          :applied-characters="assetsFor(state, preparationEpisode)" :saving="preparationSaving"
+          @close="leavePreparation" @apply="applyPreparation" @add-material="openPreparationMaterialAdd" @edit-character="openPreparationCharacterEdit" @edit-scene="openPreparationSceneEdit">
+          <template #brand><WorkspaceBrand :pending-results="pendingResults" /></template>
+        </ScriptPreparationWorkspace>
         <div v-else class="workspace-body">
         <aside class="sidebar">
             <section class="panel episode-panel material-library-panel" aria-label="素材库">
@@ -1348,7 +1340,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
-import brandIconUrl from './assets/angry-cat-brand.jpg'
+import WorkspaceBrand from './components/WorkspaceBrand.vue'
 import materialFolderIconUrl from '../folder.png'
 import GlobalConfigDialog from './components/GlobalConfigDialog.vue'
 import PointLedgerDialog from './components/PointLedgerDialog.vue'
@@ -3570,11 +3562,6 @@ function handleEpisodeCommand(command: string, episode: Episode) {
 }
 
 async function handleGroupCommand(command: string, groupId: string) {
-  if (command === 'summary') {
-    openGroupSummary(groupId)
-    return
-  }
-
   if (command === 'archive') {
     const group = state.episodeGroups.find((item) => item.id === groupId)
 
@@ -3719,7 +3706,7 @@ function openPreparationCharacterEdit(characterId: string) {
   materialDialogVisible.value = true
 }
 
-function openPreparationMaterialAdd(kind: MaterialKind, unitIds: string[], anchor: HTMLElement, selectAsDefault = false) {
+function openPreparationMaterialAdd(kind: MaterialKind, unitIds: string[], anchor: HTMLElement | null, selectAsDefault = false) {
   preparationMaterialTargetIds.value = unitIds
   selectNewPreparationSceneAsDefault.value = selectAsDefault
   materialDialogMode.value = 'add'
@@ -3785,7 +3772,7 @@ function commitPreparationMaterial() {
   const adding = materialDialogMode.value === 'add'
   const existing = adding ? undefined : batch.characters.find(asset => asset.name === editingMaterial.value!.value)!
   if (!name) { notify.warning('请输入角色名称'); return false }
-  if (batch.characters.some(asset => asset.id !== existing?.id && asset.name === name)) { notify.warning('本剧已存在同名角色，请使用“选择角色”'); return false }
+  if (batch.characters.some(asset => asset.id !== existing?.id && asset.name === name)) { notify.warning('本剧已存在同名角色'); return false }
   const asset: CharacterAsset = {
     ...(existing ?? createCharacterAsset(name)), name,
     appearanceDescription: materialCharacterAppearanceDraft.value.trim(),
@@ -3803,8 +3790,10 @@ function commitPreparationMaterial() {
     const notes = asset.outfits.map(outfit => outfit.note)
     if (notes.some(note => !note) || new Set(notes).size !== notes.length) { notify.warning('请填写不为空且不重复的服装备注'); return false }
   }
-  if (adding) batch.characters.push(asset)
-  else Object.assign(existing!, asset)
+  if (adding) {
+    batch.characters.push(asset)
+    batch.selectedCharacterId = asset.id
+  } else Object.assign(existing!, asset)
   for (const { episode, unit } of targets) {
     let usage = unit.characters.find(item => item.characterId === asset.id)
     if (!usage) { usage = { characterId: asset.id, voiceOnly: false, sourceNames: [], outfitId: null }; unit.characters.push(usage) }

@@ -522,7 +522,7 @@ html.dark .el-overlay {
   cursor: default;
 }
 
-.project-card-footer > div:not(.el-dropdown) {
+.project-card-footer > div:not(.project-card-actions) {
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -540,18 +540,22 @@ html.dark .el-overlay {
   font-variant-numeric: tabular-nums;
 }
 
-.project-card-footer > .el-dropdown {
-  margin-left: auto;
+.project-card-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
 }
 
-.project-card-more.el-button {
+.project-card-actions .el-button {
   opacity: 0;
   pointer-events: none;
 }
 
-.project-card:hover .project-card-more,
-.project-card:focus-within .project-card-more,
-.project-card-more[aria-expanded='true'] {
+.project-card:hover .project-card-actions .el-button,
+.project-card:focus-within .project-card-actions .el-button,
+.project-card-actions:has([aria-expanded='true']) .el-button {
   opacity: 1;
   pointer-events: auto;
 }
@@ -944,6 +948,10 @@ html.dark .episode-panel {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.stage-page-title > .el-dropdown {
+  font-size: inherit;
 }
 
 .stage-page-title > .stage-group-switch {

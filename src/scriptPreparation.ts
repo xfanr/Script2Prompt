@@ -12,7 +12,7 @@ import {
 import { normalizeSplitScriptText, splitBatchShotText } from './episodeScript'
 import { detectCharacters } from './prompt'
 import { characterAssetsFor, initializeSharedCharacters } from './sharedCharacters'
-import { reconcileTimingSegments } from './timing'
+import { analyzeTimingRange, reconcileTimingSegments } from './timing'
 import type {
   AppState,
   CharacterAsset,
@@ -614,6 +614,23 @@ export function preparationPending(batch: ScriptPreparation) {
     )
 }
 
+const PREPARATION_SHOT_LIMIT_SECONDS = 45
+
+export function preparedShotTiming(text: string, characterNames: string[]) {
+  return analyzeTimingRange(text, characterNames, [])
+}
+
+export function preparationUnsplitShots(batch: ScriptPreparation) {
+  const names = batch.characters.map(asset => asset.name)
+  return batch.episodes.filter(episode => episode.action !== 'skip').flatMap(episode =>
+    episode.units.flatMap(unit => unit.shots.flatMap((shot, index) =>
+      shot.text.trim() && preparedShotTiming(shot.text, names).totalSeconds > PREPARATION_SHOT_LIMIT_SECONDS
+        ? [{ episode, unit, shot, index }]
+        : [],
+    )),
+  )
+}
+
 export function preparationState(state: AppState, batch: ScriptPreparation, groupId: string | null, fallbackEpisodeId: string): AppState {
   const pending = preparationPending(batch)
   if (pending.length)
@@ -621,6 +638,9 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
   const selected = batch.episodes.filter((ep) => ep.action !== 'skip')
   if (!selected.length) throw new Error('请至少选择一个要应用的分集')
   if (new Set(selected.map((ep) => ep.number)).size !== selected.length) throw new Error('本批次集号重复，请先核对')
+  const unsplit = preparationUnsplitShots(batch)[0]
+  if (unsplit)
+    throw new Error(`分镜 ${unsplit.episode.number}-${unsplit.unit.unitNumber}-${unsplit.index + 1} 超过 ${PREPARATION_SHOT_LIMIT_SECONDS} 秒，请先拆分`)
   const next: AppState = JSON.parse(JSON.stringify(state))
   const assets: CharacterAsset[] = JSON.parse(JSON.stringify(batch.characters))
   const sourceShots = new Map(state.episodes.flatMap((ep) => ep.shots.map((shot) => [shot.id, shot] as const)))

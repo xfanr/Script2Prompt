@@ -7,7 +7,7 @@ import {
   createInitialState,
   createShot,
 } from '../src/defaults'
-import { analyzeScript, createPreparation, initialUnitScene, normalizeEpisodeUnits, normalizePreparation, parseCharacterBiographies, preparationPending, preparationState, scriptTime, setPreparedUnitScript, stripScriptMetadata } from '../src/scriptPreparation'
+import { analyzeScript, createPreparation, initialUnitScene, normalizeEpisodeUnits, normalizePreparation, parseCharacterBiographies, preparationPending, preparationState, preparationUnsplitShots, scriptTime, setPreparedUnitScript, stripScriptMetadata } from '../src/scriptPreparation'
 import { organizeScriptText } from '../src/episodeScript'
 import { extractDialogueText } from '../src/dialogue'
 import { normalizeAppState } from '../src/stateNormalization'
@@ -254,6 +254,28 @@ export async function runScriptPreparationTests() {
       for (const unit of ep.units) for (const usage of unit.characters) if (usage.characterId === role.id) usage.outfitId = 'original'
     assert(preparationPending(batch).length === 0, 'batch confirmation failed')
   })
+  await test('Only shots over 45 seconds in episodes being applied require splitting', () => {
+    const { state, group } = setup()
+    const existing = state.episodes[0]
+    existing.shots[0].text = '既有分镜'
+    const dialogue = (length: number) => `演员：${'好'.repeat(length)}`
+    const batch = analyzeScript([
+      '第1集', '1-1 日 内 客厅', dialogue(300),
+      '第2集', '2-1 日 内 客厅', dialogue(270), '2-2 日 内 客厅', dialogue(271),
+    ].join('\n'), state, group.id, [])
+    const unsplit = preparationUnsplitShots(batch)
+    assert(unsplit.length === 1 && unsplit[0].episode.number === 2 && unsplit[0].unit.unitNumber === 2, '45 seconds or a skipped episode blocked apply')
+    let failure = ''
+    try {
+      preparationState(state, batch, group.id, existing.id)
+    } catch (error) {
+      failure = String(error)
+    }
+    assert(failure.includes('2-2-1') && failure.includes('45 秒'), 'applying an unsplit shot was not blocked')
+    setPreparedUnitScript(unsplit[0].unit, `${dialogue(135)}\n---\n${dialogue(136)}`)
+    const applied = preparationState(state, batch, group.id, existing.id)
+    assert(applied.episodes.find(episode => episode.id === batch.episodes[1].episodeId)?.shots.length === 3, 'correctly split shots were not applied')
+  })
   await test('Existing episodes default to skip, retain shot IDs and reviews when explicitly updated', () => {
     const { state, group, role } = setup(),
       episode = state.episodes[0],
@@ -394,7 +416,7 @@ export async function runScriptPreparationTests() {
     const restored = normalizePreparation(legacy)!
     assert(!('mode' in restored) && restored.materialView === 'character', 'legacy unit view did not open by character')
     const shots = normalizePreparation({ ...JSON.parse(JSON.stringify(batch)), mode: 'shots' })!
-    assert(shots.materialView === 'shots' && !('mode' in shots), 'old shot workspace did not become a tab')
+    assert(shots.materialView === 'shots' && !('mode' in shots), 'old shot workspace did not map to the shot step')
     assert(JSON.stringify(restored.episodes) === JSON.stringify(batch.episodes), 'mode migration changed unit contents')
   })
   await test('Loading a draft renames its legacy default outfit without changing assignments', () => {

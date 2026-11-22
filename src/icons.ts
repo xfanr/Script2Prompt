@@ -1,7 +1,7 @@
 import { defineComponent, h, type Component } from 'vue'
 import {
-  AddFour, AdjacentItem, Attention, CategoryManagement, CheckOne, CheckSmall, CircleRightUp, CityOne,
-  CloseSmall, Copy, Crown, DataArrival, Delete as ParkDelete, DeleteThree, Down, DownloadTwo,
+  AddFour, AdjacentItem, Attention, Baby, CategoryManagement, CheckOne, CheckSmall, CircleRightUp, CityOne,
+  Close as ParkClose, CloseSmall, Copy, Creative, Crown, DataArrival, Delete as ParkDelete, DeleteThree, Down, DownloadTwo,
   ExpandDown, FileMusic as ParkFileMusic, FileRemoval, FileSuccess as ParkFileSuccess, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Lightning, Local, Logout, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
   FolderConversion as ParkFolderConversion, Paperclip, PeopleDeleteOne, PeoplePlusOne, Peoples, PlaybackProgress, Plus as ParkPlus, PreviewOpen, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingTwo,
   Slide, SlideTwo, SortTwo, SplitTurnDownRight as ParkSplitTurnDownRight, Star as ParkStar, SubtractSelection, SubtractSelectionOne, SunOne, Switch as ParkSwitch, Sync,
@@ -35,6 +35,7 @@ export const Check = icon(CheckSmall)
 export const CircleCheckFilled = icon(CheckOne, 'filled')
 export const Close = icon(CloseSmall)
 export const CloseBold = icon(CloseSmall)
+export const CloseIcon = icon(ParkClose)
 export const Coin = icon(Wallet)
 export const OverwriteIcon = icon(Format)
 export const OutfitDescriptionIcon = icon(Socks)
@@ -71,8 +72,10 @@ export const MainCharacter = icon(RightUser)
 export const Location = icon(CityOne)
 export const PositionReference = icon(Local)
 export const ScriptAnalysisIcon = icon(MovieBoard, 'filled', headerIconFill)
-export const PreparationCharacterIcon = icon(Peoples, 'filled', headerIconFill)
-export const PreparationShotIcon = icon(PlaybackProgress, 'filled', headerIconFill)
+export const PreparationScriptImportIcon = icon(Creative, 'filled', headerIconFill)
+export const PreparationCharacterImportIcon = icon(Baby, 'filled', headerIconFill)
+export const PreparationCharacterIcon = icon(Peoples, 'filled')
+export const PreparationShotIcon = icon(PlaybackProgress, 'filled')
 export const Microphone = icon(Voice)
 export const Moon = icon(ParkMoon)
 export const MoreFilled = icon(More, 'filled')
