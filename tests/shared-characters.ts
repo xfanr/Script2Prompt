@@ -35,9 +35,10 @@ export async function runSharedCharacterTests() {
     ])
     assert(assets[0].note === '原始', 'main character default note missing')
     assert(assets[1].note === '红色礼服' && assets[2].note === '', 'custom or supporting note replaced')
-    assert(characterAppearance(assets[0], first.id, first.shots[0]).referenceName === '林晚（原始）', 'appearance reference missing default note')
+    const appearance = characterAppearance(assets[0], first.id, first.shots[0])
+    assert(appearance.outfitName === '原始' && appearance.referenceName === '林晚', 'default outfit name should appear only in the UI')
     const detailed = composePrompt(config, first.shots[0], undefined, 8, assets, '11-1', 'detailed', '11-1', first.id)
-    assert(detailed.includes('[林晚（原始）.png]') && detailed.includes('[林晚.mp3]'), 'default note changed appearance or voice references incorrectly')
+    assert(detailed.includes('[林晚.png]') && !detailed.includes('（原始）') && detailed.includes('[林晚.mp3]'), 'default outfit or voice reference is incorrect')
   })
   test('only exact legacy names become the original outfit name', () => {
     const assets = normalizeCharacterAssets([
@@ -130,6 +131,25 @@ export async function runSharedCharacterTests() {
     assert(asset.outfits[0].appearanceDescription === '红裙[珍珠]', 'description was cleared')
     asset.outfits[0].appearanceDescriptionEnabled = true
   })
+  test('ensemble output always uses the selected outfit description instead of its name', () => {
+    const crowd = createCharacterAsset('宾客', '一群衣着各异的宾客', '', true)
+    const shot = createShot()
+    shot.characters = [{ ...createCharacterConfig(crowd.name, true), characterId: crowd.id, includeAppearance: false, voiceOnly: true }]
+    const output = (mode: 'basic' | 'detailed') => composePrompt(config, shot, undefined, 8, [crowd], '11-1', mode, '11-1', first.id)
+    for (const mode of ['basic', 'detailed'] as const) {
+      assert(output(mode).includes('宾客，一群衣着各异的宾客。'), 'ensemble description omitted while a legacy switch was off')
+    }
+    crowd.outfits = [
+      { id: 'ordinary', note: '日常款', appearanceDescription: '围坐交谈的熟客', appearanceDescriptionEnabled: false, units: [{ episodeId: first.id, unitNumber: shot.unitNumber }] },
+      { id: 'formal', note: '宴会款', appearanceDescription: '身穿深色礼服的宾客', appearanceDescriptionEnabled: false, units: [] },
+    ]
+    assert(output('detailed').includes('围坐交谈的熟客'), 'unit outfit description omitted')
+    shot.characters[0].outfitId = 'formal'
+    for (const mode of ['basic', 'detailed'] as const) {
+      const prompt = output(mode)
+      assert(prompt.includes('宾客，身穿深色礼服的宾客。') && !prompt.includes('宴会款') && !prompt.includes('围坐交谈') && !prompt.includes('宾客.mp3'), 'incorrect ensemble outfit or voice output')
+    }
+  })
   test('JSON and WebDAV preserve shared identity and outfits', () => {
     group.confirmedMaterialReferences = ['林晚.mp3', '林晚（红色礼服）.png']
     separate.confirmedMaterialReferences = ['独立.png']
@@ -208,7 +228,7 @@ export async function runSharedCharacterTests() {
     shot.characters = [{ ...createCharacterConfig('林晚'), characterId: localAsset.id }]
     const unit = [{ characterId: localAsset.id, voiceOnly: false, outfitId: 'skin-a', sourceNames: [] }]
     const resolve = () => characterAppearance(localAsset, first.id, shot, unit)
-    assert(resolve().unitOutfitName === '原始' && resolve().description === '衬衫', 'unit default missing')
+    assert(resolve().unitOutfitName === '原始' && resolve().description === '衬衫' && resolve().referenceName === '林晚', 'unit default missing or reference has a suffix')
     shot.characters[0].outfitId = 'skin-b'
     shot.characters[0].includeAppearance = true
     assert(resolve().referenceName === '林晚（礼服）' && !resolve().description && !resolve().appearanceEnabled, 'override bypassed outfit output gate')

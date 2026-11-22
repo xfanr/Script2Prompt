@@ -3,10 +3,16 @@
     :disabled="disabled" @command="emit('select', $event)" @visible-change="emit('visible-change', $event)">
     <slot />
     <template #dropdown>
-      <el-dropdown-menu class="character-add-menu" :class="{ 'has-three-columns': assets.length > 8 }">
+      <el-dropdown-menu class="character-add-menu">
         <template v-for="group in groups" :key="group.value">
           <li class="character-add-group-heading el-select-group__title" role="presentation">
-            <el-icon aria-hidden="true"><component :is="group.icon" /></el-icon><span>{{ group.label }}</span>
+            <span aria-hidden="true">{{ group.emoji }}</span><span>{{ group.label }}</span>
+            <div class="character-add-scopes">
+              <el-checkbox :model-value="scopes[group.value] === 'nearby'" size="small" :aria-label="`${group.label}邻集`"
+                @update:model-value="scopes[group.value] = $event ? 'nearby' : 'unit'" @click.stop>邻集</el-checkbox>
+              <el-checkbox :model-value="scopes[group.value] === 'drama'" size="small" :aria-label="`${group.label}全剧`"
+                @update:model-value="scopes[group.value] = $event ? 'drama' : 'unit'" @click.stop>全剧</el-checkbox>
+            </div>
           </li>
           <el-dropdown-item v-for="item in group.items" :key="item.id" :command="item.name">
             <span class="character-add-name" :title="item.name">{{ item.name }}</span>
@@ -19,18 +25,27 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import { MainCharacter, User, Grape } from '../icons'
-import type { CharacterAsset } from '../types'
+import { computed, reactive } from 'vue'
+import { characterAvailableInUnit } from '../characterScopes'
+import { characterTypeEmoji } from '../sharedCharacters'
+import type { CharacterAsset, CharacterUnit } from '../types'
 
-const props = defineProps<{ assets: CharacterAsset[]; disabled?: boolean }>()
+const props = defineProps<{ assets: CharacterAsset[]; unit: CharacterUnit; nearbyEpisodeIds: string[]; disabled?: boolean }>()
 const emit = defineEmits<{ select: [name: string]; 'visible-change': [visible: boolean] }>()
 const types = [
-  { value: 'main', label: '主角', icon: MainCharacter },
-  { value: 'ordinary', label: '配角', icon: User },
-  { value: 'ensemble', label: '群像', icon: Grape },
-]
-const groups = computed(() => types.map(group => ({ ...group, items: props.assets.filter(asset =>
-  (asset.isMain ? 'main' : asset.isEnsemble ? 'ensemble' : 'ordinary') === group.value,
-) })).filter(group => group.items.length))
+  { value: 'main', label: '主角' },
+  { value: 'ordinary', label: '配角' },
+  { value: 'ensemble', label: '群像' },
+] as const
+const scopes = reactive<Record<typeof types[number]['value'], 'unit' | 'nearby' | 'drama'>>({ main: 'unit', ordinary: 'unit', ensemble: 'unit' })
+const groups = computed(() => types.flatMap(group => {
+  const candidates = props.assets.filter(asset => (asset.isMain ? 'main' : asset.isEnsemble ? 'ensemble' : 'ordinary') === group.value)
+  if (!candidates.length) return []
+  const scope = scopes[group.value]
+  const items = candidates.filter(asset => {
+    if (scope === 'drama' || characterAvailableInUnit(asset, props.unit.episodeId, props.unit.unitNumber)) return true
+    return scope === 'nearby' && asset.availableUnits?.some(unit => props.nearbyEpisodeIds.includes(unit.episodeId))
+  })
+  return [{ ...group, emoji: characterTypeEmoji(candidates[0]), items }]
+}))
 </script>

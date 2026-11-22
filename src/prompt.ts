@@ -248,7 +248,7 @@ export function composeCharacterSettings(shot: Shot, characterAssets: CharacterA
       const name = character.name.trim()
       const asset = characterAssets.find((asset) => asset.id === character.characterId) ?? characterAssets.find((asset) => asset.name === character.name.trim())
       const appearance = asset ? characterAppearance(asset, episodeId, shot, unitCharacters) : null
-      const parts = character.voiceOnly ? [] : [asset?.isEnsemble ? name : `${name}的妆造是${resolveReferences ? ` [${appearance?.referenceName ?? name}] ` : '@'}`]
+      const parts = asset?.isEnsemble ? [name] : character.voiceOnly ? [] : [`${name}的妆造是${resolveReferences ? ` [${appearance?.referenceName ?? name}] ` : '@'}`]
       const appearanceDescription = appearance?.description.trim()
 
       if (appearanceDescription) {

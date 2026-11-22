@@ -1,11 +1,11 @@
 import { defineComponent, h, type Component } from 'vue'
 import {
-  AddFour, Attention, CategoryManagement, CheckOne, CheckSmall, CircleRightUp, CityOne,
-  CloseSmall, Copy, Crown, DataArrival, Delete as ParkDelete, Down, DownloadTwo,
-  Edit, ExpandDown, FileMusic as ParkFileMusic, FileRemoval, FileSuccess as ParkFileSuccess, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Gps, Lightning, Local, Logout, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
-  FolderConversion as ParkFolderConversion, PeopleDeleteOne, PeoplePlusOne, Peoples, PlaybackProgress, Plus as ParkPlus, PreviewOpen, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingTwo,
+  AddFour, AdjacentItem, Attention, CategoryManagement, CheckOne, CheckSmall, CircleRightUp, CityOne,
+  CloseSmall, Copy, Crown, DataArrival, Delete as ParkDelete, DeleteThree, Down, DownloadTwo,
+  ExpandDown, FileMusic as ParkFileMusic, FileRemoval, FileSuccess as ParkFileSuccess, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Lightning, Local, Logout, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
+  FolderConversion as ParkFolderConversion, Paperclip, PeopleDeleteOne, PeoplePlusOne, Peoples, PlaybackProgress, Plus as ParkPlus, PreviewOpen, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingTwo,
   Slide, SlideTwo, SortTwo, SplitTurnDownRight as ParkSplitTurnDownRight, Star as ParkStar, SubtractSelection, SubtractSelectionOne, SunOne, Switch as ParkSwitch, Sync,
-  UploadTwo, User as ParkUser, VipOne, Voice, VoiceOff, Wallet,
+  UploadTwo, User as ParkUser, VipOne, Voice, VoiceMessage, VoiceOff, Wallet, Write,
 } from '@icon-park/vue-next'
 import '@icon-park/vue-next/styles/index.css'
 
@@ -27,10 +27,11 @@ export const ArrowDown = icon(Down)
 export const ArrowRight = icon(Right)
 export const HomeBackIcon = icon(Logout)
 export const PointBalanceIcon = icon(Lightning, 'filled', headerIconFill)
+export const MaterialEpisodeViewIcon = icon(AdjacentItem)
+export const MaterialTypeViewIcon = icon(Paperclip)
 export const CategoryManagementIcon = icon(CategoryManagement)
 export const OrganizeScriptIcon = icon(FormatBrush)
 export const Check = icon(CheckSmall)
-export const CircleCheck = icon(CheckOne)
 export const CircleCheckFilled = icon(CheckOne, 'filled')
 export const Close = icon(CloseSmall)
 export const CloseBold = icon(CloseSmall)
@@ -42,12 +43,13 @@ export const CrownFilled = icon(Crown, 'filled')
 export const DataAnalysis = icon(SlideTwo)
 export const DataLine = icon(Slide)
 export const Delete = icon(ParkDelete)
+export const DeleteThreeIcon = icon(DeleteThree)
 export const DeleteCharacterIcon = icon(PeopleDeleteOne)
 export const Document = icon(SlideTwo)
 export const DocumentCopy = icon(RightSmallUp)
 export const DialogueTabIcon = icon(Message, 'filled', headerIconFill)
 export const Download = icon(DownloadTwo)
-export const EditPen = icon(Edit)
+export const WriteIcon = icon(Write)
 export const Expand = icon(ExpandDown)
 export const ProjectFolder = icon(SeoFolder, 'filled', headerIconFill)
 export const FolderConversion = icon(ParkFolderConversion)
@@ -65,13 +67,12 @@ export const Flag = icon(ParkFlag, 'filled')
 export const GoStart = icon(ParkGoStart)
 export const GoEnd = icon(ParkGoEnd)
 export const Grape = icon(Peoples)
-export const GrapeFilled = icon(Peoples, 'filled')
 export const MainCharacter = icon(RightUser)
-export const MainCharacterFilled = icon(RightUser, 'filled')
 export const Location = icon(CityOne)
-export const SceneReferenceIcon = icon(Gps, 'filled')
 export const PositionReference = icon(Local)
 export const ScriptAnalysisIcon = icon(MovieBoard, 'filled', headerIconFill)
+export const PreparationCharacterIcon = icon(Peoples, 'filled', headerIconFill)
+export const PreparationShotIcon = icon(PlaybackProgress, 'filled', headerIconFill)
 export const Microphone = icon(Voice)
 export const Moon = icon(ParkMoon)
 export const MoreFilled = icon(More, 'filled')
@@ -97,7 +98,8 @@ export const Switch = icon(ParkSwitch)
 export const Tickets = icon(DataArrival)
 export const Upload = icon(UploadTwo)
 export const User = icon(ParkUser)
-export const UserFilled = icon(ParkUser, 'filled')
 export const View = icon(PreviewOpen)
 export const VipFilled = icon(VipOne, 'filled')
+export const VoiceMessageIcon = icon(VoiceMessage)
+export const VoiceMessageFilled = icon(VoiceMessage, 'filled')
 export const WarningFilled = icon(Attention, 'filled')

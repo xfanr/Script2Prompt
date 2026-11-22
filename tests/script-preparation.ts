@@ -7,7 +7,7 @@ import {
   createInitialState,
   createShot,
 } from '../src/defaults'
-import { analyzeScript, createPreparation, normalizePreparation, parseCharacterBiographies, preparationPending, preparationState, scriptTime, setPreparedUnitScript, stripScriptMetadata } from '../src/scriptPreparation'
+import { analyzeScript, createPreparation, initialUnitScene, normalizeEpisodeUnits, normalizePreparation, parseCharacterBiographies, preparationPending, preparationState, scriptTime, setPreparedUnitScript, stripScriptMetadata } from '../src/scriptPreparation'
 import { organizeScriptText } from '../src/episodeScript'
 import { extractDialogueText } from '../src/dialogue'
 import { normalizeAppState } from '../src/stateNormalization'
@@ -80,6 +80,21 @@ export async function runScriptPreparationTests() {
   }
   const source =
     '第一集\n1-1 日 内 客厅\n人物：林晚\n林晚：你好。\n△林晚坐下。\n1-2 接1-1\n林晚：再见。\n第二集\n2-1 傍晚 外 医院/医院门口\n人物：林晚、护士2名\n林晚：到了。\n助理VO：车在门口。'
+  await test('Default scene restoration preserves imported and continued scenes through edits and loading', () => {
+    const { state, group } = setup()
+    const text = '第一集\n1-1 日 内 客厅\n△门开了。\n1-2 接1-1\n△门关了。\n1-3 夜 外 医院/路口\n△灯亮了。'
+    const batch = analyzeScript(text, state, group.id, [])
+    const units = batch.episodes[0].units
+    assert(units[0].initialDefaultScene?.name === '客厅' && units[1].initialDefaultScene?.name === '客厅', 'direct and continued scenes were not captured')
+    assert(units[2].initialDefaultScene === null, 'an ambiguous scene got an automatic default')
+    for (const unit of units.slice(0, 2)) unit.scenes[0].name = '会客室'
+    const loaded = normalizePreparation(JSON.parse(JSON.stringify(batch)))!.episodes[0].units
+    assert(initialUnitScene(loaded[0], loaded)?.name === '客厅' && initialUnitScene(loaded[1], loaded)?.name === '客厅', 'editing changed the captured default scene')
+    const legacy = loaded.map(({ initialDefaultScene, ...unit }) => unit)
+    assert(initialUnitScene(legacy[1], legacy)?.name === '客厅' && initialUnitScene(legacy[2], legacy) === null, 'old headings did not restore the original defaults')
+    const normalized = normalizeEpisodeUnits(loaded, state.episodes[0], [])
+    assert(normalized[0].initialDefaultScene?.space === '室内' && normalized[1].initialDefaultScene?.name === '客厅', 'workspace normalization lost the captured default scene')
+  })
   await test('Organizing imported units preserves metadata and original source while syncing all shot bodies', () => {
     const { state, group, role } = setup()
     const text = '第2集\n2-1 日 内 客厅\n人物：林晚\n△林晚坐下。\n林晚:你好......\n--- #备注#\n林晚:再见。\n2-2 夜 外 路口\n△林晚走过来。'
@@ -371,13 +386,13 @@ export async function runScriptPreparationTests() {
       'manual unit role disappeared',
     )
   })
-  await test('Merged material review restores legacy script-mode drafts without changing their contents', () => {
+  await test('Legacy unit views open by character without changing imported contents', () => {
     const { state, group, role } = setup()
     const batch = analyzeScript(source, state, group.id, [role])
-    assert(batch.materialView === 'unit', 'new draft did not open material review')
-    const legacy = { ...JSON.parse(JSON.stringify(batch)), mode: 'script', materialView: 'character' }
+    assert(batch.materialView === 'character', 'new import did not open by character')
+    const legacy = { ...JSON.parse(JSON.stringify(batch)), mode: 'script', materialView: 'unit' }
     const restored = normalizePreparation(legacy)!
-    assert(!('mode' in restored) && restored.materialView === 'character', 'legacy review mode was not merged')
+    assert(!('mode' in restored) && restored.materialView === 'character', 'legacy unit view did not open by character')
     const shots = normalizePreparation({ ...JSON.parse(JSON.stringify(batch)), mode: 'shots' })!
     assert(shots.materialView === 'shots' && !('mode' in shots), 'old shot workspace did not become a tab')
     assert(JSON.stringify(restored.episodes) === JSON.stringify(batch.episodes), 'mode migration changed unit contents')

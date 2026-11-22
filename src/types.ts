@@ -288,6 +288,7 @@ export interface EpisodeUnit {
   scriptText: string
   scenes: SceneAsset[]
   defaultSceneKey: string | null
+  initialDefaultScene?: SceneAsset | null
   characters: UnitCharacter[]
 }
 
@@ -312,7 +313,7 @@ export interface ScriptPreparation {
   episodes: PreparedEpisode[]
   characters: CharacterAsset[]
   aliases: { name: string; targetId: string | null }[]
-  materialView: 'unit' | 'character' | 'shots'
+  materialView: 'character' | 'shots'
   selectedUnitId: string | null
   selectedCharacterId: string | null
 }

@@ -138,6 +138,32 @@ export function parseSceneHeading(heading: string): { scenes: SceneAsset[]; cast
   return { scenes, cast, continuation: null, issues }
 }
 
+function defaultSceneFromHeading(parsed: ReturnType<typeof parseSceneHeading>) {
+  return parsed.scenes.length === 1 && !parsed.issues.length ? parsed.scenes[0] : null
+}
+
+export function initialUnitScene(unit: EpisodeUnit, units: EpisodeUnit[]): SceneAsset | null {
+  if (unit.initialDefaultScene !== undefined) return unit.initialDefaultScene
+  const known = new Map<string, SceneAsset | null>()
+  for (const item of units) {
+    const heading = item.sourceHeading?.trim() ?? ''
+    const numbered = heading.match(sceneNumberPattern)
+    const parsed = parseSceneHeading(numbered?.[3] ?? heading)
+    const scene = item.initialDefaultScene !== undefined ? item.initialDefaultScene
+      : parsed.continuation ? known.get(parsed.continuation) ?? null : defaultSceneFromHeading(parsed)
+    if (item === unit) return scene
+    if (numbered) known.set(`${Number(numbered[1])}-${Number(numbered[2])}`, scene)
+  }
+  return null
+}
+
+function normalizeInitialScene(value: unknown): SceneAsset | null | undefined {
+  if (value === null) return null
+  const scene = value as Partial<SceneAsset> | undefined
+  if (typeof scene?.name !== 'string') return undefined
+  return { name: scene.name, time: scriptTime(scene.time ?? ''), space: scene.space === '室外' || scene.space === '无' ? scene.space : '室内' }
+}
+
 function castNames(text: string) {
   const entries: string[] = []
   let current = '',
@@ -246,6 +272,7 @@ export function legacyEpisodeUnits(episode: Episode, assets: CharacterAsset[]): 
         .join('\n'),
       scenes,
       defaultSceneKey: scenes[0] ? sceneAssetKey(scenes[0]) : null,
+      initialDefaultScene: scenes[0] ? { ...scenes[0] } : null,
       characters,
     }
   })
@@ -272,6 +299,7 @@ export function normalizeEpisodeUnits(value: unknown, episode: Episode, assets: 
             }))
         : [],
       defaultSceneKey: typeof unit.defaultSceneKey === 'string' ? unit.defaultSceneKey : null,
+      initialDefaultScene: normalizeInitialScene(unit.initialDefaultScene),
       characters: Array.isArray(unit.characters)
         ? unit.characters
             .filter((c: any) => c && typeof c.characterId === 'string')
@@ -306,7 +334,7 @@ export function normalizePreparation(value: unknown): ScriptPreparation | null {
     return null
   batch.aliases = Array.isArray(batch.aliases) ? batch.aliases : []
   const legacy = batch as ScriptPreparation & { mode?: string }
-  batch.materialView = legacy.mode === 'shots' || batch.materialView === 'shots' ? 'shots' : batch.materialView === 'character' ? 'character' : 'unit'
+  batch.materialView = legacy.mode === 'shots' || batch.materialView === 'shots' ? 'shots' : 'character'
   delete legacy.mode
   batch.selectedUnitId = typeof batch.selectedUnitId === 'string' ? batch.selectedUnitId : (batch.episodes[0]?.units[0]?.id ?? null)
   batch.selectedCharacterId = typeof batch.selectedCharacterId === 'string' ? batch.selectedCharacterId : null
@@ -319,6 +347,7 @@ export function normalizePreparation(value: unknown): ScriptPreparation | null {
     ep.units.forEach((u) => {
       u.issues ??= []
       if (typeof u.initialNumber !== 'string' || !/^\d+-\d+$/.test(u.initialNumber)) u.initialNumber = `${ep.number}-${u.unitNumber}`
+      u.initialDefaultScene = normalizeInitialScene(u.initialDefaultScene)
       delete (u as PreparedUnit & { confirmed?: boolean }).confirmed
     })
   })
@@ -350,7 +379,7 @@ export function createPreparation(state: AppState, episode: Episode): ScriptPrep
     episodes: prepared,
     characters,
     aliases: [],
-    materialView: 'unit',
+    materialView: 'character',
     selectedUnitId: prepared.find((ep) => ep.episodeId === episode.id)?.units[0]?.id ?? null,
     selectedCharacterId: null,
   }
@@ -447,7 +476,7 @@ export function analyzeScript(
     }
     let unit: PreparedUnit | null = null,
       intro: string[] = []
-    const knownScenes = new Map<string, { scenes: SceneAsset[]; defaultSceneKey: string | null }>()
+    const knownScenes = new Map<string, PreparedUnit>()
     for (const original of chunk.lines) {
       const line = original.trim()
       if (/^第\s*[\d０-９一二三四五六七八九十百零〇两]+\s*集/.test(line) && !unit) continue
@@ -455,6 +484,7 @@ export function analyzeScript(
       const bare = bareScenePattern.test(line)
       if (numbered || bare) {
         const parsed = parseSceneHeading(numbered?.[3] ?? line)
+        const initialScene = defaultSceneFromHeading(parsed)
         const old = existing?.units.find((u) => u.unitNumber === prepared.units.length + 1)
         unit = {
           id: old?.id ?? createId('unit'),
@@ -463,7 +493,8 @@ export function analyzeScript(
           sourceHeading: line,
           scriptText: '',
           scenes: parsed.scenes,
-          defaultSceneKey: parsed.scenes.length === 1 && !parsed.issues.length ? sceneAssetKey(parsed.scenes[0]) : null,
+          defaultSceneKey: initialScene ? sceneAssetKey(initialScene) : null,
+          initialDefaultScene: initialScene ? { ...initialScene } : null,
           characters: [],
           shots: [],
           issues: [...parsed.issues],
@@ -474,6 +505,7 @@ export function analyzeScript(
           if (source) {
             unit.scenes = JSON.parse(JSON.stringify(source.scenes))
             unit.defaultSceneKey = source.defaultSceneKey
+            unit.initialDefaultScene = source.initialDefaultScene ? { ...source.initialDefaultScene } : null
           } else unit.issues.push(`未找到承接场次 ${parsed.continuation}，请补充场景`)
         }
         if (numbered) knownScenes.set(`${Number(numbered[1])}-${Number(numbered[2])}`, unit)
@@ -493,6 +525,7 @@ export function analyzeScript(
         scriptText: intro.join('\n').trim(),
         scenes: [],
         defaultSceneKey: null,
+        initialDefaultScene: null,
         characters: [],
         shots: [],
         issues: ['未识别到场次标题，请核对单元边界'],
@@ -562,7 +595,7 @@ export function analyzeScript(
     episodes,
     characters,
     aliases,
-    materialView: 'unit',
+    materialView: 'character',
     selectedUnitId: episodes[0]?.units[0]?.id ?? null,
     selectedCharacterId: null,
   }
@@ -575,7 +608,7 @@ export function preparationPending(batch: ScriptPreparation) {
       ep.units.flatMap((unit) =>
         unit.characters.flatMap((usage) => {
           const asset = batch.characters.find((asset) => asset.id === usage.characterId)!
-          return asset && !usage.voiceOnly && !asset.isEnsemble && !usage.outfitId ? [{ episode: ep, unit, asset }] : []
+          return asset && !usage.outfitId && (asset.isEnsemble ? asset.outfits.length > 1 : !usage.voiceOnly) ? [{ episode: ep, unit, asset }] : []
         }),
       ),
     )
@@ -662,7 +695,7 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
             ...(current ?? createCharacterConfig(name)),
             characterId: asset.id,
             name,
-            voiceOnly: usage.voiceOnly,
+            voiceOnly: !asset.isEnsemble && usage.voiceOnly,
             includeVoice:
               !asset.isEnsemble && (usage.voiceOnly || current?.includeVoice || detected.some((c) => c.name === name && c.includeVoice)),
           }
@@ -685,7 +718,7 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
         if (!usage) continue
         if (!asset.isMain && !asset.availableUnits?.some((u) => u.episodeId === episode.id && u.unitNumber === unit.unitNumber))
           (asset.availableUnits ??= []).push({ episodeId: episode.id, unitNumber: unit.unitNumber })
-        if (!usage.voiceOnly && asset.outfits.length > 1) {
+        if ((asset.isEnsemble || !usage.voiceOnly) && asset.outfits.length > 1) {
           const outfit = asset.outfits.find((o) => o.id === usage.outfitId) ?? (usage.outfitId === 'original' ? asset.outfits[0] : null)
           if (outfit) outfit.units.push({ episodeId: episode.id, unitNumber: unit.unitNumber })
         }

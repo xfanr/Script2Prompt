@@ -38,7 +38,7 @@ export async function runCharacterVoiceTests() {
     episode.characters = [createCharacterAsset('村民们', '男女老少，穿着各异', '不应输出的音色')]
     episode.shots[0].characters = [createCharacterConfig('村民们', true)]
     episode.characters[0].appearanceDescriptionEnabled = false
-    assert(composeCharacterSettings(episode.shots[0], episode.characters) === '村民们。', 'disabled ensemble description rendered')
+    assert(composeCharacterSettings(episode.shots[0], episode.characters) === '村民们，男女老少，穿着各异。', 'legacy switch suppressed the required ensemble description')
     episode.characters[0].appearanceDescriptionEnabled = true
     assert(composeCharacterSettings(episode.shots[0], episode.characters) === '村民们，男女老少，穿着各异。', 'ensemble output incorrect')
     episode.shots[0].characters[0].statusText = '站在广场上'

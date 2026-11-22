@@ -4,15 +4,13 @@
       <div>
         <el-button class="workspace-back-button" :icon="HomeBackIcon" aria-label="返回工作区" @click="emit('close')" /><strong>{{ groupTitle }}</strong>
       </div>
-      <nav v-if="current" class="preparation-material-tabs" role="tablist" aria-label="素材核对方式"
+      <nav v-if="current" class="preparation-material-tabs workbench-menu workbench-switch-menu" role="tablist" aria-label="素材核对方式"
         @keydown.left.prevent="moveMaterialTab(-1, $event)" @keydown.right.prevent="moveMaterialTab(1, $event)"
         @keydown.home.prevent="selectMaterialTab('character', $event)" @keydown.end.prevent="selectMaterialTab('shots', $event)">
-        <button id="preparation-character-tab" type="button" role="tab" aria-controls="preparation-character-pane" :aria-selected="batch.materialView === 'character'"
-          :tabindex="batch.materialView === 'character' ? 0 : -1" data-material-view="character" @click="batch.materialView = 'character'">按角色</button>
-        <button id="preparation-unit-tab" type="button" role="tab" aria-controls="preparation-unit-pane" :aria-selected="batch.materialView === 'unit'"
-          :tabindex="batch.materialView === 'unit' ? 0 : -1" data-material-view="unit" @click="batch.materialView = 'unit'">按单元</button>
-        <button id="preparation-shots-tab" type="button" role="tab" aria-controls="preparation-shots-pane" :aria-selected="batch.materialView === 'shots'"
-          :tabindex="batch.materialView === 'shots' ? 0 : -1" data-material-view="shots" @click="batch.materialView = 'shots'">拆分镜</button>
+        <el-button id="preparation-character-tab" size="large" text :icon="PreparationCharacterIcon" role="tab" aria-controls="preparation-character-pane" :aria-selected="batch.materialView === 'character'"
+          :tabindex="batch.materialView === 'character' ? 0 : -1" data-material-view="character" @click="batch.materialView = 'character'">按角色</el-button>
+        <el-button id="preparation-shots-tab" size="large" text :icon="PreparationShotIcon" role="tab" aria-controls="preparation-shots-pane" :aria-selected="batch.materialView === 'shots'"
+          :tabindex="batch.materialView === 'shots' ? 0 : -1" data-material-view="shots" @click="batch.materialView = 'shots'">拆分镜</el-button>
       </nav>
       <div>
         <el-link v-if="pending.length" type="warning" underline="never" @click="showPending">{{ pending.length }} 项服装待分配</el-link>
@@ -118,7 +116,7 @@
                 <el-form-item label="单元号">
                   <el-input v-model="unitNumberDraft" placeholder="26-1" aria-label="单元号"
                     @blur="updateUnitNumber(unitNumberDraft)" @keydown.enter.prevent="updateUnitNumber(unitNumberDraft)">
-                    <template #append><el-button aria-label="还原单元号" title="还原初始识别的单元号" @mousedown.prevent
+                    <template #append><el-button :disabled="unitNumberDraft === current.unit.initialNumber" aria-label="还原单元号" title="还原初始识别的单元号" @mousedown.prevent
                       @click="updateUnitNumber(current.unit.initialNumber)">还原</el-button></template>
                   </el-input>
                 </el-form-item>
@@ -132,15 +130,37 @@
                       </el-tooltip>
                     </span>
                   </template>
-                  <el-select :model-value="current.unit.defaultSceneKey" clearable placeholder="待选择" aria-label="单元默认场景" @change="setDefaultScene"
-                    ><el-option
-                      v-for="scene in reviewScenes"
-                      :key="sceneAssetKey(scene)"
-                      class="single-choice-option"
-                      :disabled="sceneAssetKey(scene) === current.unit.defaultSceneKey"
-                      :value="sceneAssetKey(scene)"
-                      :label="sceneLabel(scene)" /></el-select
-                ></el-form-item>
+                  <div class="preparation-default-scene el-input el-input-group el-input-group--append">
+                    <el-dropdown ref="defaultSceneDropdown" trigger="click" placement="bottom-start" max-height="min(320px, calc(100vh - 24px))"
+                      @command="command => command === 'add' ? openDefaultSceneEditor() : setDefaultScene(command)">
+                      <button ref="defaultSceneTrigger" type="button" class="preparation-default-scene-trigger" aria-label="单元默认场景">
+                        <span :class="{ 'is-pending': !currentDefaultScene }" :title="currentDefaultScene ? sceneLabel(currentDefaultScene) : undefined">{{ currentDefaultScene ? sceneLabel(currentDefaultScene) : '待定场景' }}</span>
+                        <el-icon><ArrowDown /></el-icon>
+                      </button>
+                      <template #dropdown>
+                        <el-dropdown-menu class="preparation-default-scene-menu">
+                          <el-dropdown-item class="preparation-default-scene-option" command="" :class="{ active: !currentDefaultScene }">
+                            <span>待定场景</span><el-icon v-if="!currentDefaultScene" class="preparation-default-scene-check" aria-hidden="true"><Check /></el-icon>
+                          </el-dropdown-item>
+                          <el-dropdown-item v-for="scene in reviewScenes" :key="sceneAssetKey(scene)" class="preparation-default-scene-option"
+                            :class="{ active: sceneAssetKey(scene) === current.unit.defaultSceneKey }" :command="sceneAssetKey(scene)">
+                            <span :title="sceneLabel(scene)">{{ sceneLabel(scene) }}</span>
+                            <el-icon v-if="sceneAssetKey(scene) === current.unit.defaultSceneKey" class="preparation-default-scene-check" aria-hidden="true"><Check /></el-icon>
+                            <el-button class="sidebar-row-action-button" :icon="WriteIcon" text size="small" :title="`修改${scene.name}`" :aria-label="`修改场景${sceneLabel(scene)}`"
+                              @click.stop="openDefaultSceneEditor(scene)" @keydown.stop />
+                          </el-dropdown-item>
+                          <el-dropdown-item class="preparation-default-scene-add" command="add" divided @click.stop>
+                            <span class="preparation-default-scene-add-label"><el-icon aria-hidden="true"><AddIcon /></el-icon><span>添加场景</span></span>
+                          </el-dropdown-item>
+                        </el-dropdown-menu>
+                      </template>
+                    </el-dropdown>
+                    <div class="el-input-group__append">
+                      <el-button :disabled="!canRestoreDefaultScene" aria-label="还原默认场景"
+                        title="还原导入时识别的默认场景" @click="restoreDefaultScene">还原</el-button>
+                    </div>
+                  </div>
+                </el-form-item>
               </el-form>
 
               <div class="preparation-section-heading preparation-heading-actions">
@@ -160,82 +180,45 @@
 
             </section>
             <section class="preparation-surface preparation-material-content" aria-label="素材核对内容">
-              <div v-show="batch.materialView === 'unit'" id="preparation-unit-pane" role="tabpanel" aria-labelledby="preparation-unit-tab" class="preparation-unit-pane">
-                <section class="preparation-roles">
-                  <div class="preparation-section-heading">
-                    <div class="preparation-unit-title"><h2>本单元角色</h2><span class="secondary">{{ current.episode.number }}-{{ current.unit.unitNumber }}</span></div>
-                    <PreparationMaterialMenu kind="characters" :characters="availableCharacters(targets.map(item => item.unit.id))" :scenes="[]" :disabled="!targets.length"
-                      @create="emit('add-material', 'characters', targets.map(item => item.unit.id), $event)" @select="selectCharacter($event, targets.map(item => item.unit.id))">
-                      <el-link :icon="AddIcon" underline="never" :disabled="!targets.length" aria-label="添加本单元角色">添加</el-link>
-                    </PreparationMaterialMenu>
-                  </div>
-                  <div class="preparation-role-list" aria-label="单元角色列表">
-                    <article v-for="usage in unitCharacters" :key="usage.characterId" class="material-card has-references is-compact preparation-role-row">
-                      <template v-if="assetFor(usage.characterId)">
-                        <div class="material-card-summary">
-                          <div class="material-card-meta">
-                            <span class="material-card-type" aria-label="角色">🙂</span>
-                            <CharacterTypeMenu :character="assetFor(usage.characterId)!" />
-                          </div>
-                          <div class="material-card-name-area"><span class="material-card-name" :title="assetFor(usage.characterId)!.name">{{ assetFor(usage.characterId)!.name }}</span></div>
-                        </div>
-                        <div class="preparation-role-choice">
-                          <span v-if="assetFor(usage.characterId)!.isEnsemble" class="secondary">群像不分配服装</span
-                          ><el-select
-                            v-else
-                            :disabled="usage.voiceOnly"
-                            v-model="usage.outfitId"
-                            clearable
-                            placeholder="待分配"
-                            :aria-label="`${assetFor(usage.characterId)!.name}单元服装`"
-                            ><el-option
-                              v-for="outfit in outfitOptions(assetFor(usage.characterId)!)"
-                              :key="outfit.id"
-                              class="single-choice-option"
-                              :disabled="outfit.id === usage.outfitId"
-                              :value="outfit.id"
-                              :label="outfit.note || '未命名服装'"
-                          /></el-select>
-                          <el-checkbox v-model="usage.voiceOnly">仅音色</el-checkbox>
-                        </div>
-                        <div class="preparation-role-actions">
-                          <el-button :icon="Delete" text aria-label="移除单元角色" @click="current!.unit.characters = current!.unit.characters.filter(c => c !== usage)" />
-                        </div>
-                      </template>
-                    </article>
-                  </div>
-                </section>
-
-              </div>
               <div v-show="batch.materialView === 'character'" id="preparation-character-pane" role="tabpanel" aria-labelledby="preparation-character-tab" class="preparation-person-pane">
+                <h2>角色管理</h2>
                 <div class="preparation-character-tabs">
                   <el-button
                     v-for="asset in visibleCharacters"
                     :key="asset.id"
                     :type="selectedCharacter?.id === asset.id ? 'primary' : 'default'"
+                    :aria-pressed="selectedCharacter?.id === asset.id"
+                    :title="asset.name"
                     plain
                     round
-                    @click="
-                      batch.selectedCharacterId = asset.id;
-                      assignment = []
-                    "
-                    >{{ asset.name }}<span class="secondary">{{ roleType(asset) }}</span></el-button
+                    @click="batch.selectedCharacterId = asset.id"
                   >
+                    <span class="preparation-character-tab-emoji" aria-hidden="true">{{ characterTypeEmoji(asset) }}</span>
+                    <span class="preparation-character-tab-name">{{ asset.name }}</span>
+                  </el-button>
                 </div>
 
                 <template v-if="selectedCharacter">
-                  <section class="material-card has-references preparation-person-card">
-                    <div class="material-card-summary">
-                      <div class="material-card-meta">
-                        <span class="material-card-type" aria-label="角色">🙂</span>
-                        <CharacterTypeMenu :character="selectedCharacter" />
+                  <section class="material-card preparation-person-card">
+                    <header class="preparation-person-heading">
+                      <div class="material-card-name-area">
+                        <span class="material-card-type" aria-hidden="true">{{ characterTypeEmoji(selectedCharacter) }}</span>
+                        <span class="material-card-name" :title="selectedCharacter.name">{{ selectedCharacter.name }}</span>
+                        <div class="material-card-meta">
+                          <CharacterTypeMenu :character="selectedCharacter" hide-emoji />
+                        </div>
                       </div>
-                      <div class="material-card-name-area"><span class="material-card-name" :title="selectedCharacter.name">{{ selectedCharacter.name }}</span></div>
-                    </div>
-                    <el-button class="preparation-person-edit" :icon="EditPen" text size="small" aria-label="修改角色资料" @click="emit('edit-character', selectedCharacter.id)">修改</el-button>
+                      <el-button :icon="WriteIcon" link size="small" @click="emit('edit-character', selectedCharacter.id)">编辑</el-button>
+                    </header>
                     <el-form class="preparation-person-fields" label-position="top">
-                      <CharacterUnitAssignment v-model="assignment" class="preparation-character-assignment" button-size="default" :units="assignmentUnits" :outfits="outfitOptions(selectedCharacter).map(outfit => ({ id: outfit.id, note: outfit.note || '未命名服装' }))"
-                        :disabled="selectedCharacter.isEnsemble" @assign="assignOutfit" @add-outfit="addOutfit" />
+                      <CharacterUnitAssignment :units="assignmentUnits" :active-outfit-id="activeOutfitId" @assign-units="assignOutfit">
+                        <template #label-actions>
+                          <AddOutfitButton :names="assignmentOutfits.map(outfit => outfit.note)" link @add="addOutfit" />
+                        </template>
+                        <template #picker>
+                          <CharacterOutfitPicker v-model="activeOutfitId" :outfits="assignmentOutfits" />
+                        </template>
+                      </CharacterUnitAssignment>
                     </el-form>
                   </section>
 
@@ -262,26 +245,42 @@
                   </div>
                 </aside>
                 <section v-if="selectedShot" class="preparation-shot-config">
-                  <div class="preparation-section-heading preparation-heading-actions"><h2>分镜 {{ current.episode.number }}-{{ current.unit.unitNumber }}-{{ current.unit.shots.indexOf(selectedShot) + 1 }}</h2><el-link underline="never" @click="followUnit">全部跟随</el-link></div>
+                  <div class="preparation-section-heading preparation-heading-actions">
+                    <h2>分镜 {{ current.episode.number }}-{{ current.unit.unitNumber }}-{{ current.unit.shots.indexOf(selectedShot) + 1 }}</h2>
+                    <el-link underline="never" @click="followUnit">全部跟随</el-link>
+                    <el-dropdown class="preparation-shot-remove" trigger="click" :disabled="!shotCharacterRows.length" @command="removeUnitCharacter">
+                      <el-button :icon="DeleteThreeIcon" link title="从本单元移除角色" aria-label="从本单元移除角色" :disabled="!shotCharacterRows.length" />
+                      <template #dropdown>
+                        <el-dropdown-menu>
+                          <el-dropdown-item v-for="{ asset } in shotCharacterRows" :key="asset.id" :command="asset.id">{{ asset.name }}</el-dropdown-item>
+                        </el-dropdown-menu>
+                      </template>
+                    </el-dropdown>
+                  </div>
                   <div class="preparation-role-list" aria-label="分镜场景角色列表">
                     <article class="material-card has-references is-compact preparation-role-row">
-                      <span class="preparation-shot-scene-name">📍 场景</span>
+                      <span class="preparation-shot-scene-name">🧭 场景</span>
                       <el-select :model-value="selectedShotSceneKey" :empty-values="[null, undefined]" placeholder="跟随单元" aria-label="准备分镜场景" @change="setShotScene">
                         <el-option class="single-choice-option" value="" label="跟随单元" :disabled="!selectedShotSceneKey" />
                         <el-option v-for="scene in current.unit.scenes" :key="sceneAssetKey(scene)" class="single-choice-option" :disabled="sceneAssetKey(scene) === selectedShotSceneKey" :value="sceneAssetKey(scene)" :label="sceneLabel(scene)" />
                       </el-select>
                     </article>
                     <article v-for="{ usage, asset, selection } in shotCharacterRows" :key="usage.characterId" class="material-card has-references is-compact preparation-role-row">
-                      <div class="material-card-summary">
-                        <div class="material-card-meta"><span class="material-card-type" aria-label="角色">🙂</span><CharacterTypeMenu :character="asset" /></div>
-                        <div class="material-card-name-area"><span class="material-card-name" :title="asset.name">{{ asset.name }}</span></div>
+                      <div class="material-card-name-area">
+                        <span class="material-card-type" aria-hidden="true">{{ characterTypeEmoji(asset) }}</span>
+                        <span class="material-card-name" :title="asset.name">{{ asset.name }}</span>
+                        <div class="material-card-meta"><CharacterTypeMenu :character="asset" hide-emoji /></div>
                       </div>
-                      <span v-if="asset.isEnsemble" class="secondary">群像不分配服装</span>
-                      <el-select v-else :disabled="usage.voiceOnly" :model-value="selection.value" :empty-values="[null, undefined]" :aria-label="`${asset.name}分镜服装`" @change="id => setShotOutfit(usage.characterId, id)">
-                        <template #label>{{ selection.label }}</template>
-                        <el-option v-for="outfit in selection.options" :key="outfit.value" class="single-choice-option" :disabled="outfit.disabled" :value="outfit.value" :label="outfit.label">{{ outfit.label }}{{ outfit.value === '' ? ' · 跟随单元' : '' }}</el-option>
-                      </el-select>
-                      <span v-if="usage.voiceOnly" class="secondary">仅音色</span>
+                      <div class="preparation-shot-outfit" :class="{ 'el-input el-input-group el-input-group--append': !asset.isEnsemble }">
+                        <el-select :disabled="usage.voiceOnly && !asset.isEnsemble" :model-value="selection.value" :empty-values="[null, undefined]" :aria-label="`${asset.name}分镜服装`" @change="id => setShotOutfit(usage.characterId, id)">
+                          <template #label>{{ selection.label }}</template>
+                          <el-option v-for="outfit in selection.options" :key="outfit.value" class="single-choice-option" :disabled="outfit.disabled" :value="outfit.value" :label="outfit.label">{{ outfit.label }}{{ outfit.value === '' ? ' · 跟随单元' : '' }}</el-option>
+                        </el-select>
+                        <div v-if="!asset.isEnsemble" class="el-input-group__append" :class="{ 'is-voice-only': usage.voiceOnly }" title="作用于整个单元">
+                          <el-button class="preparation-shot-voice-toggle" :aria-label="`${asset.name}在本单元仅音色`" :aria-pressed="usage.voiceOnly"
+                            @click="usage.voiceOnly = !usage.voiceOnly">仅音色</el-button>
+                        </div>
+                      </div>
                     </article>
                   </div>
                 </section>
@@ -317,7 +316,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import type { InputInstance } from 'element-plus'
+import type { DropdownInstance, InputInstance } from 'element-plus'
 import {
   createCharacterAsset,
   createCharacterConfig,
@@ -325,26 +324,35 @@ import {
   createId,
   createSceneConfig,
   createShot,
+  DEFAULT_ENSEMBLE_APPEARANCE_TEMPLATE,
   DEFAULT_OUTFIT_NAME,
   sceneAssetKey,
 } from '../defaults'
-import { analyzeScript, legacyEpisodeUnits, outfitOptions, parseCharacterBiographies, preparationPending, setPreparedUnitScript, stripScriptMetadata } from '../scriptPreparation'
+import { analyzeScript, initialUnitScene, legacyEpisodeUnits, outfitOptions, parseCharacterBiographies, preparationPending, setPreparedUnitScript, stripScriptMetadata } from '../scriptPreparation'
 import { normalizeSplitScriptText, organizeScriptText, splitBatchShotText } from '../episodeScript'
 import { detectCharacters } from '../prompt'
 import { analyzeTimingRange } from '../timing'
-import { HomeBackIcon, AddIcon, EditPen, Delete, OrganizeScriptIcon, WarningFilled } from '../icons'
+import { HomeBackIcon, AddIcon, ArrowDown, Check, DeleteThreeIcon, OrganizeScriptIcon, PreparationCharacterIcon, PreparationShotIcon, WarningFilled, WriteIcon } from '../icons'
 import PreparationUnitActions from './PreparationUnitActions.vue'
-import PreparationMaterialMenu from './PreparationMaterialMenu.vue'
+import AddOutfitButton from './AddOutfitButton.vue'
+import CharacterOutfitPicker from './CharacterOutfitPicker.vue'
 import CharacterUnitAssignment from './CharacterUnitAssignment.vue'
 import CharacterTypeMenu from './CharacterTypeMenu.vue'
 import { compareCharacterAssets, mapCharacterUnitReferences, referencedCharacterNames } from '../characterScopes'
-import { characterUnits as formalCharacterUnits, shotOutfitSelection } from '../sharedCharacters'
+import { characterTypeEmoji, characterUnits as formalCharacterUnits, shotOutfitSelection } from '../sharedCharacters'
+import { activeEnsembleAppearanceTemplate } from '../config'
 import { notify } from '../notification'
 import type { AppState, CharacterAsset, PreparedEpisode, SceneAsset, ScriptPreparation, Shot } from '../types'
 
 const batch = defineModel<ScriptPreparation>({ required: true })
 const props = defineProps<{ state: AppState; groupId: string | null; groupTitle: string; saving: boolean }>()
-const emit = defineEmits<{ close: []; apply: []; 'add-material': [kind: 'characters' | 'scenes', unitIds: string[], anchor: HTMLElement]; 'edit-character': [characterId: string] }>()
+const emit = defineEmits<{
+  close: []
+  apply: []
+  'add-material': [kind: 'characters' | 'scenes', unitIds: string[], anchor: HTMLElement, selectAsDefault?: boolean]
+  'edit-character': [characterId: string]
+  'edit-scene': [scene: SceneAsset, anchor: HTMLElement]
+}>()
 const importVisible = ref(false)
 const organizeOnImport = ref(true)
 const characterImportVisible = ref(false)
@@ -355,25 +363,33 @@ const createUnitVisible = ref(false)
 const newUnitNumber = ref('')
 const newUnitInput = ref<InputInstance>()
 const multiSelect = ref(false)
-const checked = ref<string[]>([]),
-  assignment = ref<string[]>([])
+const checked = ref<string[]>([])
 const selectedShotId = ref<string | null>(null)
 const unitNumberDraft = ref('')
+const defaultSceneDropdown = ref<DropdownInstance>()
+const defaultSceneTrigger = ref<HTMLButtonElement>()
 let splitShotPool: Shot[] = []
 const allUnits = computed(() => batch.value.episodes.flatMap((episode) => episode.units.map((unit) => ({ episode, unit }))))
 const current = computed(() => allUnits.value.find((item) => item.unit.id === batch.value.selectedUnitId) ?? allUnits.value[0])
 const currentIssues = computed(() => current.value ? [...new Set([...current.value.episode.issues, ...current.value.unit.issues])] : [])
-const targets = computed(() =>
-  checked.value.length ? allUnits.value.filter((item) => checked.value.includes(item.unit.id)) : current.value ? [current.value] : [],
-)
 const pending = computed(() => preparationPending(batch.value))
-const reviewScenes = computed(() => [...new Map(allUnits.value.flatMap(({ unit }) => unit.scenes).map(scene => [sceneAssetKey(scene), scene])).values()])
+const reviewScenes = computed(() => {
+  const scenes = allUnits.value.flatMap(({ unit }) => unit.scenes)
+  return [...new Map([...scenes, ...(current.value?.unit.scenes ?? [])].map(scene => [sceneAssetKey(scene), scene])).values()]
+})
+const currentDefaultScene = computed(() => current.value?.unit.scenes.find(scene => sceneAssetKey(scene) === current.value?.unit.defaultSceneKey))
+const initialDefaultScene = computed(() => current.value ? initialUnitScene(current.value.unit, current.value.episode.units) : null)
+const canRestoreDefaultScene = computed(() => {
+  const selected = currentDefaultScene.value
+  const initial = initialDefaultScene.value
+  return initial ? !selected || sceneAssetKey(initial) !== sceneAssetKey(selected) || initial.space !== selected.space : Boolean(selected)
+})
 const unitCharacters = computed(() => [...current.value?.unit.characters ?? []].sort((a, b) =>
   Number(assetFor(b.characterId)!.isMain) - Number(assetFor(a.characterId)!.isMain) ||
   Number(assetFor(a.characterId)!.isEnsemble) - Number(assetFor(b.characterId)!.isEnsemble),
 ))
 const selectedCharacter = computed(
-  () => batch.value.characters.find((asset) => asset.id === batch.value.selectedCharacterId) ?? visibleCharacters.value[0],
+  () => visibleCharacters.value.find((asset) => asset.id === batch.value.selectedCharacterId) ?? visibleCharacters.value[0],
 )
 const visibleCharacters = computed(() =>
   batch.value.characters
@@ -393,13 +409,28 @@ const characterUnits = computed(() =>
       })
     : [],
 )
-const assignmentUnits = computed(() => characterUnits.value.map(item => ({
-  id: item.unit.id,
-  label: `${item.episode.number}-${item.unit.unitNumber}`,
-  note: item.usage.voiceOnly ? '仅音色' : selectedCharacter.value!.isEnsemble ? '群像' : outfitOptions(selectedCharacter.value!).find(outfit => outfit.id === item.usage.outfitId)?.note || '待分配',
-  pending: !item.usage.outfitId && !item.usage.voiceOnly,
-  disabled: item.usage.voiceOnly,
-})))
+const assignmentOutfits = computed(() => selectedCharacter.value
+  ? outfitOptions(selectedCharacter.value).map(({ id, note }) => ({ id, note: note.trim() || '未命名服装' }))
+  : [],
+)
+const activeOutfitId = ref('')
+watch(assignmentOutfits, outfits => {
+  if (!outfits.some(outfit => outfit.id === activeOutfitId.value)) activeOutfitId.value = outfits[0]?.id ?? ''
+}, { immediate: true })
+const assignmentUnits = computed(() => characterUnits.value.map(item => {
+  const asset = selectedCharacter.value!
+  const voiceOnly = item.usage.voiceOnly && !asset.isEnsemble
+  const outfitId = item.usage.outfitId ?? (asset.isEnsemble && asset.outfits.length < 2 ? 'original' : null)
+  const outfit = outfitId === 'original' ? assignmentOutfits.value[0] : assignmentOutfits.value.find(option => option.id === outfitId)
+  return {
+    id: item.unit.id,
+    label: `${item.episode.number}-${item.unit.unitNumber}`,
+    note: voiceOnly ? '仅音色' : outfit?.note ?? '待分配',
+    pending: !outfitId && !voiceOnly,
+    disabled: voiceOnly,
+    outfitId: voiceOnly ? undefined : outfit?.id,
+  }
+}))
 const selectedShot = computed(
   () => current.value?.unit.shots.find((shot) => shot.id === selectedShotId.value) ?? current.value?.unit.shots[0],
 )
@@ -428,16 +459,16 @@ watch(() => current.value?.unit, unit => {
 }, { immediate: true })
 const shotPreviews = computed(() => {
   const names = batch.value.characters.map(asset => asset.name)
+  const unitNames = unitCharacters.value.map(usage => assetFor(usage.characterId)!.name)
   return current.value?.unit.shots.map((shot, index) => ({ shot, index,
-    characters: detectCharacters(shot.text, names).length,
+    characters: detectCharacters(shot.text, unitNames).length,
     timing: analyzeTimingRange(shot.text, names, []),
   })).filter(item => item.shot.text.trim()) ?? []
 })
 const assetFor = (id: string) => batch.value.characters.find((asset) => asset.id === id)
-const roleType = (asset: CharacterAsset) => (asset.isMain ? '主角' : asset.isEnsemble ? '群像' : '配角')
 const sceneLabel = (scene: SceneAsset) => `${scene.time} · ${scene.space} · ${scene.name}`
 function moveMaterialTab(offset: number, event: KeyboardEvent) {
-  const views = ['character', 'unit', 'shots'] as const
+  const views = ['character', 'shots'] as const
   selectMaterialTab(views[(views.indexOf(batch.value.materialView) + offset + views.length) % views.length], event)
 }
 function selectMaterialTab(view: ScriptPreparation['materialView'], event: KeyboardEvent) {
@@ -450,6 +481,20 @@ function setDefaultScene(key: string) {
   unit.defaultSceneKey = key || null
   const scene = reviewScenes.value.find(item => sceneAssetKey(item) === key)
   if (scene && !unit.scenes.some(item => sceneAssetKey(item) === key)) unit.scenes.push({ ...scene })
+}
+function restoreDefaultScene() {
+  const unit = current.value!.unit
+  const scene = initialDefaultScene.value
+  unit.defaultSceneKey = scene ? sceneAssetKey(scene) : null
+  if (!scene) return
+  const index = unit.scenes.findIndex(item => sceneAssetKey(item) === unit.defaultSceneKey)
+  if (index < 0) unit.scenes.push({ ...scene })
+  else unit.scenes[index] = { ...scene }
+}
+function openDefaultSceneEditor(scene?: SceneAsset) {
+  defaultSceneDropdown.value!.handleClose()
+  if (scene) emit('edit-scene', scene, defaultSceneTrigger.value!)
+  else emit('add-material', 'scenes', [current.value!.unit.id], defaultSceneTrigger.value!, true)
 }
 function selectUnit(id: string) {
   batch.value.selectedUnitId = id
@@ -493,6 +538,13 @@ function selectCharacter(name: string, unitIds: string[]) {
       (asset.availableUnits ??= []).push({ episodeId: episode.episodeId, unitNumber: unit.unitNumber })
   }
 }
+function removeUnitCharacter(characterId: string) {
+  const unit = current.value!.unit
+  unit.characters = unit.characters.filter(usage => usage.characterId !== characterId)
+  for (const shot of splitShotPool) {
+    shot.characters = shot.characters.filter(character => character.characterId !== characterId)
+  }
+}
 function deleteUnits(unitIds: string[]) {
   const selectedId = current.value?.unit.id
   const selectedIndex = allUnits.value.findIndex(item => item.unit.id === selectedId)
@@ -511,7 +563,6 @@ function deleteUnits(unitIds: string[]) {
     !affected.has(unit.episodeId) ? [unit] : mapped.has(`${unit.episodeId}:${unit.unitNumber}`) ? [mapped.get(`${unit.episodeId}:${unit.unitNumber}`)!] : [],
   ))
   checked.value = checked.value.filter(id => !unitIds.includes(id))
-  assignment.value = assignment.value.filter(id => !unitIds.includes(id))
   if (selectedId && unitIds.includes(selectedId)) batch.value.selectedUnitId = allUnits.value[Math.min(selectedIndex, allUnits.value.length - 1)]?.unit.id ?? null
 }
 
@@ -545,28 +596,28 @@ function analyze() {
 }
 function showPending() {
   batch.value.materialView = 'character'
-  if (pending.value[0]) {
-    batch.value.selectedCharacterId = pending.value[0].asset.id
-    assignment.value = pending.value.filter((item) => item.asset.id === batch.value.selectedCharacterId).map((item) => item.unit.id)
-  }
+  if (pending.value[0]) batch.value.selectedCharacterId = pending.value[0].asset.id
 }
-function assignOutfit(id: string) {
-  for (const item of characterUnits.value) if (assignment.value.includes(item.unit.id)) item.usage.outfitId = id
+function assignOutfit(ids: string[]) {
+  for (const item of characterUnits.value) if (ids.includes(item.unit.id)) item.usage.outfitId = activeOutfitId.value
 }
 
 function addOutfit(name: string) {
   const asset = selectedCharacter.value!
+  const appearanceDescription = asset.isEnsemble ? activeEnsembleAppearanceTemplate(props.state.globalConfig).content.trim() || DEFAULT_ENSEMBLE_APPEARANCE_TEMPLATE : ''
   if (asset.outfits.length < 2) {
     const owner = props.state.episodes.find(episode => episode.id === props.state.activeEpisodeId)!
     const updatedEpisodes = new Set(batch.value.episodes.filter(episode => episode.action !== 'skip').map(episode => episode.episodeId))
     const original = {
       ...outfitOptions(asset)[0],
       id: createId('outfit'),
+      appearanceDescription: asset.isEnsemble ? asset.appearanceDescription.trim() || appearanceDescription : asset.appearanceDescription,
+      appearanceDescriptionEnabled: asset.isEnsemble || asset.appearanceDescriptionEnabled,
       units: formalCharacterUnits(props.state, owner, asset).filter(unit => !updatedEpisodes.has(unit.episodeId))
         .map(({ episodeId, unitNumber }) => ({ episodeId, unitNumber })),
     }
     for (const { unit, usage } of characterUnits.value) {
-      if (usage.outfitId === 'original') usage.outfitId = original.id
+      if (usage.outfitId === 'original' || (asset.isEnsemble && !usage.outfitId)) usage.outfitId = original.id
       for (const shot of unit.shots) for (const character of shot.characters) {
         if (character.characterId === asset.id && character.outfitId === 'original') character.outfitId = original.id
       }
@@ -574,8 +625,8 @@ function addOutfit(name: string) {
     asset.outfits = [original]
   }
   const id = createId('outfit')
-  asset.outfits.push({ id, note: name, appearanceDescription: '', appearanceDescriptionEnabled: false, units: [] })
-  assignOutfit(id)
+  asset.outfits.push({ id, note: name, appearanceDescription, appearanceDescriptionEnabled: asset.isEnsemble, units: [] })
+  activeOutfitId.value = id
 }
 
 
@@ -640,15 +691,13 @@ function createUnit() {
   const id = createId('unit')
   target.units.push({
     id, unitNumber, initialNumber: `${number}-${unitNumber}`, sourceHeading: '', scriptText: '',
-    scenes: [], defaultSceneKey: null, characters: [], shots: [createShot(unitNumber)], issues: [],
+    scenes: [], defaultSceneKey: null, initialDefaultScene: null, characters: [], shots: [createShot(unitNumber)], issues: [],
   })
   if (!batch.value.episodes.includes(target)) batch.value.episodes.push(target)
   if (target.existing) target.action = 'update'
   batch.value.episodes.sort((a, b) => a.number - b.number)
   syncUnitNumbers()
   batch.value.selectedUnitId = id
-  batch.value.materialView = 'unit'
-  assignment.value = []
   setMultiSelect(false)
   createUnitVisible.value = false
 }
@@ -976,6 +1025,9 @@ function setShotOutfit(characterId: string, outfitId: string) {
 .preparation-scene-fields .el-form-item {
   min-width: 0;
 }
+.preparation-scene-fields :deep(.el-input-group__append > .el-button.is-disabled) {
+  color: var(--el-text-color-disabled);
+}
 .preparation-unit-text {
   flex: 1;
   min-height: 0;
@@ -986,64 +1038,60 @@ function setShotOutfit(characterId: string, outfitId: string) {
   font-size: var(--el-font-size-base);
   line-height: 1.5;
 }
-.preparation-script .el-select {
-  width: 100%;
+.preparation-default-scene {
+  min-width: 0;
 }
+.preparation-default-scene .el-dropdown {
+  flex: 1;
+  min-width: 0;
+}
+.preparation-default-scene-trigger {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  height: var(--el-component-size);
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+  border: var(--el-border);
+  border-radius: var(--el-border-radius-base) 0 0 var(--el-border-radius-base);
+  background: var(--el-fill-color-blank);
+  color: var(--el-text-color-regular);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.preparation-default-scene-trigger:hover { border-color: var(--el-border-color-hover); }
+.preparation-default-scene-trigger:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }
+.preparation-default-scene-trigger > span,
+.preparation-default-scene-option > span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preparation-default-scene-trigger > .is-pending { color: var(--el-text-color-placeholder); }
+.preparation-default-scene-trigger .el-icon { flex-shrink: 0; color: var(--el-text-color-placeholder); }
+.preparation-default-scene-menu.el-dropdown-menu { width: min(320px, calc(100vw - 24px)); box-sizing: border-box; padding: 8px; }
+.preparation-default-scene-menu :deep(.preparation-default-scene-option),
+.preparation-default-scene-menu :deep(.preparation-default-scene-add) {
+  min-height: 36px;
+  padding: 2px 8px;
+  border-radius: var(--el-border-radius-base);
+}
+.preparation-default-scene-menu :deep(.preparation-default-scene-option) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1em 24px;
+  align-items: center;
+  gap: 6px;
+}
+.preparation-default-scene-menu :deep(.preparation-default-scene-option.active) { color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
+.preparation-default-scene-check { grid-column: 2; }
+.preparation-default-scene-option > .el-button { grid-column: 3; }
+.preparation-default-scene-add-label { display: inline-flex; align-items: center; gap: 6px; }
+.preparation-default-scene-menu :deep(.el-icon) { margin: 0; }
 .preparation-review-columns > .preparation-material-content {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   margin-bottom: 0;
-}
-.preparation-material-tabs {
-  display: flex;
-  flex-shrink: 0;
-  gap: 28px;
-  margin: 0;
-}
-.preparation-material-tabs button {
-  position: relative;
-  padding: 0 0 10px;
-  border: 0;
-  background: transparent;
-  color: var(--el-text-color-secondary);
-  font: inherit;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 24px;
-  cursor: pointer;
-}
-.preparation-material-tabs button[aria-selected='true'] {
-  color: var(--el-text-color-primary);
-}
-.preparation-material-tabs button[aria-selected='true']::after {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 2px;
-  background: currentColor;
-  content: '';
-}
-.preparation-material-tabs button:focus-visible {
-  outline: 2px solid var(--el-color-primary);
-  outline-offset: 4px;
-}
-.preparation-unit-pane {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  flex-direction: column;
-}
-.preparation-roles {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-}
-.preparation-roles > .preparation-section-heading {
-  flex-shrink: 0;
 }
 .preparation-role-list {
   display: flex;
@@ -1078,18 +1126,10 @@ function setShotOutfit(characterId: string, outfitId: string) {
   gap: 12px;
   margin-bottom: 16px;
 }
-.preparation-section-heading > .preparation-unit-title {
-  gap: 8px;
-}
 .preparation-section-heading h2 {
   margin: 0;
 }
 .preparation-heading-actions { justify-content: flex-start; gap: 12px; }
-.preparation-section-heading > div {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-}
 .preparation-scene-label { display: inline-flex; align-items: center; gap: 6px; }
 .preparation-scene-warning { color: var(--el-color-warning); cursor: help; }
 .preparation-role-row {
@@ -1101,26 +1141,6 @@ function setShotOutfit(characterId: string, outfitId: string) {
   border: 0;
   flex-shrink: 0;
 }
-.preparation-role-row > .material-card-summary {
-  flex: 0 1 auto;
-}
-.preparation-role-row .material-card-name-area {
-  width: 10em;
-  flex: 0 1 10em;
-}
-.preparation-role-actions {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-}
-.preparation-role-actions .el-button {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  margin: 0;
-}
 .preparation-person-card {
   display: flex;
   flex-direction: column;
@@ -1131,32 +1151,14 @@ function setShotOutfit(characterId: string, outfitId: string) {
 .preparation-person-card:hover {
   background: var(--el-fill-color-extra-light);
 }
-.preparation-person-fields {
-  min-width: 0;
-}
-.preparation-person-fields :deep(.character-unit-assignment) {
-  margin-top: 0;
-  margin-bottom: 0;
-}
-.preparation-person-edit {
-  position: absolute;
-  top: 16px;
-  right: 16px;
-  z-index: 1;
-}
-.preparation-role-choice {
+.preparation-person-heading {
   display: flex;
-  flex-shrink: 0;
-  gap: 12px;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
-.preparation-role-choice .el-select {
-  width: 140px;
-}
-.preparation-role-choice > .secondary {
-  width: 140px;
-}
-.preparation-role-row > .secondary {
+.preparation-person-fields {
+  --character-assignment-unit-bg: var(--el-fill-color-light);
   min-width: 0;
 }
 .preparation-character-tabs {
@@ -1166,16 +1168,22 @@ function setShotOutfit(characterId: string, outfitId: string) {
   margin-bottom: 22px;
 }
 .preparation-character-tabs .el-button {
+  width: calc(6.5em + 26px);
+  justify-content: flex-start;
   margin: 0;
+  padding-inline: 10px;
 }
-.preparation-character-tabs .secondary {
-  margin-left: 8px;
+.preparation-character-tabs .el-button > :deep(span) {
+  min-width: 0;
+  gap: 4px;
 }
-.preparation-character-assignment :deep(.character-assignment-grid button) {
-  font-size: var(--el-font-size-base);
+.preparation-character-tab-emoji {
+  flex: 0 0 1.5em;
 }
-.preparation-character-assignment :deep(.character-assignment-grid small) {
-  font-size: var(--el-font-size-small);
+.preparation-character-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .preparation-shot-pane {
   display: grid;
@@ -1193,11 +1201,27 @@ function setShotOutfit(characterId: string, outfitId: string) {
 }
 .preparation-shot-preview > .preparation-section-heading,
 .preparation-shot-config > .preparation-section-heading { flex-shrink: 0; }
-.preparation-shot-config .preparation-role-row { display: grid; grid-template-columns: minmax(0, 15em) minmax(0, 1fr); gap: 8px 12px; }
-.preparation-shot-config .material-card-summary { min-width: 0; }
-.preparation-shot-config .material-card-name-area { width: 10em; flex: 0 1 10em; }
+.preparation-shot-config .preparation-role-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 12px; }
+.preparation-shot-remove { margin-left: auto; }
 .preparation-shot-config .el-select { width: 100%; min-width: 0; }
-.preparation-shot-config .preparation-role-row > .secondary { grid-column: 2; }
+.preparation-shot-outfit :deep(.el-select__wrapper) { padding-inline: 8px; }
+.preparation-shot-outfit.el-input-group--append :deep(.el-select__wrapper) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.preparation-shot-outfit > .el-input-group__append {
+  flex-shrink: 0;
+  padding: 0;
+}
+.preparation-shot-outfit > .el-input-group__append.is-voice-only {
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+}
+.preparation-shot-outfit .preparation-shot-voice-toggle.el-button {
+  margin: 0;
+  padding-inline: 10px;
+  font-size: var(--el-font-size-small);
+}
 .preparation-shot-scene-name { white-space: nowrap; }
 .preparation-shot-preview-list { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto; }
 .preparation-shot-preview-card {
@@ -1272,10 +1296,6 @@ function setShotOutfit(characterId: string, outfitId: string) {
   }
   .preparation-columns {
     grid-template-columns: 1fr;
-  }
-  .preparation-role-choice {
-    width: 100%;
-    justify-content: flex-end;
   }
   .preparation-aliases > div {
     flex-wrap: wrap;
