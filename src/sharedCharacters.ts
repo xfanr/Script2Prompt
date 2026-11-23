@@ -52,7 +52,8 @@ export function characterAppearance(asset: CharacterAsset, episodeId: string, sh
   const outfit = character?.outfitId ? asset.outfits.find(outfit => outfit.id === character.outfitId) ?? (character.outfitId === 'original' ? asset.outfits[0] : undefined) : unitOutfit
   const appearance = asset.outfits.length > 1 ? outfit : asset
   const note = appearance?.note
-  const appearanceEnabled = asset.isEnsemble || appearance?.appearanceDescriptionEnabled === true
+  const description = appearance?.appearanceDescription ?? ''
+  const appearanceEnabled = asset.isEnsemble || (appearance?.appearanceDescriptionEnabled === true && description.trim().length > 0)
   const includeAppearance = asset.isEnsemble || (!character?.voiceOnly && appearanceEnabled && character?.includeAppearance !== false)
   return {
     appearanceEnabled,
@@ -61,8 +62,7 @@ export function characterAppearance(asset: CharacterAsset, episodeId: string, sh
     unitOutfitId: unitOutfit?.id ?? null,
     unitOutfitName: asset.outfits.length > 1 ? unitOutfit?.note || '待分配' : asset.note || DEFAULT_OUTFIT_NAME,
     outfitName: appearance ? appearance.note || DEFAULT_OUTFIT_NAME : '',
-    description: asset.isEnsemble ? appearance?.appearanceDescription.trim() || DEFAULT_ENSEMBLE_APPEARANCE_TEMPLATE
-      : includeAppearance ? appearance?.appearanceDescription ?? '' : '',
+    description: asset.isEnsemble ? description.trim() || DEFAULT_ENSEMBLE_APPEARANCE_TEMPLATE : includeAppearance ? description : '',
     referenceName: appearance ? (note && note !== DEFAULT_OUTFIT_NAME ? `${asset.name}（${note}）` : asset.name) : null,
   }
 }

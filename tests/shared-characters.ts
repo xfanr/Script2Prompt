@@ -218,6 +218,22 @@ export async function runSharedCharacterTests() {
     const restored = normalizeAppState(snapshot, config).episodes[0].shots[0].characters[0]
     assert(restored.includeAppearance === false, 'local flag lost on reload')
   })
+  test('saved empty descriptions are unavailable for single and selected outfits', () => {
+    const role = createCharacterAsset('林晚')
+    role.appearanceDescriptionEnabled = true
+    const shot = createShot()
+    const character = { ...createCharacterConfig(role.name), characterId: role.id }
+    shot.characters = [character]
+    const resolve = () => characterAppearance(role, first.id, shot)
+    assert(!resolve().appearanceEnabled && !resolve().includeAppearance, 'saving an empty single outfit enables its description')
+    role.outfits = [
+      { id: 'daily', note: '原始', appearanceDescription: ' \n ', appearanceDescriptionEnabled: true, units: [{ episodeId: first.id, unitNumber: shot.unitNumber }] },
+      { id: 'formal', note: '礼服', appearanceDescription: '深色礼服', appearanceDescriptionEnabled: true, units: [] },
+    ]
+    assert(!resolve().appearanceEnabled && !resolve().includeAppearance, 'the whitespace-only unit outfit can be enabled')
+    character.outfitId = 'formal'
+    assert(resolve().appearanceEnabled && resolve().description === '深色礼服', 'selecting an outfit with a description did not enable it')
+  })
   test('outfit selection follows unit and retains independent description output', () => {
     const localAsset = createCharacterAsset('林晚')
     localAsset.outfits = [

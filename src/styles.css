@@ -649,7 +649,6 @@ html.dark .project-card-title h3 {
 
 html.dark .brand-text span,
 html.dark .empty-note,
-html.dark .scene-config-meta,
 html.dark .review-summary-stats span,
 html.dark .episode-data-field > span {
   color: var(--el-text-color-secondary);
@@ -2667,18 +2666,30 @@ html.dark .episode-panel {
   flex: 0 1 calc(6em + 26px);
 }
 
+.scene-asset-dropdown {
+  flex: 0 0 var(--el-component-size);
+  margin-inline-start: auto;
+}
+
+.scene-asset-dropdown > .el-button,
 .scene-selection-controls > .el-button {
   flex: 0 0 var(--el-component-size);
   width: var(--el-component-size);
   min-width: var(--el-component-size);
   height: var(--el-component-size);
-  margin: 0 0 0 auto;
   padding: 0;
+}
+
+.scene-asset-dropdown > .el-button {
+  border-radius: 0;
+}
+
+.scene-selection-controls > .el-button {
+  margin-inline-start: -7px;
   border-radius: 0 var(--el-border-radius-base) var(--el-border-radius-base) 0;
 }
 
 .scene-reference-controls .scene-position-reference-select,
-.scene-reference-controls .scene-meta-dropdown,
 .character-name-input .character-outfit-dropdown,
 .character-name-input > .character-outfit-name {
   min-width: 0;
@@ -2701,7 +2712,6 @@ html.dark .episode-panel {
   color: var(--el-text-color-secondary);
 }
 
-.scene-config-meta,
 .character-outfit-name {
   display: block;
   width: 100%;
@@ -2716,8 +2726,6 @@ html.dark .episode-panel {
   text-overflow: ellipsis;
   text-align: left;
 }
-
-.scene-config-meta { cursor: pointer; }
 
 .character-drag-handle {
   --el-button-bg-color: transparent;

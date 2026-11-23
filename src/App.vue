@@ -453,7 +453,7 @@
                       </div>
                       <div class="character-heading-actions">
                         <CharacterAddMenu :assets="availableCharacterAssets(shot)" :unit="{ episodeId: episode.id, unitNumber: shot.unitNumber }" :nearby-episode-ids="nearbyCharacterEpisodeIds(episode)" @select="addCharacterToShot(shot, $event)">
-                          <el-button class="title-copy-button" :icon="SelectCharacterIcon" text type="primary" title="选择角色" aria-label="选择角色" />
+                          <el-button class="title-copy-button" :icon="User" text type="primary" title="选择角色" aria-label="选择角色" />
                         </CharacterAddMenu>
                         <el-dropdown trigger="click" @command="removeCharacterFromShot(shot, $event)">
                           <el-button class="title-copy-button" :icon="DeleteCharacterIcon" text type="primary" title="删除角色" aria-label="删除角色" :disabled="!shot.characters.length" />
@@ -471,15 +471,19 @@
                           <span class="shot-reference-emoji" aria-hidden="true">🧭</span>
                           <span class="shot-reference-name-label">{{ scene.name || '选择场景' }}</span>
                         </span>
-                        <el-select v-if="shot.usePositionReference" class="scene-position-reference-select" popper-class="shot-reference-dropdown" :model-value="referenceSelectionId(episode, index)" :aria-label="`分镜${index + 1}引用序号`" @visible-change="!$event && expandedReferenceShotIds.delete(shot.id)" @update:model-value="selectShotReference(shot, $event)">
+                        <el-select class="scene-position-reference-select" popper-class="shot-reference-dropdown"
+                          :model-value="shot.usePositionReference ? referenceSelectionId(episode, index) : undefined"
+                          :placeholder="shot.usePositionReference ? formatShotReference(episode, index, state.episodes) : [scene.time, scene.space].filter(value => value !== '无').join('·')"
+                          :aria-label="`分镜${index + 1}引用序号`"
+                          @visible-change="!$event && expandedReferenceShotIds.delete(shot.id)" @update:model-value="selectShotReference(shot, $event)">
                           <template #label>{{ formatShotReference(episode, index, state.episodes) }}</template>
                           <template #header>
                             <el-checkbox :model-value="expandedReferenceShotIds.has(shot.id)" @click.stop @change="$event ? expandedReferenceShotIds.add(shot.id) : expandedReferenceShotIds.delete(shot.id)">相邻集数</el-checkbox>
                           </template>
-                          <el-option v-for="option in shotReferenceOptions(episode, shot)" :key="option.id" class="single-choice-option" :class="{ 'is-episode-start': option.divided }" :disabled="option.id === referenceSelectionId(episode, index)" :label="option.label" :value="option.id" />
+                          <el-option v-for="option in shotReferenceOptions(episode, shot)" :key="option.id" class="single-choice-option" :class="{ 'is-episode-start': option.divided }" :disabled="shot.usePositionReference && option.id === referenceSelectionId(episode, index)" :label="option.label" :value="option.id" />
                         </el-select>
-                        <el-dropdown v-else class="scene-meta-dropdown" trigger="click" @command="syncSceneFromAsset(scene, $event, episode)">
-                          <button class="scene-config-meta" type="button" aria-label="选择场景" :title="[scene.time, scene.space].filter(value => value !== '无').join('·')">{{ [scene.time, scene.space].filter(value => value !== '无').join('·') }}</button>
+                        <el-dropdown class="scene-asset-dropdown" trigger="click" @command="syncSceneFromAsset(scene, $event, episode)">
+                          <el-button :icon="Switch" aria-label="选择场景" title="选择场景" />
                           <template #dropdown>
                             <el-dropdown-menu>
                               <el-dropdown-item v-for="item in episode.scenes" :key="sceneAssetKey(item)" class="single-choice-option" :command="sceneAssetKey(item)" :disabled="sceneAssetKey(item) === sceneAssetKey(scene)">{{ sceneAssetLabel(item) }}</el-dropdown-item>
@@ -1350,7 +1354,7 @@ import { linkedSourceShotIds, neighboringEpisode, visibleShotCards } from './nei
 import EpisodeSplitNumberCell from './components/EpisodeSplitNumberCell.vue'
 import { activePromptProfile, cloneGlobalConfig, mergeGlobalConfigs, normalizeGlobalConfigSnapshot, normalizeReferenceMode } from './config'
 import { ElDialog, ElPopover, ElMessageBox, type CascaderValue, type DropdownInstance } from 'element-plus'
-import { AddIcon, ArrowDown, Check, CircleCheckFilled, Close, CloseBold, Coin, CopyDocument, DataAnalysis, DataLine, Delete, DialogueTabIcon, Download, Grape, Location, MainCharacter, ScriptAnalysisIcon, Microphone, Moon, MoreFilled, Mute, Notebook, NextEpisodeUnit, OverwriteIcon, Position, PositionReference, PreviousEpisodeUnit, Search, Setting, Sort, Star, StarFilled, Sunny, Upload, User, WarningFilled, WriteIcon } from './icons'
+import { AddIcon, ArrowDown, Check, CircleCheckFilled, Close, CloseBold, Coin, CopyDocument, DataAnalysis, DataLine, Delete, DialogueTabIcon, Download, Grape, Location, MainCharacter, ScriptAnalysisIcon, Microphone, Moon, MoreFilled, Mute, Notebook, NextEpisodeUnit, OverwriteIcon, Position, PositionReference, PreviousEpisodeUnit, Search, Setting, Sort, Star, StarFilled, Sunny, Switch, Upload, User, WarningFilled, WriteIcon } from './icons'
 import { extractDialogueText, replaceDialogueText } from './dialogue'
 import { normalizeSplitScriptText, organizeScriptText, splitBatchShotText, type BatchShotSegment } from './episodeScript'
 import { clearInteriorEpisodeContacts, contactEditableEpisodeIds, renameEpisodeContacts } from './episodeContacts'
@@ -1405,7 +1409,7 @@ import { characterAssetsFor as assetsFor, initializeSharedCharacters, characterA
 import { compareCharacterAssets, episodeCharacterUnits, extendCharacterScopes, initializeCharacterScopes, mapCharacterUnitReferences, pruneCharacterScopes, referencedCharacterNames } from './characterScopes'
 import { formatPromptReferences } from './prompt'
 import { parseFirstFrameText } from './firstFrame'
-import { DeleteCharacterIcon, HomeBackIcon, GoStart, GoEnd, OutfitDescriptionIcon, PointBalanceIcon, SelectCharacterIcon } from './icons'
+import { DeleteCharacterIcon, HomeBackIcon, GoStart, GoEnd, OutfitDescriptionIcon, PointBalanceIcon } from './icons'
 import { ProjectFolder, ProjectFolderFilled, ArchiveFolder, HistoryFolder, HistoryFolderFilled, MoreOneIcon, MaterialTypeViewIcon, MaterialEpisodeViewIcon } from './icons'
 import MaterialCard from './components/MaterialCard.vue'
 import ShotOverwriteMenu from './components/ShotOverwriteMenu.vue'
@@ -4306,6 +4310,7 @@ function selectShotReference(shot: Shot, sourceShotId: string) {
   const source = continuousEpisodes(state.episodes, episode).find(item => item.shots.some(shot => shot.id === sourceShotId))!
   shot.referenceEpisodeId = source.id === episode.id ? null : source.id
   shot.referenceShotNumber = source.shots.findIndex(shot => shot.id === sourceShotId) + 1
+  shot.usePositionReference = true
 }
 
 async function overwriteShotMaterials(source: Shot, selectedIds: string[], includeScenes: boolean) {

@@ -3,7 +3,7 @@ import {
   AddFour, AdjacentItem, Attention, Baby, CategoryManagement, CheckOne, CheckSmall, CircleRightUp, CityOne,
   Close as ParkClose, CloseSmall, Copy, Creative, Crown, DataArrival, Delete as ParkDelete, DeleteThree, Down, DownloadTwo,
   ExpandDown, FileMusic as ParkFileMusic, FileRemoval, FileSuccess as ParkFileSuccess, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Lightning, Local, Logout, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
-  FolderConversion as ParkFolderConversion, Paperclip, PeopleDeleteOne, PeoplePlusOne, Peoples, PlaybackProgress, Plus as ParkPlus, PreviewOpen, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingTwo,
+  FolderConversion as ParkFolderConversion, Paperclip, Peoples, PlaybackProgress, Plus as ParkPlus, PreviewOpen, ReduceUser, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingTwo,
   Slide, SlideTwo, SortTwo, SplitTurnDownRight as ParkSplitTurnDownRight, Star as ParkStar, SubtractSelection, SubtractSelectionOne, SunOne, Switch as ParkSwitch, Sync,
   UploadTwo, User as ParkUser, VipOne, Voice, VoiceMessage, VoiceOff, Wallet, Write,
 } from '@icon-park/vue-next'
@@ -45,7 +45,7 @@ export const DataAnalysis = icon(SlideTwo)
 export const DataLine = icon(Slide)
 export const Delete = icon(ParkDelete)
 export const DeleteThreeIcon = icon(DeleteThree)
-export const DeleteCharacterIcon = icon(PeopleDeleteOne)
+export const DeleteCharacterIcon = icon(ReduceUser)
 export const Document = icon(SlideTwo)
 export const DocumentCopy = icon(RightSmallUp)
 export const DialogueTabIcon = icon(Message, 'filled', headerIconFill)
@@ -86,7 +86,6 @@ export const Plus = icon(AddFour)
 export const Position = icon(Outdoor)
 export const Refresh = icon(Sync)
 export const Search = icon(ParkSearch)
-export const SelectCharacterIcon = icon(PeoplePlusOne)
 export const Setting = icon(SettingTwo)
 export const Share = icon(CircleRightUp)
 export const ShotTabIcon = icon(PlaybackProgress)
