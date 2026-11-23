@@ -129,9 +129,12 @@ export function mergeDownloadedFiles(local: AppState, downloaded: Map<string, Da
   // Keeping the local-only files also preserves their profile slots when settings change.
   const files = buildDataFiles(local)
   for (const [path, file] of downloaded) {
-    if (file.kind === 'settings' && file.globalConfig.dataCollection.contactPersonOptions === undefined) {
+    if (file.kind === 'settings') {
       const globalConfig = cloneGlobalConfig(file.globalConfig)
-      globalConfig.dataCollection.contactPersonOptions = local.globalConfig.dataCollection.contactPersonOptions.map((option) => ({ ...option }))
+      if (globalConfig.dataCollection.contactPersonOptions === undefined) {
+        globalConfig.dataCollection.contactPersonOptions = local.globalConfig.dataCollection.contactPersonOptions.map((option) => ({ ...option }))
+      }
+      globalConfig.appearance ??= { shotColors: { ...local.globalConfig.appearance.shotColors } }
       files.set(path, { ...file, globalConfig })
     } else {
       files.set(path, file)

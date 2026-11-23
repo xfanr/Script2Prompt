@@ -134,6 +134,12 @@
         </div>
       </el-tab-pane>
 
+      <el-tab-pane label="外观" name="appearance" lazy>
+        <div class="global-config-scroll-pane">
+          <ShotAppearanceSettings v-if="modelValue && activeTab === 'appearance'" v-model="draft.appearance.shotColors" />
+        </div>
+      </el-tab-pane>
+
       <el-tab-pane label="WebDAV" name="webdav">
         <div class="global-config-scroll-pane">
           <el-form id="webdav-settings-form" name="webdav-settings" method="post" class="global-config-form" autocomplete="on" label-position="top" :disabled="Boolean(webDavAction)" @submit.prevent="saveWebDavSettingsDraft">
@@ -196,13 +202,14 @@ import { VueDraggable } from 'vue-draggable-plus'
 import { ElMessageBox, type SelectInstance } from 'element-plus'
 import { CategoryManagementIcon, Delete, Plus, Sort } from '../icons'
 import SchemeManagerDrawer from './SchemeManagerDrawer.vue'
+import ShotAppearanceSettings from './ShotAppearanceSettings.vue'
 import { activeEnsembleAppearanceTemplate, cloneGlobalConfig, loadRuntimeDefaultConfig, normalizeGlobalConfig } from '../config'
 import { createContactPersonOption, createDialogueReplacementRule, createId, createReviewNotePrefixOption } from '../defaults'
 import type { GlobalConfig } from '../types'
 import { notify } from '../notification'
 import { normalizeWebDavSettings, type WebDavAction, type WebDavSettings } from '../webdav'
 
-type GlobalConfigTab = 'prompt' | 'data' | 'dialogue' | 'webdav'
+type GlobalConfigTab = 'prompt' | 'data' | 'dialogue' | 'appearance' | 'webdav'
 type SchemeKind = 'prompt' | 'ensemble'
 
 const props = defineProps<{
@@ -225,6 +232,7 @@ const configTabs: { value: GlobalConfigTab; label: string }[] = [
   { value: 'prompt', label: '提示词' },
   { value: 'data', label: '数据收集' },
   { value: 'dialogue', label: '提取台词' },
+  { value: 'appearance', label: '外观' },
   { value: 'webdav', label: 'WebDAV' },
 ]
 const draft = ref<GlobalConfig>(cloneGlobalConfig(props.config))

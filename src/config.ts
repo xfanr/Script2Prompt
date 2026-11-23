@@ -1,6 +1,7 @@
 import { normalizeDialogueReplacementRules } from './dialogue'
 import { createId, createReviewNotePrefixOption, DEFAULT_ENSEMBLE_APPEARANCE_TEMPLATE, normalizeReviewNotePrefixOptions } from './defaults'
 import { mergeContactPersonOptions } from './episodeContacts'
+import { normalizeShotColors } from './shotAppearance'
 import type { ContactPersonOption, DialogueReplacementRule, EnsembleAppearanceTemplate, GlobalConfig, PromptProfile, ReferenceMode, ReviewNotePrefixOption } from './types'
 
 const RUNTIME_CONFIG_SCHEMA_VERSION = 1
@@ -117,6 +118,9 @@ export function normalizeGlobalConfig(value: unknown): GlobalConfig | null {
     },
     dialogueExtraction: {
       replacementRules,
+    },
+    appearance: {
+      shotColors: normalizeShotColors(isRecord(value.appearance) ? value.appearance.shotColors : undefined),
     },
   }
 }
@@ -237,6 +241,7 @@ export function migrateLegacyGlobalConfig(
     dialogueExtraction: {
       replacementRules: dialogueRules,
     },
+    appearance: { shotColors: { ...fallback.appearance.shotColors } },
   }
 }
 

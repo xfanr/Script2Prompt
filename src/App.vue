@@ -1,6 +1,6 @@
 <template>
   <el-config-provider>
-    <div class="app-shell" :inert="isReplacing">
+    <div class="app-shell" :inert="isReplacing" :style="shotAppearanceVariables">
       <svg class="header-icon-definitions" width="0" height="0" focusable="false" aria-hidden="true">
         <defs>
           <linearGradient id="workbench-header-gradient" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="48" y2="0">
@@ -1353,6 +1353,7 @@ import GroupPlayMedal from './components/GroupPlayMedal.vue'
 import { linkedSourceShotIds, neighboringEpisode, visibleShotCards } from './neighborUnits'
 import EpisodeSplitNumberCell from './components/EpisodeSplitNumberCell.vue'
 import { activePromptProfile, cloneGlobalConfig, mergeGlobalConfigs, normalizeGlobalConfigSnapshot, normalizeReferenceMode } from './config'
+import { resolveShotColors } from './shotAppearance'
 import { ElDialog, ElPopover, ElMessageBox, type CascaderValue, type DropdownInstance } from 'element-plus'
 import { AddIcon, ArrowDown, Check, CircleCheckFilled, Close, CloseBold, Coin, CopyDocument, DataAnalysis, DataLine, Delete, DialogueTabIcon, Download, Grape, Location, MainCharacter, ScriptAnalysisIcon, Microphone, Moon, MoreFilled, Mute, Notebook, NextEpisodeUnit, OverwriteIcon, Position, PositionReference, PreviousEpisodeUnit, Search, Setting, Sort, Star, StarFilled, Sunny, Switch, Upload, User, WarningFilled, WriteIcon } from './icons'
 import { extractDialogueText, replaceDialogueText } from './dialogue'
@@ -1635,6 +1636,10 @@ const lastGroupEpisodes = new Map<string, string>()
 const episodeSwitchDropdownRef = ref<DropdownInstance | null>(null)
 const episodeSwitchVisible = ref(false)
 const isDarkMode = ref(document.documentElement.classList.contains('dark'))
+const shotAppearance = computed(() => resolveShotColors(state.globalConfig.appearance.shotColors))
+const shotAppearanceVariables = computed(() => Object.fromEntries(
+  Object.entries(shotAppearance.value[isDarkMode.value ? 'dark' : 'light']).map(([key, color]) => [`--shot-color-${key}`, color]),
+))
 const materialDialogMode = ref<MaterialDialogMode>('add')
 const preparationMaterialTargetIds = ref<string[] | null>(null)
 const selectNewPreparationSceneAsDefault = ref(false)
@@ -2540,7 +2545,7 @@ async function downloadFromWebDav(settings: WebDavSettings) {
     const next = mergeDownloadedFiles(state, downloaded.files)
     try {
       await ElMessageBox.confirm(
-        `将下载 ${downloaded.files.size - 2} 个分组及未分组内容，替换本地同 ID 分组、全局设置（提示词、数据收集、台词规则）和积分记录。本地独有分组保留。是否继续？`,
+        `将下载 ${downloaded.files.size - 2} 个分组及未分组内容，替换本地同 ID 分组、全局设置（提示词、数据收集、台词规则、外观）和积分记录。本地独有分组保留。是否继续？`,
         '从 WebDAV 下载',
         { type: 'warning', confirmButtonText: '下载并替换', showCancelButton: false },
       )

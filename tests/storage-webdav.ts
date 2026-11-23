@@ -7,6 +7,7 @@ import { acceptDownloadedFiles, downloadDataFiles, legacySnapshotFiles, migrateL
 import type { AppState, GlobalConfig } from '../src/types'
 import { normalizeAppState } from '../src/stateNormalization'
 import { normalizeGroupResults, pendingGroupResults } from '../src/groupResults'
+import { resolveShotColors } from '../src/shotAppearance'
 import { databaseRecords, recordingDatabase, testDatabaseName } from './indexeddb-helper'
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -125,6 +126,26 @@ export async function runTests() {
   const upload = (dav: MockDav, f: Awaited<ReturnType<typeof fixture>>, overrides: Partial<UploadOptions> = {}) =>
     uploadDataFiles(dav.client(), buildDataFiles(f.state), options(f.repository, f.state, overrides))
 
+  await test('Shot colors persist through settings files and old downloads preserve local colors', () => {
+    const state = createInitialState(config)
+    const savedConfig = { ...config, appearance: { shotColors: { dialogue: '#FFECCE', selection: 'invalid' } } }
+    state.globalConfig = normalizeGlobalConfig(savedConfig)!
+    assert(canonicalJson(state.globalConfig.appearance.shotColors) === '{"dialogue":"#ffecce"}', 'saved colors were not normalized')
+    const palette = resolveShotColors(state.globalConfig.appearance.shotColors)
+    assert(palette.light.dialogue === '#ffecce' && palette.dark.dialogue === '#2c1800', 'custom dark color did not use the default shade offset')
+
+    const files = buildDataFiles(state)
+    const settings = files.get('settings.json')!
+    assert(settings.kind === 'settings', 'settings file missing')
+    files.set('settings.json', parseDataFile(JSON.stringify(settings), 'settings.json'))
+    const reloaded = mergeDownloadedFiles(createInitialState(config), files)
+    assert(reloaded.globalConfig.appearance.shotColors.dialogue === palette.light.dialogue, 'download discarded a custom color')
+
+    const { appearance: _appearance, ...legacyConfig } = settings.globalConfig
+    const legacy = parseDataFile(JSON.stringify({ ...settings, globalConfig: legacyConfig }), 'settings.json')
+    const merged = mergeDownloadedFiles(reloaded, new Map([['settings.json', legacy]]))
+    assert(merged.globalConfig.appearance.shotColors.dialogue === palette.light.dialogue, 'old settings overwrote the local color')
+  })
   await test('Profile lists retain any positive count, custom names, order and active ID', () => {
     for (const count of [1, 7, 40]) {
       const custom = cloneGlobalConfig(config)

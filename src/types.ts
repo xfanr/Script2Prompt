@@ -1,3 +1,5 @@
+import type { ShotColors } from './shotAppearance'
+
 export type CompletionStatus = 'incomplete' | 'complete'
 export type ShotViewMode = 'expanded' | 'single-expanded'
 export type SceneTime = '白天' | '深夜'
@@ -70,6 +72,7 @@ export interface GlobalConfig {
   prompt: PromptConfig
   dataCollection: DataCollectionConfig
   dialogueExtraction: DialogueExtractionConfig
+  appearance: { shotColors: ShotColors }
 }
 
 export interface SceneConfig {

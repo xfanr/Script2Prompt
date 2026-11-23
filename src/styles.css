@@ -667,10 +667,6 @@ html.dark .prompt-card {
   background: var(--el-bg-color);
 }
 
-html.dark .script-context-line {
-  background: var(--el-fill-color-dark);
-}
-
 .sidebar {
   grid-area: aside;
   display: flex;
@@ -2227,7 +2223,7 @@ html.dark .episode-panel {
   flex: 1 1 auto;
   border: 1px solid var(--el-border-color);
   border-radius: 4px;
-  background: var(--el-fill-color-extra-light);
+  background: var(--shot-color-editor-background, var(--el-fill-color-extra-light));
   overflow: hidden;
 }
 
@@ -2259,8 +2255,8 @@ html.dark .episode-panel {
   font-size: 15px;
   font-weight: inherit;
   line-height: 1.45;
-  color: var(--el-text-color-primary);
-  background: var(--el-fill-color-dark);
+  color: var(--shot-color-editor-text, var(--el-text-color-primary));
+  background: var(--shot-color-context, var(--el-fill-color-dark));
 }
 
 .script-context-text {
@@ -2288,7 +2284,7 @@ html.dark .episode-panel {
   background: transparent !important;
   box-shadow: none !important;
   color: transparent;
-  caret-color: var(--el-text-color-primary);
+  caret-color: var(--shot-color-editor-text, var(--el-text-color-primary));
   font-family: var(--highlight-font-family);
   font-size: var(--highlight-font-size);
   font-kerning: none;
@@ -2310,7 +2306,7 @@ html.dark .episode-panel {
   overflow: auto;
   padding: var(--highlight-padding-block) var(--highlight-padding-inline);
   border-radius: 4px;
-  color: var(--el-text-color-primary);
+  color: var(--shot-color-editor-text, var(--el-text-color-primary));
   font-family: var(--highlight-font-family);
   font-size: var(--highlight-font-size);
   font-kerning: none;
@@ -2327,8 +2323,8 @@ html.dark .episode-panel {
 }
 
 .script-input-wrap .el-textarea__inner::selection {
-  color: var(--el-text-color-primary);
-  background: var(--el-color-primary-light-8);
+  color: var(--shot-color-editor-text, var(--el-text-color-primary));
+  background: var(--shot-color-selection, var(--el-color-primary-light-8));
 }
 
 .script-highlight-layer mark {
@@ -2337,20 +2333,26 @@ html.dark .episode-panel {
   font: inherit;
 }
 
-.script-highlight-layer .voice-marker,
-.script-highlight-layer .phone-voice-marker,
+.script-highlight-layer .voice-marker {
+  background: var(--shot-color-voice-marker, var(--el-color-warning-light-7));
+}
+
+.script-highlight-layer .phone-voice-marker {
+  background: var(--shot-color-phone-voice-marker, var(--el-color-warning-light-7));
+}
+
 .script-highlight-layer .manual-reference {
-  background: var(--el-color-warning-light-7);
+  background: var(--shot-color-manual-reference, var(--el-color-warning-light-7));
 }
 
 .script-highlight-layer .script-note {
-  color: var(--el-text-color-secondary);
+  color: var(--shot-color-note-text, var(--el-text-color-secondary));
   background: transparent;
 }
 
 .script-highlight-layer .script-note-bracket {
-  color: var(--el-text-color-secondary);
-  background: var(--el-color-warning-light-7);
+  color: var(--shot-color-note-text, var(--el-text-color-secondary));
+  background: var(--shot-color-note-brackets, var(--el-color-warning-light-7));
 }
 
 .script-highlight-layer .timing-segment {
@@ -2360,23 +2362,23 @@ html.dark .episode-panel {
 }
 
 .script-highlight-layer .timing-segment.is-dialogue {
-  background: var(--el-color-primary-light-9);
+  background: var(--shot-color-dialogue, var(--el-color-primary-light-9));
 }
 
 .script-highlight-layer .timing-segment.is-highlighted.is-dialogue {
-  box-shadow: inset 0 -1px 0 var(--el-color-primary);
+  box-shadow: inset 0 -1px 0 var(--shot-color-dialogue-underline, var(--el-color-primary));
 }
 
 .script-highlight-layer .timing-segment.is-highlighted.is-action {
-  box-shadow: inset 0 -1px 0 var(--el-color-warning);
+  box-shadow: inset 0 -1px 0 var(--shot-color-action-underline, var(--el-color-warning));
 }
 
 .script-highlight-layer .matched-character.without-voice {
-  background: var(--el-color-info-light-5);
+  background: var(--shot-color-character-without-voice, var(--el-color-info-light-5));
 }
 
 .script-highlight-layer .matched-character.with-voice {
-  background: var(--el-color-primary-light-5);
+  background: var(--shot-color-character-with-voice, var(--el-color-primary-light-5));
 }
 
 .timing-popover-anchor {
