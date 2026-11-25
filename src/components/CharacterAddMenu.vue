@@ -30,7 +30,7 @@ import { characterAvailableInUnit } from '../characterScopes'
 import { characterTypeEmoji } from '../sharedCharacters'
 import type { CharacterAsset, CharacterUnit } from '../types'
 
-const props = defineProps<{ assets: CharacterAsset[]; unit: CharacterUnit; nearbyEpisodeIds: string[]; disabled?: boolean }>()
+const props = defineProps<{ assets: CharacterAsset[]; unit: CharacterUnit; boundaryUnits: CharacterUnit[]; nearbyEpisodeIds: string[]; disabled?: boolean }>()
 const emit = defineEmits<{ select: [name: string]; 'visible-change': [visible: boolean] }>()
 const types = [
   { value: 'main', label: '主角' },
@@ -44,7 +44,9 @@ const groups = computed(() => types.flatMap(group => {
   const scope = scopes[group.value]
   const items = candidates.filter(asset => {
     if (scope === 'drama' || characterAvailableInUnit(asset, props.unit.episodeId, props.unit.unitNumber)) return true
-    return scope === 'nearby' && asset.availableUnits?.some(unit => props.nearbyEpisodeIds.includes(unit.episodeId))
+    return scope === 'nearby'
+      ? asset.availableUnits?.some(unit => props.nearbyEpisodeIds.includes(unit.episodeId))
+      : props.boundaryUnits.some(unit => characterAvailableInUnit(asset, unit.episodeId, unit.unitNumber))
   })
   return [{ ...group, emoji: characterTypeEmoji(candidates[0]), items }]
 }))

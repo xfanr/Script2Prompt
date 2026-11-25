@@ -15,6 +15,14 @@ export function neighboringEpisode(state: AppState, current: Episode, direction:
   return { episode: matches[0], reason: '' }
 }
 
+export function neighboringBoundaryUnits(state: AppState, current: Episode, unitNumber: number) {
+  return ([-1, 1] as const).flatMap(direction => {
+    if (current.shots.at(direction < 0 ? 0 : -1)?.unitNumber !== unitNumber) return []
+    const episode = neighboringEpisode(state, current, direction).episode
+    return episode ? [{ episode, unitNumber: episode.shots.at(direction < 0 ? -1 : 0)!.unitNumber }] : []
+  })
+}
+
 export function visibleShotCards(state: AppState, current: Episode): ShotCard[] {
   const linkedCards = (direction: -1 | 1): ShotCard[] => {
     const cards: ShotCard[] = []
@@ -40,4 +48,8 @@ export function linkedSourceShotIds(state: AppState): Set<string> {
   return new Set(state.episodes.filter(episode => episode.showPreviousEpisodeUnit || episode.showNextEpisodeUnit)
     .flatMap(episode => visibleShotCards(state, episode)
       .filter(card => card.region !== 'current').map(card => card.shot.id)))
+}
+
+export function isEpisodeFullyLinked(episode: Episode, linkedShots: ReadonlySet<string>) {
+  return episode.shots.length > 0 && episode.shots.every(shot => linkedShots.has(shot.id))
 }

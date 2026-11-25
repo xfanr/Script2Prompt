@@ -162,7 +162,7 @@
 
               <div class="preparation-section-heading preparation-heading-actions">
                 <h2>单元正文</h2>
-                <el-link underline="never" @click="current.unit.scriptText = organizeScriptText(current.unit.scriptText); updateSplitShots(current.unit.scriptText); notify.success('已整理剧本文字')">整理</el-link>
+                <el-link type="primary" underline="never" href="#" @click.prevent="current.unit.scriptText = organizeScriptText(current.unit.scriptText); updateSplitShots(current.unit.scriptText); notify.success('已整理剧本文字')">整理</el-link>
               </div>
               <el-input
                 v-model="current.unit.scriptText"
@@ -178,9 +178,17 @@
             </section>
             <section class="preparation-surface preparation-material-content" aria-label="素材核对内容">
               <div v-show="batch.materialView === 'character'" ref="characterPane" role="region" aria-label="角色处理" tabindex="-1" class="preparation-person-pane">
-                <h2>角色管理</h2>
+                <div class="preparation-section-heading preparation-heading-actions">
+                  <h2>角色管理</h2>
+                  <el-link type="primary" underline="never" href="#" @click.prevent="emit('add-material', 'characters', [current.unit.id], null)">添加角色</el-link>
+                  <el-popconfirm :title="`删除「${selectedCharacter?.name}」在本次剧本中的角色配置？`" :width="260" :disabled="!selectedCharacter"
+                    confirm-button-text="删除" confirm-button-type="danger" cancel-button-text="取消" @confirm="deleteCharacter">
+                    <template #reference>
+                      <el-link type="danger" underline="never" href="#" :disabled="!selectedCharacter" @click.prevent>删除角色</el-link>
+                    </template>
+                  </el-popconfirm>
+                </div>
                 <div class="preparation-character-tabs">
-                  <el-button :icon="AddIcon" round @click="emit('add-material', 'characters', [current.unit.id], null)">添加角色</el-button>
                   <el-button
                     v-for="asset in visibleCharacters"
                     :key="asset.id"
@@ -208,7 +216,7 @@
                           <CharacterTypeMenu :character="selectedCharacter" hide-emoji />
                         </div>
                       </div>
-                      <el-button :icon="WriteIcon" link size="small" @click="emit('edit-character', selectedCharacter.id)">编辑</el-button>
+                      <el-link :icon="WriteIcon" type="primary" underline="never" href="#" @click.prevent="emit('edit-character', selectedCharacter.id)">编辑</el-link>
                     </header>
                     <el-form class="preparation-person-fields" label-position="top">
                       <CharacterUnitAssignment :units="assignmentUnits" :active-outfit-id="activeOutfitId" @assign-units="assignOutfit">
@@ -228,7 +236,7 @@
                 <aside class="preparation-shot-preview">
                   <div class="preparation-section-heading preparation-heading-actions"><h2>分镜列表</h2>
                     <el-popconfirm title="清除分镜分隔，将当前单元合并为一条分镜？" confirm-button-text="重置" cancel-button-text="取消" @confirm="resetSplitDraft">
-                      <template #reference><el-link underline="never">重置</el-link></template>
+                      <template #reference><el-link type="danger" underline="never" href="#" @click.prevent>重置</el-link></template>
                     </el-popconfirm>
                   </div>
                   <div class="preparation-shot-preview-list" aria-label="分镜列表">
@@ -257,7 +265,7 @@
                 <section v-if="selectedShot" class="preparation-shot-config">
                   <div class="preparation-section-heading preparation-heading-actions">
                     <h2>分镜 {{ current.episode.number }}-{{ current.unit.unitNumber }}-{{ current.unit.shots.indexOf(selectedShot) + 1 }}</h2>
-                    <el-link underline="never" @click="followUnit">全部跟随</el-link>
+                    <el-link type="primary" underline="never" href="#" @click.prevent="followUnit">全部跟随</el-link>
                     <el-dropdown class="preparation-shot-remove" trigger="click" :disabled="!shotCharacterRows.length" @command="removeUnitCharacter">
                       <el-button :icon="DeleteThreeIcon" link title="从本单元移除角色" aria-label="从本单元移除角色" :disabled="!shotCharacterRows.length" />
                       <template #dropdown>
@@ -535,6 +543,27 @@ function openDefaultSceneEditor(scene?: SceneAsset) {
 }
 function selectUnit(id: string) {
   batch.value.selectedUnitId = id
+}
+function deleteCharacter() {
+  const asset = selectedCharacter.value!
+  const editedEpisodeIds = new Set(batch.value.episodes.filter(episode => episode.action !== 'skip').map(episode => episode.episodeId))
+  const hasRetainedUsage = props.state.episodes.some(episode => !editedEpisodeIds.has(episode.id) && (
+    episode.units.some(unit => unit.characters.some(usage => usage.characterId === asset.id)) ||
+    episode.shots.some(shot => shot.characters.some(character => character.characterId === asset.id))
+  ))
+  for (const { unit } of allUnits.value) {
+    unit.characters = unit.characters.filter(usage => usage.characterId !== asset.id)
+    for (const shot of unit === current.value?.unit ? splitShotPool : unit.shots) {
+      shot.characters = shot.characters.filter(character => character.characterId !== asset.id)
+    }
+  }
+  if (hasRetainedUsage) {
+    mapCharacterUnitReferences(asset, units => units.filter(unit => !editedEpisodeIds.has(unit.episodeId)))
+  } else {
+    batch.value.characters = batch.value.characters.filter(character => character.id !== asset.id)
+  }
+  batch.value.aliases = batch.value.aliases.filter(alias => alias.name !== asset.name && alias.targetId !== asset.id)
+  batch.value.selectedCharacterId = null
 }
 function removeUnitCharacter(characterId: string) {
   const unit = current.value!.unit

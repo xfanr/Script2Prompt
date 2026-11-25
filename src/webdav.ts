@@ -2,10 +2,9 @@ export interface WebDavSettings {
   baseUrl: string
   username: string
   password: string
-  legacyFilename: string
   lastSyncedAt: string | null
 }
-export type WebDavAction = 'test' | 'upload' | 'download' | 'migrate'
+export type WebDavAction = 'test' | 'upload' | 'download'
 export class WebDavError extends Error {
   constructor(message: string, readonly status: number | null = null) {
     super(message)
@@ -16,17 +15,16 @@ const SETTINGS_KEY = 'script2prompt.webdavSettings.v1'
 const PASSWORD_KEY = 'script2prompt.webdavPassword.v1'
 const defaults: WebDavSettings = {
   baseUrl: '/webdav/', username: '', password: '',
-  legacyFilename: 'script2prompt-sync.json', lastSyncedAt: null,
+  lastSyncedAt: null,
 }
 
 export function loadWebDavSettings(): WebDavSettings {
   const raw = localStorage.getItem(SETTINGS_KEY)
-  let value: Partial<WebDavSettings> & { filename?: string; directory?: string } = {}
+  let value: Partial<WebDavSettings> & { directory?: string } = {}
   try { value = raw ? JSON.parse(raw) ?? {} : {} } catch { /* Keep corrupt connection settings available for recovery. */ }
   return {
     ...defaults, baseUrl: value.baseUrl || defaults.baseUrl, username: value.username || '',
     password: sessionStorage.getItem(PASSWORD_KEY) ?? '',
-    legacyFilename: value.legacyFilename || value.filename || defaults.legacyFilename,
     lastSyncedAt: value.directory ? null : value.lastSyncedAt ?? null,
   }
 }
@@ -41,18 +39,14 @@ export function saveWebDavSettings(settings: WebDavSettings) {
 
 export function normalizeWebDavSettings(settings: WebDavSettings): WebDavSettings {
   const baseUrl = settings.baseUrl.trim()
-  const legacyFilename = settings.legacyFilename.trim()
   if (!baseUrl) throw new WebDavError('WebDAV 地址不能为空')
   if (!settings.username.trim()) throw new WebDavError('WebDAV 用户名不能为空')
   if (!settings.password) throw new WebDavError('WebDAV 密码不能为空')
-  for (const [label, value] of [['旧同步文件名', legacyFilename]]) {
-    if (!value || /[\\/\u0000-\u001f]/u.test(value) || value === '.' || value === '..') throw new WebDavError(`${label}不能为空，且不能包含路径分隔符`)
-  }
   let url: URL
   try { url = new URL(baseUrl, window.location.href) } catch { throw new WebDavError('WebDAV 地址格式无效') }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new WebDavError('WebDAV 地址必须是 HTTP 或 HTTPS 目录地址')
   if (!url.pathname.endsWith('/')) url.pathname += '/'
-  return { baseUrl: url.toString(), username: settings.username.trim(), password: settings.password, legacyFilename, lastSyncedAt: settings.lastSyncedAt }
+  return { baseUrl: url.toString(), username: settings.username.trim(), password: settings.password, lastSyncedAt: settings.lastSyncedAt }
 }
 
 export function webDavTargetIdentity(settings: WebDavSettings) {
@@ -130,16 +124,8 @@ export class WebDavClient {
     }
   }
 
-  async read(path: string): Promise<RemoteFile | null> { return this.readUrl(this.url(path)) }
-
-  async readLegacy(): Promise<RemoteFile> {
-    const file = await this.readUrl(new URL(encodeURIComponent(this.settings.legacyFilename), this.settings.baseUrl).toString())
-    if (!file) throw new WebDavError('旧版同步文件不存在', 404)
-    return file
-  }
-
-  private async readUrl(url: string): Promise<RemoteFile | null> {
-    const response = await this.send(url)
+  async read(path: string): Promise<RemoteFile | null> {
+    const response = await this.send(this.url(path))
     if (response.status === 404) return null
     if (!response.ok) throw responseError('文件读取失败', response)
     return { text: await response.text(), etag: response.headers.get('etag') }

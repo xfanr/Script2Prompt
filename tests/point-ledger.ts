@@ -6,7 +6,7 @@ import { copyText } from '../src/clipboard'
 import { normalizeAppState } from '../src/stateNormalization'
 import { LocalRepository } from '../src/storage'
 import { testDatabaseName } from './indexeddb-helper'
-import { downloadDataFiles, legacySnapshotFiles, uploadDataFiles } from '../src/webdavSync'
+import { downloadDataFiles, uploadDataFiles } from '../src/webdavSync'
 import { MockDav } from './storage-webdav'
 
 export class MemoryStorage implements Storage {
@@ -114,7 +114,7 @@ export async function runPointLedgerTests() {
     assert(imported[0].producer === edited.producer && imported[0].toolType === edited.toolType, 'metadata lost in JSON import')
     assert(mergePointInvoices([invoice], [edited], new Set(state.episodes.map((item) => item.id))).length === 2, 'different metadata merged away')
   })
-  await test('Local repository, data files and legacy WebDAV snapshots round trip', async () => {
+  await test('Local repository and data files round trip', async () => {
     const files = buildDataFiles(state)
     const parsed = new Map([...files].map(([path, file]) => [path, parseDataFile(canonicalJson(file), path)]))
     assert(canonicalJson(assembleDataFiles(parsed, state).pointInvoices) === canonicalJson(state.pointInvoices), 'file roundtrip')
@@ -122,9 +122,6 @@ export async function runPointLedgerTests() {
     const repo = new LocalRepository(storage, testDatabaseName())
     await repo.save(state)
     assert(canonicalJson((await new LocalRepository(storage, repo.databaseName).load(config)).pointInvoices) === canonicalJson(state.pointInvoices), 'local roundtrip')
-    const snapshot = JSON.stringify({ version: 10, episodes: state.episodes, episodeGroups: [], globalConfigSnapshot: config, pointInvoices: state.pointInvoices })
-    const restored = assembleDataFiles(legacySnapshotFiles(snapshot, config), state)
-    assert(canonicalJson(restored.pointInvoices) === canonicalJson(state.pointInvoices), 'legacy snapshot ledger dropped')
   })
   await test('Reimbursement defaults migrate and survive storage, import and deduplication', async () => {
     const legacy = clone(invoice) as any
@@ -190,15 +187,15 @@ export async function runPointLedgerTests() {
       { ...usage, id: 'a2', date: '2026-09-22', points: 1, episodes: references.slice(0, 1) },
     ] }
     const rows = formatPointInvoiceExport(exported, episodes, groups).split('\n').map((line) => line.split('\t'))
-    assert(rows.length === 2 && rows.every((row) => row.length === 12), 'TSV shape or header wrong')
+    assert(rows.length === 2 && rows.every((row) => row.length === 11), 'full export must omit the unit price column')
     assert(rows[0][2] === '《A》' && rows[1][2] === '《B》', 'first-use ordering wrong')
-    assert(rows[0][4] === '9月18日' && rows[0][7] === '0.0905' && rows[0][8] === '4605', 'format or aggregation wrong')
-    assert(rows[0][10] === '《A》38/39/40，共3集', 'episode deduplication wrong')
-    assert(rows[0][9] === (4605 * 999 / 11039).toFixed(2), 'rounded unit price used')
-    assert(rows[0][11] === '6434' && rows[1][11] === '5907', 'remaining points incorrect')
+    assert(rows[0][4] === '9月18日' && rows[0][6] === '11039' && rows[0][7] === '4605', 'format or aggregation wrong')
+    assert(rows[0][9] === '《A》38/39/40，共3集', 'episode deduplication wrong')
+    assert(rows[0][8] === (4605 * 999 / 11039).toFixed(2), 'rounded unit price used')
+    assert(rows[0][10] === '6434' && rows[1][10] === '5907', 'remaining points incorrect')
     const simpleRows = formatPointInvoiceExport(exported, episodes, groups, 'simple').split('\n').map((line) => line.split('\t'))
     assert(simpleRows.length === 2 && simpleRows.every((row, index) => row.length === 4
-      && JSON.stringify(row) === JSON.stringify(rows[index].slice(8))), 'simple export must contain only the four detail columns')
+      && JSON.stringify(row) === JSON.stringify(rows[index].slice(7))), 'simple export must contain only the four detail columns')
     assert(!formatPointInvoiceExport({ ...exported, usages: [] }, episodes, groups), 'empty export')
     assert(!formatPointInvoiceExport({ ...exported, usages: [] }, episodes, groups, 'simple'), 'empty simple export')
   })
@@ -211,12 +208,12 @@ export async function runPointLedgerTests() {
         { episodeId: 'gone2', episodeTitle: '第 03 集', groupTitle: 'Old' }] },
     ] }
     const rows = formatPointInvoiceExport(exported, [moved], groups).split('\n').map((line) => line.split('\t'))
-    assert(rows.every((row) => row.length === 12 && row[4] === ''), 'unsafe text or blank date changed TSV columns')
-    assert(rows.find((row) => row[2] === '《Moved》')![8] === '3.33', 'share lost')
-    assert(rows.find((row) => row[2] === '《Old》')![10] === '《Old》02（已删除）/03（已删除），共2集', 'deleted references lost')
-    assert(rows[0][11] === '-0.33' && rows[1][11] === '-7', 'negative point balance or fractional calculation wrong')
+    assert(rows.every((row) => row.length === 11 && row[4] === ''), 'unsafe text or blank date changed TSV columns')
+    assert(rows.find((row) => row[2] === '《Moved》')![7] === '3.33', 'share lost')
+    assert(rows.find((row) => row[2] === '《Old》')![9] === '《Old》02（已删除）/03（已删除），共2集', 'deleted references lost')
+    assert(rows[0][10] === '-0.33' && rows[1][10] === '-7', 'negative point balance or fractional calculation wrong')
     const simpleRows = formatPointInvoiceExport(exported, [moved], groups, 'simple').split('\n').map((line) => line.split('\t'))
-    assert(simpleRows.every((row, index) => JSON.stringify(row) === JSON.stringify(rows[index].slice(8))), 'simple export lost legacy references or point balances')
+    assert(simpleRows.every((row, index) => JSON.stringify(row) === JSON.stringify(rows[index].slice(7))), 'simple export lost legacy references or point balances')
     let rejected = false
     try { formatPointInvoiceExport({ ...exported, initialPoints: 0 }, [moved], groups) } catch { rejected = true }
     assert(rejected, 'invalid export accepted')

@@ -15,7 +15,7 @@
         <el-button size="small" @click="saveNow">重试保存</el-button>
         <el-button size="small" @click="exportAllEpisodes">导出备份</el-button>
       </el-alert>
-      <input ref="fileInputRef" class="file-input" type="file" accept="application/json,.json" multiple @change="importEpisode" />
+      <input ref="fileInputRef" class="file-input" type="file" accept="application/json,.json" @change="importBackup" />
 
       <div class="workspace">
         <header v-if="workspaceView !== 'preparation'" class="workspace-header" :class="{ 'is-library': workspaceView === 'library' }">
@@ -41,9 +41,9 @@
                   </el-dropdown-menu>
                 </template>
               </el-dropdown>
-              <button class="stage-title-switch-trigger stage-episode-nav" type="button" title="上一集" aria-label="上一集" :disabled="activeGroupEpisodeIndex <= 0" @click="switchRelativeEpisode(-1)"><el-icon><GoStart /></el-icon></button>
+              <button class="stage-title-switch-trigger stage-episode-nav" type="button" title="上一集" aria-label="上一集" :disabled="!relativeEpisodes.previous" @click="switchRelativeEpisode(-1)"><el-icon><GoStart /></el-icon></button>
               <el-dropdown ref="episodeSwitchDropdownRef" trigger="click" :hide-on-click="false" popper-class="episode-switch-dropdown" @command="switchActiveEpisode" @visible-change="handleEpisodeSwitchVisibleChange">
-                <button class="stage-title-switch-trigger" type="button" title="切换集数" aria-label="切换集数"><span>{{ activeEpisode.title }}</span></button>
+                <button class="stage-title-switch-trigger" type="button" title="切换集数" aria-label="切换集数"><span>{{ activeEpisode.title }}{{ fullyLinkedEpisodes.has(activeEpisode.id) ? ' · 衔接中' : '' }}</span></button>
                 <template #dropdown>
                   <div class="episode-switch-panel">
                     <div class="episode-manager-list">
@@ -55,7 +55,7 @@
                             <el-button :icon="Close" type="danger" aria-label="取消命名" @click="cancelEpisodeRename(episode)" />
                           </div>
                           <template v-else>
-                            <span class="stage-title-switch-option">{{ episode.title }}{{ isEpisodeAutoStarred(episode) ? ' ⭐️' : '' }}</span>
+                            <span class="stage-title-switch-option">{{ episode.title }}{{ isEpisodeAutoStarred(episode) ? ' ⭐️' : '' }}{{ fullyLinkedEpisodes.has(episode.id) ? ' · 衔接中' : '' }}</span>
                             <el-icon v-if="episode.id === activeEpisode.id" class="stage-title-switch-check"><Check /></el-icon>
                             <el-dropdown trigger="click" popper-class="episode-switch-actions" @command="handleEpisodeCommand($event, episode)" @click.stop>
                               <el-button class="sidebar-row-action-button" :icon="MoreFilled" text aria-label="更多单集操作" @click.stop />
@@ -72,7 +72,7 @@
                   </div>
                 </template>
               </el-dropdown>
-              <button class="stage-title-switch-trigger stage-episode-nav" type="button" title="下一集" aria-label="下一集" :disabled="activeGroupEpisodeIndex < 0 || activeGroupEpisodeIndex >= activeGroupEpisodes.length - 1" @click="switchRelativeEpisode(1)"><el-icon><GoEnd /></el-icon></button>
+              <button class="stage-title-switch-trigger stage-episode-nav" type="button" title="下一集" aria-label="下一集" :disabled="!relativeEpisodes.next" @click="switchRelativeEpisode(1)"><el-icon><GoEnd /></el-icon></button>
             </nav>
           </div>
           <nav v-if="workspaceView === 'library'" class="project-section-menu workbench-menu workbench-switch-menu" aria-label="项目分类">
@@ -452,7 +452,9 @@
                         </ShotOverwriteMenu>
                       </div>
                       <div class="character-heading-actions">
-                        <CharacterAddMenu :assets="availableCharacterAssets(shot)" :unit="{ episodeId: episode.id, unitNumber: shot.unitNumber }" :nearby-episode-ids="nearbyCharacterEpisodeIds(episode)" @select="addCharacterToShot(shot, $event)">
+                        <CharacterAddMenu :assets="availableCharacterAssets(shot)" :unit="{ episodeId: episode.id, unitNumber: shot.unitNumber }"
+                          :boundary-units="neighboringBoundaryUnits(state, episode, shot.unitNumber).map(({ episode, unitNumber }) => ({ episodeId: episode.id, unitNumber }))"
+                          :nearby-episode-ids="nearbyCharacterEpisodeIds(episode)" @select="addCharacterToShot(shot, $event)">
                           <el-button class="title-copy-button" :icon="User" text type="primary" title="选择角色" aria-label="选择角色" />
                         </CharacterAddMenu>
                         <el-dropdown trigger="click" @command="removeCharacterFromShot(shot, $event)">
@@ -482,11 +484,11 @@
                           </template>
                           <el-option v-for="option in shotReferenceOptions(episode, shot)" :key="option.id" class="single-choice-option" :class="{ 'is-episode-start': option.divided }" :disabled="shot.usePositionReference && option.id === referenceSelectionId(episode, index)" :label="option.label" :value="option.id" />
                         </el-select>
-                        <el-dropdown class="scene-asset-dropdown" trigger="click" @command="syncSceneFromAsset(scene, $event, episode)">
+                        <el-dropdown class="scene-asset-dropdown" trigger="click" @command="selectShotSceneAsset(episode, scene, $event)">
                           <el-button :icon="Switch" aria-label="选择场景" title="选择场景" />
                           <template #dropdown>
                             <el-dropdown-menu>
-                              <el-dropdown-item v-for="item in episode.scenes" :key="sceneAssetKey(item)" class="single-choice-option" :command="sceneAssetKey(item)" :disabled="sceneAssetKey(item) === sceneAssetKey(scene)">{{ sceneAssetLabel(item) }}</el-dropdown-item>
+                              <el-dropdown-item v-for="item in shotSceneAssetOptions(episode, shot)" :key="sceneAssetKey(item)" class="single-choice-option" :command="item" :disabled="sceneAssetKey(item) === sceneAssetKey(scene)">{{ sceneAssetLabel(item) }}</el-dropdown-item>
                             </el-dropdown-menu>
                           </template>
                         </el-dropdown>
@@ -715,7 +717,8 @@
         @save="saveGlobalConfig"
         @webdav-save="saveWebDavConnection"
         @webdav-test="testWebDav"
-        @webdav-migrate="migrateWebDav"
+        @import-backup="fileInputRef?.click()"
+        @export-backup="exportAllEpisodes"
       />
       <el-dialog v-model="webDavAuthVisible" title="WebDAV 验证" width="400px" align-center class="app-modal" :before-close="closeWebDavAuth" @opened="webDavAuthPasswordRef?.focus()">
         <el-form id="webdav-auth-form" name="webdav-auth" method="post" autocomplete="on" label-position="top" :disabled="webDavAuthSubmitting" @submit.prevent="continueWebDavTransfer">
@@ -846,8 +849,6 @@
         <div class="group-summary-heading">
           <p class="group-summary-subtitle"><GroupPlayMedal :play-count="activeGroupSummary?.results.playCount" />{{ groupSummarySubtitle }}</p>
           <div class="group-summary-flags">
-            <el-checkbox v-model="groupProductionOptions.colorGrading" size="small">调色</el-checkbox>
-            <el-checkbox v-model="groupProductionOptions.filter" size="small">滤镜</el-checkbox>
             <el-dropdown trigger="click" @command="groupPromptProfileId = $event">
               <el-link class="group-summary-profile" underline="never" aria-label="提示词方案">{{ promptProfileOptions.find(profile => profile.value === groupPromptProfileId)?.label }}</el-link>
               <template #dropdown><el-dropdown-menu>
@@ -1350,7 +1351,7 @@ import GlobalConfigDialog from './components/GlobalConfigDialog.vue'
 import PointLedgerDialog from './components/PointLedgerDialog.vue'
 import ShotViewSelector from './components/ShotViewSelector.vue'
 import GroupPlayMedal from './components/GroupPlayMedal.vue'
-import { linkedSourceShotIds, neighboringEpisode, visibleShotCards } from './neighborUnits'
+import { isEpisodeFullyLinked, linkedSourceShotIds, neighboringBoundaryUnits, neighboringEpisode, visibleShotCards } from './neighborUnits'
 import EpisodeSplitNumberCell from './components/EpisodeSplitNumberCell.vue'
 import { activePromptProfile, cloneGlobalConfig, mergeGlobalConfigs, normalizeGlobalConfigSnapshot, normalizeReferenceMode } from './config'
 import { resolveShotColors } from './shotAppearance'
@@ -1425,7 +1426,7 @@ import type { CharacterOutfit, CharacterAsset } from './types'
 import { useAppState } from './useAppState'
 import { LocalRepository, readSyncTarget } from './storage'
 import { buildDataFiles, canonicalJson, groupFilePath, mergeDownloadedFiles } from './dataFiles'
-import { acceptDownloadedFiles, downloadDataFiles, legacySnapshotFiles, migrateLegacyFiles, uploadDataFiles, type TransferItem, type TransferResult } from './webdavSync'
+import { acceptDownloadedFiles, downloadDataFiles, uploadDataFiles, type TransferItem, type TransferResult } from './webdavSync'
 import { notify } from './notification'
 import { copyText } from './clipboard'
 import {
@@ -1526,10 +1527,9 @@ function episodeForShot(shot: Shot) { return shotOwners.value.get(shot.id)! }
 const displayedShotCards = computed(() => activeEpisode.value ? visibleShotCards(state, activeEpisode.value) : [])
 const referencedCharactersByEpisode = computed(() => new Map([...new Set(displayedShotCards.value.map(card => card.episode))]
   .map(episode => [episode.id, referencedCharacterNames(episode)])))
-const linkedCurrentShotIds = computed(() => {
-  const linked = linkedSourceShotIds(state)
-  return new Set(displayedShotCards.value.filter(card => card.region === 'current' && linked.has(card.shot.id)).map(card => card.shot.id))
-})
+const linkedShotIds = computed(() => linkedSourceShotIds(state))
+const linkedCurrentShotIds = computed(() => new Set(displayedShotCards.value
+  .filter(card => card.region === 'current' && linkedShotIds.value.has(card.shot.id)).map(card => card.shot.id)))
 const selectableShotCards = computed(() => displayedShotCards.value.filter(card => !linkedCurrentShotIds.value.has(card.shot.id)))
 const neighborScrollSpacerRef = ref<HTMLElement | null>(null)
 let neighborScrollPadding = 0
@@ -1969,7 +1969,17 @@ const sortedUngroupedEpisodes = computed(() => sortEpisodesForDisplay(state.epis
 const activeGroupEpisodes = computed(() => activeEpisode.value
   ? sortEpisodesForDisplay(state.episodes.filter((episode) => episode.groupId === activeEpisode.value?.groupId))
   : [])
-const activeGroupEpisodeIndex = computed(() => activeGroupEpisodes.value.findIndex(episode => episode.id === activeEpisode.value?.id))
+const fullyLinkedEpisodes = computed(() => new Set(activeGroupEpisodes.value
+  .filter(episode => isEpisodeFullyLinked(episode, linkedShotIds.value)).map(episode => episode.id)))
+const relativeEpisodes = computed(() => {
+  const episodes = activeGroupEpisodes.value
+  const index = episodes.findIndex(episode => episode.id === activeEpisode.value?.id)
+  const canNavigate = (episode: Episode) => !fullyLinkedEpisodes.value.has(episode.id)
+  return {
+    previous: episodes.slice(0, index).reverse().find(canNavigate),
+    next: episodes.slice(index + 1).find(canNavigate),
+  }
+})
 function mergeMaterialLibraryCards<T extends {
   used: boolean
   shots: Map<string, string>
@@ -2563,26 +2573,6 @@ async function downloadFromWebDav(settings: WebDavSettings) {
   finally { webDavAction.value = null }
 }
 
-async function migrateWebDav(settings: WebDavSettings) {
-  if (webDavAction.value) return
-  webDavAction.value = 'migrate'
-  try {
-    const client = new WebDavClient(await persistWebDavSettings(settings))
-    const legacy = await client.readLegacy()
-    const files = legacySnapshotFiles(legacy.text, state.globalConfig)
-    try {
-      await ElMessageBox.confirm(
-        `将旧文件“${settings.legacyFilename}”拆分为 ${files.size} 个文件，直接保存在当前同步目录：${client.settings.baseUrl}。旧文件与本地数据保留；目录中已有不同的新格式数据时停止迁移。是否继续？`,
-        '迁移旧版 WebDAV 文件',
-        { type: 'warning', confirmButtonText: '迁移为多文件', showCancelButton: false },
-      )
-    } catch { return }
-    const results = await migrateLegacyFiles(client, files, () => {})
-    notifyWebDavTransferResults('WebDAV 迁移', results, results.every((item) => item.status !== 'failed'))
-  } catch (error) { notifyWebDavError(error) }
-  finally { webDavAction.value = null }
-}
-
 function notifyWebDavError(error: unknown) {
   const message = error instanceof Error ? error.message : 'WebDAV 操作失败'
   notify.error(message)
@@ -2707,7 +2697,7 @@ function switchActiveEpisode(episodeId: string) {
   episodeSwitchDropdownRef.value?.handleClose()
 }
 function switchRelativeEpisode(offset: -1 | 1) {
-  const episode = activeGroupEpisodes.value[activeGroupEpisodeIndex.value + offset]
+  const episode = offset < 0 ? relativeEpisodes.value.previous : relativeEpisodes.value.next
   if (episode) selectEpisode(episode)
 }
 
@@ -3999,14 +3989,13 @@ function renameSceneMaterial(oldKey: string, nextScene: MaterialSceneDraft) {
 }
 
 function characterStatusSources(shot: Shot, character: CharacterConfig, expanded: boolean) {
-  const episode = episodeForShot(shot)
-  const sources = continuousEpisodes(state.episodes, episode).filter(source => expanded || source.id === episode.id)
-    .flatMap(source => source.shots.flatMap((item, index) => item.characters
+  const sources = materialMenuShots(shot, expanded)
+    .flatMap(({ episode, shot: target, index }) => target.characters
       .filter(candidate => candidate.name === character.name)
       .map(candidate => {
         const preview = Array.from((candidate.statusText ?? '').trim()).slice(0, 10).join('').replace(/\s+/g, ' ')
-        return { character: candidate, episodeId: source.id, label: `${formatShotNumber(source, index)}${preview ? ` · ${preview}` : ''}` }
-      })))
+        return { character: candidate, episodeId: episode.id, label: `${formatShotNumber(episode, index)}${preview ? ` · ${preview}` : ''}` }
+      }))
   return sources.map((item, index) => ({ ...item, divided: index > 0 && item.episodeId !== sources[index - 1].episodeId }))
 }
 
@@ -4017,12 +4006,10 @@ function confirmCharacterStatusOverwrite(shot: Shot, character: CharacterConfig,
 }
 
 function sceneStatusTargets(shot: Shot, expanded: boolean) {
-  const episode = episodeForShot(shot)
-  const targets = continuousEpisodes(state.episodes, episode).filter(item => expanded || item.id === episode.id)
-    .flatMap(item => item.shots.map((target, index) => {
-      const preview = Array.from((target.scenes[0]?.statusText ?? '').trim()).slice(0, 10).join('').replace(/\s+/g, ' ')
-      return { value: target.id, shot: target, label: `${formatShotNumber(item, index)}${preview ? ` · ${preview}` : ''}`, disabled: target.id === shot.id, episodeId: item.id }
-    }))
+  const targets = materialMenuShots(shot, expanded).map(({ episode, shot: target, index }) => {
+    const preview = Array.from((target.scenes[0]?.statusText ?? '').trim()).slice(0, 10).join('').replace(/\s+/g, ' ')
+    return { value: target.id, shot: target, label: `${formatShotNumber(episode, index)}${preview ? ` · ${preview}` : ''}`, disabled: target.id === shot.id, episodeId: episode.id }
+  })
   return targets.map((target, index) => ({ ...target, divided: index > 0 && target.episodeId !== targets[index - 1].episodeId }))
 }
 
@@ -4237,13 +4224,21 @@ function removeMaterial(kind: MaterialKind, value: string, episode = activeEpiso
   episode.scenes = episode.scenes.filter((item) => sceneAssetKey(item) !== value)
 }
 
-function syncSceneFromAsset(scene: SceneConfig, key: string, episode = activeEpisode.value) {
-  const selected = episode?.scenes.find((item) => sceneAssetKey(item) === key)
-
-  if (!selected) {
-    return
+function shotSceneAssetOptions(episode: Episode, shot: Shot) {
+  const scenes = new Map(episode.scenes.map(scene => [sceneAssetKey(scene), scene]))
+  for (const { episode: source, unitNumber } of neighboringBoundaryUnits(state, episode, shot.unitNumber)) {
+    const unitScenes = source.units.find(unit => unit.unitNumber === unitNumber)?.scenes ?? []
+    const shotScenes = source.shots.filter(shot => shot.unitNumber === unitNumber).flatMap(shot => shot.scenes)
+    for (const scene of [...unitScenes, ...shotScenes]) {
+      const key = sceneAssetKey(scene)
+      if (scene.name.trim() && !scenes.has(key)) scenes.set(key, scene)
+    }
   }
+  return [...scenes.values()]
+}
 
+function selectShotSceneAsset(episode: Episode, scene: SceneConfig, selected: SceneAsset) {
+  addSceneMaterials(episode, [selected])
   scene.name = selected.name
   scene.time = selected.time
   scene.space = selected.space
@@ -4280,26 +4275,37 @@ function removeCharacterFromShot(shot: Shot, id: string) {
   shot.characters = shot.characters.filter((character) => character.id !== id)
 }
 
+function materialMenuShots(source: Shot, expanded: boolean) {
+  const currentEpisode = episodeForShot(source)
+  const boundaryUnits = expanded ? [] : neighboringBoundaryUnits(state, currentEpisode, source.unitNumber)
+  return continuousEpisodes(state.episodes, currentEpisode).flatMap(episode => {
+    const boundary = boundaryUnits.find(unit => unit.episode.id === episode.id)
+    if (!expanded && episode.id !== currentEpisode.id && !boundary) return []
+    return episode.shots.flatMap((shot, index) => !boundary || shot.unitNumber === boundary.unitNumber ? [{ episode, shot, index }] : [])
+  })
+}
+
 function materialOverwriteTargets(source: Shot, expanded: boolean) {
   const currentEpisode = episodeForShot(source)
   const sourceIndex = shotIndex(source)
-  const sources = continuousEpisodes(state.episodes, currentEpisode).filter(episode => expanded || episode.id === currentEpisode.id)
-    .flatMap(episode => episode.shots.map((shot, index) => ({
-      episode, shot, index,
-      adjacentLabel: episode.id === currentEpisode.id
-        ? index === sourceIndex - 1 ? '前' : index === sourceIndex + 1 ? '后' : ''
-        : '',
-    })))
+  const sources = materialMenuShots(source, expanded).map(item => ({
+    ...item,
+    adjacentLabel: item.episode.id === currentEpisode.id
+      ? item.index === sourceIndex - 1 ? '前' : item.index === sourceIndex + 1 ? '后' : ''
+      : '',
+  }))
   return sources.map((item, index) => ({ ...item, divided: index > 0 && item.episode.id !== sources[index - 1].episode.id }))
 }
 
 function shotReferenceOptions(episode: Episode, shot: Shot) {
   const expanded = expandedReferenceShotIds.value.has(shot.id)
+  const boundaryUnits = expanded ? [] : neighboringBoundaryUnits(state, episode, shot.unitNumber)
   const sources = continuousEpisodes(state.episodes, episode)
   const episodeIndex = sources.findIndex(source => source.id === episode.id)
   return sources.flatMap((source, sourceIndex) => source.shots.flatMap((item, index) => {
     const uses = shotReferenceUseCounts.value.get(`${source.id}:${index + 1}`) ?? 0
-    if (!expanded && sourceIndex !== episodeIndex && (!uses || Math.abs(sourceIndex - episodeIndex) !== 1)) return []
+    if (!expanded && sourceIndex !== episodeIndex && !(uses && Math.abs(sourceIndex - episodeIndex) === 1)
+      && !boundaryUnits.some(unit => unit.episode.id === source.id && unit.unitNumber === item.unitNumber)) return []
     return [{ id: item.id, label: `${formatShotNumber(source, index)}${uses > 0 ? ` · ${uses} 次` : ''}`, episodeId: source.id }]
   })).map((option, index, options) => ({ ...option, divided: index > 0 && option.episodeId !== options[index - 1].episodeId }))
 }
@@ -5528,54 +5534,38 @@ function downloadJson(filename: string, blob: Blob) {
   URL.revokeObjectURL(url)
 }
 
-async function importEpisode(event: Event) {
+async function importBackup(event: Event) {
   const input = event.target as HTMLInputElement
-  const files = Array.from(input.files ?? [])
+  const file = input.files?.[0]
   input.value = ''
+  if (!file) return
 
-  if (!files.length) {
-    return
-  }
-
-  const batches: ImportBatch[] = []
-
-  for (const file of files) {
-    try {
-      batches.push(parseImportPayload(JSON.parse(await file.text())))
-    } catch {
-      notify.error(`导入失败：文件“${file.name}”格式错误或缺少单集数据`)
-    }
-  }
-
-  if (!batches.length) {
+  let batch: ImportBatch
+  try {
+    batch = parseImportPayload(JSON.parse(await file.text()))
+  } catch {
+    notify.error(`导入失败：文件“${file.name}”不是有效的剧本备份`)
     return
   }
 
   const importMode = await selectImportMode()
+  if (!importMode) return
 
-  if (!importMode) {
-    return
-  }
-
-  const previousInvoices = JSON.stringify(state.pointInvoices)
-  const candidate: AppState = JSON.parse(JSON.stringify(state))
-  const importedCount = applyImportBatches(batches, importMode, candidate)
-  const scopes = new Set<string>()
-  for (const episode of candidate.episodes) {
-    const scope = episode.groupId ?? episode.id
-    if (scopes.has(scope)) continue
-    scopes.add(scope)
-    initializeSharedCharacters(candidate, episode)
-    if (!await approveCharacterOutfits(candidate, episode, assetsFor(candidate, episode))) return
-  }
-  Object.assign(state, candidate)
-
-  if (importedCount) {
-    notify.success(`已导入 ${importedCount} 个单集`)
-  } else if (JSON.stringify(state.pointInvoices) !== previousInvoices) {
-    notify.success('已导入积分记录')
-  } else {
-    notify.info('暂无可导入的新单集')
+  try {
+    const candidate: AppState = JSON.parse(JSON.stringify(state))
+    const importedCount = applyImportBatches([batch], importMode, candidate)
+    const scopes = new Set<string>()
+    for (const episode of candidate.episodes) {
+      const scope = episode.groupId ?? episode.id
+      if (scopes.has(scope)) continue
+      scopes.add(scope)
+      initializeSharedCharacters(candidate, episode)
+      if (!await approveCharacterOutfits(candidate, episode, assetsFor(candidate, episode))) return
+    }
+    await replaceState(candidate)
+    notify.success(importedCount ? `已从备份导入 ${importedCount} 个单集` : '备份已导入')
+  } catch (error) {
+    notify.error(`导入失败：${error instanceof Error ? error.message : '无法保存备份数据'}`)
   }
 }
 
@@ -5589,7 +5579,7 @@ function parseImportPayload(value: unknown): ImportBatch {
   const storedVersion = typeof payload.version === 'number' && Number.isInteger(payload.version) ? payload.version : 1
   const globalConfig = normalizeGlobalConfigSnapshot(payload.globalConfigSnapshot, storedVersion, state.globalConfig)
 
-  if (!episodes.length) {
+  if (!episodes.length || episodes.some(episode => typeof episode?.id !== 'string' || !episode.id || !Array.isArray(episode.shots))) {
     throw new Error('invalid episode')
   }
 
@@ -5685,7 +5675,8 @@ function applyImportBatches(batches: ImportBatch[], importMode: ImportMode, stat
     const usedGroupIds = new Set(episodesToImport.map((episode) => episode.groupId).filter((id): id is string => Boolean(id)))
 
     importedGroups
-      .filter(({ group }) => usedGroupIds.has(group.id) || (importMode === 'merge' && state.episodeGroups.some(item => item.title === group.title && item.archived === group.archived)))
+      .filter(({ group }) => usedGroupIds.has(group.id) || !importedEpisodes.some(episode => episode.groupId === group.id)
+        || (importMode === 'merge' && state.episodeGroups.some(item => item.title === group.title && item.archived === group.archived)))
       .forEach(({ group }) => {
         const sameTitleGroup = importMode === 'merge' ? state.episodeGroups.find((item) => item.title === group.title && item.archived === group.archived) : null
 
@@ -5791,7 +5782,7 @@ function applyImportedGlobalConfigs(
 
 async function selectImportMode(): Promise<ImportMode | null> {
   try {
-    await ElMessageBox.confirm('“全部替换”会清除现有分组和单集；“新旧合并”会跳过内容完全相同的单集。', '选择导入方式', {
+    await ElMessageBox.confirm('「全部替换」会用备份替换当前分组、单集、全局设置和积分记录。「新旧合并」会保留现有数据，并跳过内容完全相同的单集。', '选择导入方式', {
       type: 'warning',
       confirmButtonText: '全部替换',
       cancelButtonText: '新旧合并',

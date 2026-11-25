@@ -3,8 +3,8 @@
     <template v-if="!hideControls" #label>
       <span class="character-editor-section-title">分配服装</span>
       <slot name="label-actions" />
-      <el-button size="small" link :disabled="!pendingIds.length"
-        @click="emit('assign-units', pendingIds)">全选待配</el-button>
+      <el-link type="primary" underline="never" href="#" :disabled="!pendingIds.length"
+        @click.prevent="emit('assign-units', pendingIds)">全选待配</el-link>
     </template>
     <div class="character-assignment-content">
       <slot name="picker" />

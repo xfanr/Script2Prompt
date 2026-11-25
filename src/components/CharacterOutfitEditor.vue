@@ -4,7 +4,7 @@
     <header v-if="$slots.details" class="character-editor-section-heading character-editor-assignment-heading">
       <h3 class="character-editor-section-title">分配服装</h3>
       <AddOutfitButton :names="outfitNames" link @add="addOutfit" />
-      <el-button size="small" link :disabled="!unassignedUnits.length" @click="assign(unassignedUnits.map(unitKey))">全选待配</el-button>
+      <el-link type="primary" underline="never" href="#" :disabled="!unassignedUnits.length" @click.prevent="assign(unassignedUnits.map(unitKey))">全选待配</el-link>
     </header>
     <CharacterOutfitPicker v-if="$slots.details" v-model="activeOutfitId" class="character-editor-assignment-picker" :outfits="outfitOptions" />
     <div class="character-editor-left">

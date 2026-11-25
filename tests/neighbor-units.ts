@@ -1,6 +1,6 @@
 import { normalizeGlobalConfig } from '../src/config'
 import { createEpisode, createEpisodeGroup, createInitialState, createShot } from '../src/defaults'
-import { linkedSourceShotIds, neighboringEpisode, visibleShotCards } from '../src/neighborUnits'
+import { isEpisodeFullyLinked, linkedSourceShotIds, neighboringBoundaryUnits, neighboringEpisode, visibleShotCards } from '../src/neighborUnits'
 import { normalizeAppState } from '../src/stateNormalization'
 import { assembleDataFiles, buildDataFiles, parseDataFile } from '../src/dataFiles'
 
@@ -22,6 +22,17 @@ export async function runNeighborUnitTests() {
   test('defaults show current episode only', () => {
     assert(!current.showPreviousEpisodeUnit && !current.showNextEpisodeUnit, 'flags not false')
     assert(visibleShotCards(state, current).length === current.shots.length, 'neighbor enabled by default')
+  })
+  test('material menus include only the matching cross-episode boundary units', () => {
+    const singleUnit = neighboringBoundaryUnits(state, current, 1)
+    assert(singleUnit.length === 2 && singleUnit[0].episode === previous && singleUnit[0].unitNumber === 2
+      && singleUnit[1].episode === next && singleUnit[1].unitNumber === 1, 'single unit did not include both sides')
+    const multiUnit = { ...current, shots: [createShot(1), createShot(1), createShot(2), createShot(3)] }
+    const atStart = neighboringBoundaryUnits(state, multiUnit, 1)
+    const atEnd = neighboringBoundaryUnits(state, multiUnit, 3)
+    assert(atStart.length === 1 && atStart[0].episode === previous, 'start did not include only the previous unit')
+    assert(atEnd.length === 1 && atEnd[0].episode === next, 'end did not include only the next unit')
+    assert(neighboringBoundaryUnits(state, multiUnit, 2).length === 0, 'middle unit inherited the neighboring scope')
   })
   current.showPreviousEpisodeUnit = current.showNextEpisodeUnit = true
   test('whole boundary units retain identity, indices and labels', () => {
@@ -128,6 +139,19 @@ export async function runNeighborUnitTests() {
     assert(linkedSourceShotIds(state).has(current.shots[0].id), 'one unlink released shared source')
     next.showPreviousEpisodeUnit = false
     assert(!linkedSourceShotIds(state).has(current.shots[0].id), 'all unlinked source remains marked')
+  })
+  test('episode status requires every local shot to be linked', () => {
+    const snapshot = chainFixture(), [previous, current, next] = snapshot.episodes
+    for (const episode of snapshot.episodes) episode.showPreviousEpisodeUnit = episode.showNextEpisodeUnit = false
+    current.shots[1].unitNumber = 2
+    current.showNextEpisodeUnit = true
+    const isFullyLinked = (episode: typeof current) => isEpisodeFullyLinked(episode, linkedSourceShotIds(snapshot))
+    assert(!isFullyLinked(current), 'an outgoing link alone made the episode fully linked')
+    previous.showNextEpisodeUnit = true
+    assert(!isFullyLinked(current), 'an outgoing link made partial coverage count as full')
+    next.showPreviousEpisodeUnit = true
+    assert(isFullyLinked(current), 'coverage across both neighboring episodes was not counted')
+    assert(!isFullyLinked({ ...current, shots: [] }), 'an empty episode was counted as fully linked')
   })
   test('expanded mode retains numeric selection and reference cards remain selectable', () => {
     const snapshot = JSON.parse(JSON.stringify(state))

@@ -1,10 +1,7 @@
-import { assembleDataFiles, buildDataFiles, canonicalJson, parseDataFile, type DataFile } from './dataFiles'
-import { normalizeAppState } from './stateNormalization'
-import { APP_VERSION, createInitialState } from './defaults'
-import { normalizeGlobalConfigSnapshot } from './config'
+import { assembleDataFiles, canonicalJson, parseDataFile, type DataFile } from './dataFiles'
+import { createInitialState } from './defaults'
 import { readSyncTarget, updateSyncTarget, type LocalRepository, type SyncTarget } from './storage'
 import { WebDavClient, WebDavError, type RemoteFile } from './webdav'
-import type { AppState, GlobalConfig } from './types'
 
 export interface TransferResult {
   path: string
@@ -120,7 +117,7 @@ function failed(path: string, title: string, error: unknown): TransferResult {
 
 async function remotePaths(client: WebDavClient) {
   const root = await client.list()
-  if (root === null) throw new WebDavError('云端尚无新格式数据，请先上传或迁移旧文件', 404)
+  if (root === null) throw new WebDavError('云端尚无同步数据，请先上传', 404)
   if (!root.some((item) => item.path === 'settings.json' && !item.collection)
     || !root.some((item) => item.path === 'ungrouped.json' && !item.collection)
     || !root.some((item) => item.path === 'groups/' && item.collection)) throw new WebDavError('云端数据不完整，缺少设置、未分组文件或分组目录')
@@ -156,73 +153,4 @@ export function acceptDownloadedFiles(target: SyncTarget, files: Map<string, Dat
   }
   target.pendingDeletes = target.pendingDeletes.filter((path) => !files.has(path))
   target.lastCompleteAt = new Date().toISOString()
-}
-
-export function legacySnapshotFiles(text: string, defaultConfig: GlobalConfig) {
-  const payload = JSON.parse(text)
-  if (!payload || !payload.globalConfigSnapshot || (!Array.isArray(payload.episodes) && !payload.episode)) throw new WebDavError('旧版同步文件格式无效')
-  const version = payload.version ?? 1
-  if (!Number.isInteger(version) || version < 1 || version > APP_VERSION) throw new WebDavError('旧版同步文件版本不受支持')
-  const config = normalizeGlobalConfigSnapshot(payload.globalConfigSnapshot, version, defaultConfig)
-  if (!config) throw new WebDavError('旧版同步文件中的设置无效')
-  // Generated compatibility IDs must be deterministic so interrupted migrations can resume.
-  if (!payload.globalConfigSnapshot.prompt?.profiles) {
-    const activeIndex = config.prompt.profiles.findIndex((profile) => profile.id === config.prompt.activeProfileId)
-    config.prompt.profiles.forEach((profile, index) => { profile.id = `legacy-profile-slot-${index}` })
-    config.prompt.activeProfileId = config.prompt.profiles[Math.max(0, activeIndex)].id
-  }
-  const state = normalizeAppState({
-    ...createInitialState(defaultConfig), version: APP_VERSION,
-    globalConfig: config, episodeGroups: payload.episodeGroups ?? [],
-    pointInvoices: payload.pointInvoices,
-    episodes: payload.episodes ?? [payload.episode],
-  }, defaultConfig)
-  const originalEpisodes = payload.episodes ?? [payload.episode]
-  for (const episode of state.episodes) {
-    const original = originalEpisodes.find((item: { id: string }) => item.id === episode.id)
-    for (const shot of episode.shots) {
-      const ids = new Set(original?.shots?.find((item: { id: string }) => item.id === shot.id)?.timingSegments?.map((item: { id: string }) => item.id) ?? [])
-      shot.timingSegments.forEach((segment, index) => {
-        if (!ids.has(segment.id)) segment.id = `legacy-timing-${shot.id}-${index}`
-      })
-    }
-  }
-  const files = buildDataFiles(state)
-  for (const [path, file] of files) parseDataFile(canonicalJson(file), path)
-  return files
-}
-
-export async function migrateLegacyFiles(client: WebDavClient, files: Map<string, DataFile>, onResult: (result: TransferResult) => void) {
-  // Permit resuming identical partial output, but never overwrite different target data.
-  const root = await client.list()
-  const groups = root ? await client.list('groups/') : null
-  const existing = new Set<string>()
-  for (const entry of root ?? []) {
-    if (!entry.collection && entry.path === encodeURIComponent(client.settings.legacyFilename)) continue
-    if (entry.collection && entry.path === 'groups/') continue
-    if (entry.collection || !files.has(entry.path)) throw new WebDavError('新同步目录已有不同数据，请使用空目录进行旧文件迁移')
-    existing.add(entry.path)
-  }
-  for (const entry of groups ?? []) {
-    const path = `groups/${entry.path}`
-    if (entry.collection || !files.has(path)) throw new WebDavError('新同步目录已有不同数据，请使用空目录进行旧文件迁移')
-    existing.add(path)
-  }
-  for (const path of existing) {
-    const file = await client.read(path)
-    if (!file || canonicalJson(JSON.parse(file.text)) !== canonicalJson(files.get(path))) throw new WebDavError(`目标文件已有不同数据，迁移已停止：${path}`)
-  }
-  await client.ensureDirectories()
-  const results: TransferResult[] = []
-  for (const [path, file] of files) {
-    const title = dataFileTitle(path, file)
-    let result: TransferResult
-    try {
-      if (!existing.has(path)) await client.write(path, canonicalJson(file), null)
-      result = { path, title, status: existing.has(path) ? 'unchanged' : 'uploaded', message: '已迁移；旧文件保留' }
-    } catch (error) { result = failed(path, title, error) }
-    results.push(result)
-    onResult(result)
-  }
-  return results
 }

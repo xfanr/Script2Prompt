@@ -75,7 +75,7 @@ export function formatPointInvoiceExport(source: PointInvoice, episodes: Episode
       const titles = [...row.episodes.values()].sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true })).join('/')
       const details = [Number(row.points.toFixed(2)), cost.toFixed(2), `《${row.title}》${titles}，共${row.episodes.size}集`, Number(remaining.toFixed(2))]
       return (mode === 'simple' ? details : [invoice.number, invoice.producer, `《${row.title}》`, invoice.toolType, date,
-        invoice.amount.toFixed(2), invoice.initialPoints + invoice.receivedPoints, price.toFixed(4), ...details])
+        invoice.amount.toFixed(2), invoice.initialPoints + invoice.receivedPoints, ...details])
         .map((value) => String(value).replace(/[\t\r\n]+/g, ' ')).join('\t')
     }).join('\n')
 }

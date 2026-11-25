@@ -2,7 +2,8 @@
   <el-popover v-model:visible="visible" trigger="click" placement="bottom-start" :width="250"
     @show="nextTick(() => nameInput?.focus())" @hide="name = ''">
     <template #reference>
-      <el-button :icon="link ? undefined : AddIcon" size="small" :link="link" :round="!link">新增服装</el-button>
+      <el-link v-if="link" type="primary" underline="never" href="#" @click.prevent>新增服装</el-link>
+      <el-button v-else :icon="AddIcon" size="small" round>新增服装</el-button>
     </template>
     <form @submit.prevent="confirm" @keydown.esc.stop.prevent="visible = false">
       <el-input ref="nameInput" v-model="name" class="joined-primary-input" placeholder="服装名称" aria-label="服装名称">

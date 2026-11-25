@@ -77,14 +77,23 @@
               <div class="dialogue-rule-config">
                 <div class="dialogue-rule-heading">
                   <span>对接人选项</span>
-                  <el-button :icon="Plus" text type="primary" @click="addContactPersonOption">添加人员</el-button>
+                  <div class="dialogue-rule-actions">
+                    <el-button :icon="Plus" text type="primary" @click="addContactPersonOption">添加人员</el-button>
+                    <el-dropdown trigger="click" placement="bottom-end" max-height="320px" :disabled="!draft.dataCollection.contactPersonOptions.length" @command="removeContactPersonOption">
+                      <el-button :icon="Delete" text type="danger" title="删除对接人选项" aria-label="删除对接人选项" :disabled="!draft.dataCollection.contactPersonOptions.length" />
+                      <template #dropdown>
+                        <el-dropdown-menu>
+                          <el-dropdown-item v-for="option in draft.dataCollection.contactPersonOptions" :key="option.id" :command="option.id">{{ option.label.trim() || '未命名人员' }}</el-dropdown-item>
+                        </el-dropdown-menu>
+                      </template>
+                    </el-dropdown>
+                  </div>
                 </div>
                 <div v-if="!draft.dataCollection.contactPersonOptions.length" class="empty-note">暂无对接人选项</div>
                 <VueDraggable v-else v-model="draft.dataCollection.contactPersonOptions" class="dialogue-rule-list" :animation="150" :bubble-scroll="false" handle=".config-option-drag-handle" ghost-class="character-drag-ghost">
                   <div v-for="option in draft.dataCollection.contactPersonOptions" :key="option.id" class="contact-person-option-row">
                     <el-button class="config-option-drag-handle" :icon="Sort" text type="primary" :aria-label="`拖拽排序人员${option.label}`" title="拖拽排序" />
                     <el-input v-model="option.label" placeholder="输入对接人名称" aria-label="对接人名称" clearable />
-                    <el-button :icon="Delete" text type="danger" aria-label="删除对接人选项" @click="removeContactPersonOption(option.id)" />
                   </div>
                 </VueDraggable>
               </div>
@@ -93,15 +102,26 @@
               <div class="dialogue-rule-config">
                 <div class="dialogue-rule-heading">
                   <span>评分备注前缀</span>
-                  <el-button :icon="Plus" text type="primary" @click="addReviewNotePrefixOption">添加选项</el-button>
+                  <div class="dialogue-rule-actions">
+                    <el-button :icon="Plus" text type="primary" @click="addReviewNotePrefixOption">添加选项</el-button>
+                    <el-dropdown trigger="click" placement="bottom-end" max-height="320px" :disabled="!draft.dataCollection.reviewNotePrefixOptions.length" @command="removeReviewNotePrefixOption">
+                      <el-button :icon="Delete" text type="danger" title="删除评分备注前缀" aria-label="删除评分备注前缀" :disabled="!draft.dataCollection.reviewNotePrefixOptions.length" />
+                      <template #dropdown>
+                        <el-dropdown-menu>
+                          <el-dropdown-item v-for="option in draft.dataCollection.reviewNotePrefixOptions" :key="option.id" :command="option.id">
+                            {{ option.category.trim() || '未命名分类' }} → {{ option.label.trim() || '未命名选项' }}
+                          </el-dropdown-item>
+                        </el-dropdown-menu>
+                      </template>
+                    </el-dropdown>
+                  </div>
                 </div>
                 <div v-if="!draft.dataCollection.reviewNotePrefixOptions.length" class="empty-note">暂无评分备注前缀</div>
                 <VueDraggable v-else v-model="draft.dataCollection.reviewNotePrefixOptions" class="dialogue-rule-list" :animation="150" :bubble-scroll="false" handle=".config-option-drag-handle" ghost-class="character-drag-ghost">
-                  <div v-for="option in draft.dataCollection.reviewNotePrefixOptions" :key="option.id" class="dialogue-rule-row">
+                  <div v-for="option in draft.dataCollection.reviewNotePrefixOptions" :key="option.id" class="review-note-prefix-option-row">
                     <el-button class="config-option-drag-handle" :icon="Sort" text type="primary" :aria-label="`拖拽排序评分备注${option.category}→${option.label}`" title="拖拽排序" />
                     <el-input v-model="option.category" placeholder="输入一级分类" clearable />
                     <el-input v-model="option.label" placeholder="输入二级选项" clearable />
-                    <el-button :icon="Delete" text type="danger" aria-label="删除评分备注前缀" @click="removeReviewNotePrefixOption(option.id)" />
                   </div>
                 </VueDraggable>
               </div>
@@ -117,7 +137,19 @@
               <div class="dialogue-rule-config">
                 <div class="dialogue-rule-heading">
                   <span>台词替换规则</span>
-                  <el-button :icon="Plus" text type="primary" @click="addDialogueReplacementRule">添加规则</el-button>
+                  <div class="dialogue-rule-actions">
+                    <el-button :icon="Plus" text type="primary" @click="addDialogueReplacementRule">添加规则</el-button>
+                    <el-dropdown trigger="click" placement="bottom-end" max-height="320px" :disabled="!draft.dialogueExtraction.replacementRules.length" @command="removeDialogueReplacementRule">
+                      <el-button :icon="Delete" text type="danger" title="删除替换规则" aria-label="删除替换规则" :disabled="!draft.dialogueExtraction.replacementRules.length" />
+                      <template #dropdown>
+                        <el-dropdown-menu>
+                          <el-dropdown-item v-for="rule in draft.dialogueExtraction.replacementRules" :key="rule.id" :command="rule.id">
+                            {{ rule.forbidden.trim() || '未填写词语' }} → {{ rule.replacement.trim() || '空文本' }}
+                          </el-dropdown-item>
+                        </el-dropdown-menu>
+                      </template>
+                    </el-dropdown>
+                  </div>
                 </div>
                 <div v-if="!draft.dialogueExtraction.replacementRules.length" class="empty-note">暂无替换规则</div>
                 <VueDraggable v-else v-model="draft.dialogueExtraction.replacementRules" class="dialogue-rule-list" :animation="150" :bubble-scroll="false" handle=".config-option-drag-handle" ghost-class="character-drag-ghost">
@@ -125,7 +157,6 @@
                     <el-button class="config-option-drag-handle" :icon="Sort" text type="primary" :aria-label="`拖拽排序替换规则${rule.forbidden}`" title="拖拽排序" />
                     <el-input v-model="rule.forbidden" placeholder="输入待替换词语" clearable />
                     <el-input v-model="rule.replacement" placeholder="输入替换内容，可留空" clearable />
-                    <el-button :icon="Delete" text type="danger" aria-label="删除替换规则" @click="removeDialogueReplacementRule(rule.id)" />
                   </div>
                 </VueDraggable>
               </div>
@@ -158,15 +189,10 @@
               <span>最近完整同步</span>
               <strong>{{ formattedWebDavSyncTime }}</strong>
             </div>
-            <el-collapse class="webdav-legacy-settings">
-              <el-collapse-item title="迁移旧版单文件" name="legacy">
-                <el-form-item label="旧同步文件名">
-                  <el-input v-model="webDavDraft.legacyFilename" placeholder="script2prompt-sync.json" />
-                </el-form-item>
-                <el-button :loading="webDavAction === 'migrate'" :disabled="Boolean(webDavAction)" @click="runWebDavAction('migrate')">迁移为多文件</el-button>
-                <div class="config-field-help">直接拆分到当前同步目录，保留旧文件和本地数据。迁移完成后点击下载载入。</div>
-              </el-collapse-item>
-            </el-collapse>
+            <div class="webdav-backup-actions">
+              <el-button @click="emit('import-backup')">导入单文件</el-button>
+              <el-button @click="emit('export-backup')">导出单文件</el-button>
+            </div>
           </el-form>
         </div>
       </el-tab-pane>
@@ -174,7 +200,7 @@
 
     <template #footer>
       <template v-if="activeTab === 'webdav'">
-        <el-button :loading="webDavAction === 'test'" :disabled="Boolean(webDavAction)" @click="runWebDavAction('test')">测试</el-button>
+        <el-button :loading="webDavAction === 'test'" :disabled="Boolean(webDavAction)" @click="testWebDavConnection">测试</el-button>
         <el-button type="primary" native-type="submit" form="webdav-settings-form" :disabled="Boolean(webDavAction)">保存</el-button>
       </template>
       <template v-else>
@@ -224,7 +250,8 @@ const emit = defineEmits<{
   save: [config: GlobalConfig]
   'webdav-save': [settings: WebDavSettings]
   'webdav-test': [settings: WebDavSettings]
-  'webdav-migrate': [settings: WebDavSettings]
+  'import-backup': []
+  'export-backup': []
 }>()
 
 const activeTab = ref<GlobalConfigTab>('prompt')
@@ -398,7 +425,7 @@ function saveWebDavSettingsDraft(event: SubmitEvent) {
   emit('webdav-save', settings)
 }
 
-function runWebDavAction(action: 'test' | 'migrate') {
+function testWebDavConnection() {
   const settings = validatedWebDavSettings()
 
   if (!settings) {
@@ -408,11 +435,7 @@ function runWebDavAction(action: 'test' | 'migrate') {
   webDavDraft.value = settings
   initialWebDavSignature.value = JSON.stringify(settings)
 
-  if (action === 'test') {
-    emit('webdav-test', settings)
-  } else {
-    emit('webdav-migrate', settings)
-  }
+  emit('webdav-test', settings)
 }
 
 function validatedWebDavSettings() {

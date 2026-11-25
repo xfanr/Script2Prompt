@@ -2473,7 +2473,9 @@ html.dark .episode-panel {
   flex-basis: 100%;
 }
 
-.webdav-legacy-settings {
+.webdav-backup-actions {
+  display: flex;
+  gap: 8px;
   margin-top: 16px;
 }
 
@@ -3264,10 +3266,6 @@ html.dark .episode-panel {
   margin-left: auto;
 }
 
-.group-summary-flags .el-checkbox {
-  margin-right: 0;
-}
-
 .reference-mode-segmented.el-segmented {
   --el-border-radius-base: 999px;
   padding: 3px;
@@ -3605,8 +3603,7 @@ html.dark .episode-panel {
   background: var(--el-bg-color);
 }
 
-.point-ledger-toolbar > .el-button,
-.dialogue-rule-heading > .el-button {
+.point-ledger-toolbar > .el-button {
   margin-left: auto;
 }
 
@@ -3878,17 +3875,30 @@ html.dark .episode-panel {
   font-size: 13px;
 }
 
+.dialogue-rule-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+
 .dialogue-rule-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.dialogue-rule-row {
+.dialogue-rule-row,
+.review-note-prefix-option-row,
+.contact-person-option-row {
   display: grid;
-  grid-template-columns: 24px minmax(0, 0.9fr) minmax(0, 1.1fr) 32px;
   align-items: center;
   gap: 8px;
+}
+
+.dialogue-rule-row,
+.review-note-prefix-option-row {
+  grid-template-columns: 24px minmax(0, 0.9fr) minmax(0, 1.1fr);
 }
 
 .contact-person-dropdown .contact-person-empty {
@@ -3896,11 +3906,8 @@ html.dark .episode-panel {
 }
 
 .contact-person-option-row {
-  display: grid;
   width: 50%;
-  grid-template-columns: 24px minmax(0, 1fr) 32px;
-  align-items: center;
-  gap: 8px;
+  grid-template-columns: 24px minmax(0, 1fr);
 }
 
 .slider-range-config {
@@ -4366,10 +4373,6 @@ html.dark .episode-panel {
     grid-template-columns: 1fr;
     grid-template-rows: minmax(260px, 1fr) minmax(220px, 1fr);
     overflow-y: auto;
-  }
-
-  .dialogue-rule-row {
-    grid-template-columns: 1fr 1fr 32px;
   }
 
   .webdav-credentials-grid {

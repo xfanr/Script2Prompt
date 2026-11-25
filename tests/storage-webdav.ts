@@ -3,7 +3,7 @@ import { createEpisode, createEpisodeGroup, createInitialState, STORAGE_KEY } fr
 import { cloneGlobalConfig, mergeGlobalConfigs, normalizeGlobalConfig } from '../src/config'
 import { LocalRepository, STORE_PREFIX, readSyncTarget, updateSyncTarget } from '../src/storage'
 import { WebDavClient, parseWebDavListing, type WebDavSettings } from '../src/webdav'
-import { acceptDownloadedFiles, downloadDataFiles, legacySnapshotFiles, migrateLegacyFiles, uploadDataFiles, type UploadOptions } from '../src/webdavSync'
+import { acceptDownloadedFiles, downloadDataFiles, uploadDataFiles, type UploadOptions } from '../src/webdavSync'
 import type { AppState, GlobalConfig } from '../src/types'
 import { normalizeAppState } from '../src/stateNormalization'
 import { normalizeGroupResults, pendingGroupResults } from '../src/groupResults'
@@ -38,7 +38,7 @@ class MemoryStorage implements Storage {
 
 const settings: WebDavSettings = {
   baseUrl: 'http://localhost/dav/scripts/', username: 'test', password: 'test',
-  legacyFilename: 'legacy.json', lastSyncedAt: null,
+  lastSyncedAt: null,
 }
 const identity = 'test-target'
 export class MockDav {
@@ -52,8 +52,7 @@ export class MockDav {
   set(path: string, text: string) { this.files.set(path, { text, etag: `"v${++this.version}"` }) }
   request: typeof fetch = async (input, init = {}) => {
     const url = new URL(String(input))
-    const relative = url.pathname.slice('/dav/scripts/'.length)
-    const path = relative === 'legacy.json' ? '@legacy' : relative
+    const path = url.pathname.slice('/dav/scripts/'.length)
     const method = init.method ?? 'GET'
     const headers = new Headers(init.headers)
     this.calls.push({ method, path, headers })
@@ -73,10 +72,7 @@ export class MockDav {
       const entries: [string, boolean][] = [[path, true]]
       if (headers.get('Depth') === '1') {
         for (const name of this.collections) if (name !== path && name.startsWith(path) && !name.slice(path.length).replace(/\/$/, '').includes('/')) entries.push([name, true])
-        for (const name of this.files.keys()) {
-          const listed = name === '@legacy' ? 'legacy.json' : name
-          if (listed.startsWith(path) && !listed.slice(path.length).includes('/')) entries.push([listed, false])
-        }
+        for (const name of this.files.keys()) if (name.startsWith(path) && !name.slice(path.length).includes('/')) entries.push([name, false])
       }
       const xml = `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">${entries.map(([name, collection]) => `<d:response><d:href>/dav/scripts/${name}</d:href><d:propstat><d:prop><d:resourcetype>${collection ? '<d:collection/>' : ''}</d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`).join('')}</d:multistatus>`
       return new Response(xml, { status: 207 })
@@ -458,19 +454,6 @@ export async function runTests() {
     await upload(dav, f)
     assert(dav.files.has(f.a), 'only cloud copy deleted')
   })
-  await test('Legacy migration preserves old file, resumes partial output and rejects different data', async () => {
-    const f = await fixture(), dav = new MockDav()
-    const legacy = JSON.stringify({ version: f.state.version, episodes: f.state.episodes, episodeGroups: f.state.episodeGroups, globalConfigSnapshot: f.state.globalConfig })
-    dav.set('@legacy', legacy)
-    const files = legacySnapshotFiles((await dav.client().readLegacy()).text, config)
-    dav.errors.set(`PUT:${f.b}`, 500)
-    await migrateLegacyFiles(dav.client(), files, async () => {})
-    dav.errors.clear()
-    assert((await migrateLegacyFiles(dav.client(), files, async () => {})).every((r) => r.status !== 'failed'), 'migration retry failed')
-    assert(dav.files.get('@legacy')!.text === legacy, 'legacy file overwritten')
-    dav.set(f.a, dav.files.get(f.a)!.text.replace('Group A', 'Different'))
-    await rejects(() => migrateLegacyFiles(dav.client(), files, async () => {}), 'migration overwrote existing data')
-  })
   await test('Authentication failure, invalid directory XML and external listing URLs fail safely', async () => {
     const f = await fixture(), dav = new MockDav()
     dav.errors.set('PROPFIND:', 401)
@@ -478,15 +461,6 @@ export async function runTests() {
     assert(!dav.calls.some((c) => c.method === 'PUT'), 'write after auth failure')
     await rejects(() => parseWebDavListing('<bad/>', 'http://localhost/dav/scripts/'), 'bad XML accepted')
     await rejects(() => parseWebDavListing('<d:multistatus xmlns:d="DAV:"><d:response><d:href>http://other.example/x.json</d:href><d:status>HTTP/1.1 200 OK</d:status></d:response></d:multistatus>', 'http://localhost/dav/scripts/'), 'external URL accepted')
-  })
-  await test('Legacy generated timing and unit IDs are stable across migration retries', async () => {
-    const f = await fixture()
-    f.state.episodes[0].shots[0].text = 'An action without saved timing metadata.'
-    f.state.episodes[0].shots[0].timingSegments = []
-    const legacy = JSON.stringify({ version: f.state.version, episodes: f.state.episodes, episodeGroups: f.state.episodeGroups, globalConfigSnapshot: f.state.globalConfig })
-    const first = legacySnapshotFiles(legacy, config)
-    const second = legacySnapshotFiles(legacy, config)
-    for (const [path, file] of first) assert(canonicalJson(file) === canonicalJson(second.get(path)), 'generated ID changed on retry')
   })
   await test('Profile ID changes preserve local-only group slots after download', async () => {
     const f = await fixture(), dav = new MockDav()
@@ -522,19 +496,6 @@ export async function runTests() {
     await client.read('settings.json')
     assert(urls[0] === settings.baseUrl, 'test used a different directory')
     assert(urls[1] === `${settings.baseUrl}settings.json`, 'an extra directory was appended')
-  })
-  await test('Migration writes into the configured root and preserves the legacy file', async () => {
-    const f = await fixture(), dav = new MockDav()
-    const legacy = JSON.stringify({ version: f.state.version, episodes: f.state.episodes, episodeGroups: f.state.episodeGroups, globalConfigSnapshot: f.state.globalConfig })
-    dav.set('@legacy', legacy)
-    const target = dav.client()
-    const results = await migrateLegacyFiles(target, legacySnapshotFiles(legacy, config), async () => {})
-    assert(results.every((r) => r.status !== 'failed'), 'migration failed')
-    assert(dav.files.has('settings.json') && dav.files.has('ungrouped.json'), 'root files missing')
-    assert([...dav.files.keys()].some((path) => path.startsWith('groups/')), 'groups directory files missing')
-    assert(![...dav.files.keys()].some((path) => path.startsWith('screenplays/')), 'extra directory created')
-    assert(dav.files.get('@legacy')?.text === legacy, 'original overwritten')
-    await downloadDataFiles(target)
   })
   await test('Proxy directory mapping accepts direct children but rejects outside files', async () => {
     const xml = (href: string, collection = false) => `<d:multistatus xmlns:d="DAV:"><d:response><d:href>${href}</d:href><d:propstat><d:prop><d:resourcetype>${collection ? '<d:collection/>' : ''}</d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`
