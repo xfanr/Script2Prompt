@@ -2,7 +2,7 @@
   <article class="material-card material-library-card" :class="{ 'is-unrecognized': !used, 'has-occurrences': shotNumbers }" :aria-label="label">
     <header class="material-library-card-header">
       <div class="material-card-name-area">
-        <span class="material-card-type" aria-hidden="true">{{ emoji ?? (kind === 'scene' ? '🧭' : '🍎') }}</span>
+        <span class="material-card-type" aria-hidden="true">{{ emoji ?? (kind === 'scene' ? '🧭' : '📎') }}</span>
         <span class="material-card-name" :title="name">{{ name }}</span>
       </div>
       <div v-if="$slots.actions" class="material-management-actions material-card-actions"><slot name="actions" /></div>

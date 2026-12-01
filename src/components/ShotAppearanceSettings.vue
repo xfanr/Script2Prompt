@@ -47,11 +47,9 @@ function updateColor(rule: ColorRule, color: string | null) {
 function sampleStyle(rule: ColorRule, theme: 'light' | 'dark') {
   const palette = colors.value[theme]
   const note = rule.key === 'note-text' || rule.key === 'note-brackets'
-  const background = rule.key === 'dialogue-underline' ? 'dialogue' : 'editor-background'
   return {
     color: rule.kind === 'text' ? palette[rule.key] : palette[note ? 'note-text' : 'editor-text'],
-    backgroundColor: rule.kind === 'fill' ? palette[rule.key] : palette[background],
-    boxShadow: rule.kind === 'line' ? `inset 0 -1px 0 ${palette[rule.key]}` : undefined,
+    backgroundColor: rule.kind === 'fill' ? palette[rule.key] : palette['editor-background'],
   }
 }
 </script>

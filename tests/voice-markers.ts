@@ -1,6 +1,8 @@
 import { normalizeGlobalConfig } from '../src/config'
 import { createCharacterAsset, createCharacterConfig, createShot } from '../src/defaults'
 import { composePrompt, composeShotDetail, findPhoneVoiceMatches, formatPhoneVoiceText, formatShotDetailText } from '../src/prompt'
+import { shotTextTokens } from '../src/shotTextTokens'
+import { resolveTimingSegments } from '../src/timing'
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
@@ -59,6 +61,18 @@ export async function runVoiceMarkerTests() {
     assert(formatPhoneVoiceText('OS\nVO\n手机VO（焦急）') === 'OS\nVO\n手机传来的VO（焦急，音色参考@）', 'phone helper modified other markers')
     assert(formatPhoneVoiceText('手机传来的VO（焦急，音色参考@）') === '手机传来的VO（焦急，音色参考@）', 'phone helper not idempotent')
     assert(findPhoneVoiceMatches('手机VO\n手机vo(焦急)\nVO').map((match) => match[0]).join('/') === '手机VO/手机vo(焦急)', 'phone highlight matching changed')
+  })
+  test('Inline script tokens preserve raw ranges and keep a whole dialogue together', () => {
+    const text = '林晚拿着[雨伞]。【【[首帧]林晚】】\n林晚VO：「请陆远拿[钥匙]。」\n陆远回头。'
+    const characters = [{ name: '林晚', includeVoice: true }, { name: '陆远', includeVoice: false }]
+    const { marks, tokens } = shotTextTokens(text, resolveTimingSegments(text, characters.map(item => item.name), []), characters)
+    assert(tokens.every(token => text.slice(token.from, token.to) === token.text), 'raw source offset was lost')
+    assert(tokens.filter(token => token.kind === 'dialogue').map(token => token.emoji + token.text).join() === '💬「请陆远拿[钥匙]。」', 'dialogue token appearance or range changed')
+    assert(tokens.filter(token => token.kind === 'reference').map(token => token.label).join() === '雨伞', 'annotation or dialogue leaked into reference tokens')
+    const names = marks.filter(mark => mark.className.startsWith('matched-character'))
+    assert(names.map(mark => text.slice(mark.from, mark.to) + ' ' + mark.className).join() === '林晚 matched-character with-voice,林晚 matched-character with-voice,陆远 matched-character without-voice', 'character colors or source ranges changed')
+    assert(marks.some(mark => mark.className === 'voice-marker' && text.slice(mark.from, mark.to) === 'VO')
+      && marks.some(mark => mark.className === 'script-note'), 'voice or note formatting was lost')
   })
   test('Full prompts reuse rendering with first-frame mode, prefixes and supplied context without mutating source', () => {
     const shot = createShot()

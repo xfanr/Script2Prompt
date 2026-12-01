@@ -2232,12 +2232,6 @@ html.dark .episode-panel {
 }
 
 .script-textarea-stack {
-  --highlight-font-family: inherit;
-  --highlight-font-size: 15px;
-  --highlight-line-height: 24px;
-  --highlight-letter-spacing: 0;
-  --highlight-padding-block: 10px;
-  --highlight-padding-inline: 11px;
   position: relative;
   display: flex;
   min-height: 92px;
@@ -2269,116 +2263,184 @@ html.dark .episode-panel {
   color: inherit;
 }
 
-.script-input-wrap .el-textarea,
-.script-input-wrap .el-textarea__inner {
-  height: 100%;
-}
-
-.script-input-wrap .el-textarea__inner {
-  position: relative;
-  z-index: 2;
-  box-sizing: border-box;
-  resize: none;
-  padding: var(--highlight-padding-block) var(--highlight-padding-inline);
-  border: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  color: transparent;
-  caret-color: var(--shot-color-editor-text, var(--el-text-color-primary));
-  font-family: var(--highlight-font-family);
-  font-size: var(--highlight-font-size);
-  font-kerning: none;
-  font-variant-ligatures: none;
-  line-height: var(--highlight-line-height);
-  letter-spacing: var(--highlight-letter-spacing);
-  overflow-wrap: break-word;
-  word-break: break-word;
-  tab-size: 4;
-  white-space: pre-wrap;
-  scrollbar-gutter: stable;
-}
-
-.script-highlight-layer {
+.shot-text-editor {
   position: absolute;
   inset: 0;
-  z-index: 1;
-  box-sizing: border-box;
-  overflow: auto;
-  padding: var(--highlight-padding-block) var(--highlight-padding-inline);
-  border-radius: 4px;
   color: var(--shot-color-editor-text, var(--el-text-color-primary));
-  font-family: var(--highlight-font-family);
-  font-size: var(--highlight-font-size);
-  font-kerning: none;
-  font-variant-ligatures: none;
-  line-height: var(--highlight-line-height);
-  letter-spacing: var(--highlight-letter-spacing);
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-  word-break: break-word;
-  tab-size: 4;
-  pointer-events: none;
-  scrollbar-color: transparent transparent;
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.shot-text-editor > .cm-editor {
+  height: 100%;
+  outline: none;
+}
+
+.shot-text-editor > .cm-editor .cm-scroller {
+  font-family: inherit;
+  line-height: inherit;
   scrollbar-gutter: stable;
 }
 
-.script-input-wrap .el-textarea__inner::selection {
-  color: var(--shot-color-editor-text, var(--el-text-color-primary));
+.shot-text-editor > .cm-editor .cm-content {
+  padding-block: 10px;
+  caret-color: var(--shot-color-editor-text, var(--el-text-color-primary));
+}
+
+.shot-text-editor > .cm-editor .cm-line {
+  padding-inline: 11px;
+}
+
+.shot-text-editor > .cm-editor .cm-placeholder {
+  color: var(--el-text-color-placeholder);
+}
+
+.shot-text-editor > .cm-editor .cm-selectionBackground {
+  display: none;
+}
+
+.shot-text-editor > .cm-editor .shot-text-selection {
   background: var(--shot-color-selection, var(--el-color-primary-light-8));
 }
 
-.script-highlight-layer mark {
-  border-radius: 0;
+.shot-text-editor > .cm-editor .cm-cursor {
+  border-color: var(--shot-color-editor-text, var(--el-text-color-primary));
+}
+
+.shot-editor-token {
+  display: inline-flex;
+  vertical-align: baseline;
+  align-items: baseline;
+  gap: 4px;
+  max-width: 100%;
+  margin-inline: 1px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--shot-color-dialogue, var(--el-color-primary-light-9));
   color: inherit;
   font: inherit;
+  line-height: 1.25;
+  cursor: pointer;
 }
 
-.script-highlight-layer .voice-marker {
-  background: var(--shot-color-voice-marker, var(--el-color-warning-light-7));
+.shot-editor-token > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.script-highlight-layer .phone-voice-marker {
-  background: var(--shot-color-phone-voice-marker, var(--el-color-warning-light-7));
+.shot-editor-token-icon {
+  flex: 0 0 auto;
+  opacity: 0.5;
 }
 
-.script-highlight-layer .manual-reference {
-  background: var(--shot-color-manual-reference, var(--el-color-warning-light-7));
+.shot-editor-token:focus-visible {
+  outline: 1px solid var(--el-color-primary);
+  outline-offset: 1px;
 }
 
-.script-highlight-layer .script-note {
-  color: var(--shot-color-note-text, var(--el-text-color-secondary));
-  background: transparent;
+.shot-editor-token.is-selected {
+  background: var(--shot-color-selection, var(--el-color-primary-light-8));
 }
 
-.script-highlight-layer .script-note-bracket {
-  color: var(--shot-color-note-text, var(--el-text-color-secondary));
-  background: var(--shot-color-note-brackets, var(--el-color-warning-light-7));
+.shot-editor-token.is-dialogue {
+  display: inline;
+  padding-block: 1px;
+  line-height: inherit;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
-.script-highlight-layer .timing-segment {
-  background: transparent;
-  box-shadow: inset 0 -1px 0 transparent;
-  transition: box-shadow 180ms ease;
+.shot-editor-token.is-dialogue .shot-editor-token-icon {
+  margin-inline-end: 4px;
 }
 
-.script-highlight-layer .timing-segment.is-dialogue {
-  background: var(--shot-color-dialogue, var(--el-color-primary-light-9));
+.shot-editor-token.is-dialogue > span:last-child {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
-.script-highlight-layer .timing-segment.is-highlighted.is-dialogue {
-  box-shadow: inset 0 -1px 0 var(--shot-color-dialogue-underline, var(--el-color-primary));
+.shot-text-editor .matched-character.with-voice {
+  background: var(--shot-color-character-with-voice, var(--el-color-primary-light-5));
 }
 
-.script-highlight-layer .timing-segment.is-highlighted.is-action {
-  box-shadow: inset 0 -1px 0 var(--shot-color-action-underline, var(--el-color-warning));
-}
-
-.script-highlight-layer .matched-character.without-voice {
+.shot-text-editor .matched-character.without-voice {
   background: var(--shot-color-character-without-voice, var(--el-color-info-light-5));
 }
 
-.script-highlight-layer .matched-character.with-voice {
-  background: var(--shot-color-character-with-voice, var(--el-color-primary-light-5));
+.shot-text-editor .voice-marker {
+  background: var(--shot-color-voice-marker, var(--el-color-warning-light-7));
+}
+
+.shot-text-editor .phone-voice-marker {
+  background: var(--shot-color-phone-voice-marker, var(--el-color-warning-light-7));
+}
+
+.shot-text-editor .script-note,
+.shot-text-editor .script-note-bracket {
+  color: var(--shot-color-note-text, var(--el-text-color-secondary));
+}
+
+.shot-text-editor .script-note-bracket {
+  background: var(--shot-color-note-brackets, var(--el-color-warning-light-7));
+}
+
+.shot-token-popover.el-popover {
+  min-width: 0;
+  border-radius: 12px;
+}
+
+.shot-token-popover-label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--el-text-color-primary);
+}
+
+.shot-dialogue-timing {
+  margin: 10px 0 8px;
+}
+
+.shot-token-popover-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.shot-token-options {
+  display: grid;
+  max-height: min(300px, 45vh);
+  overflow: auto;
+  gap: 2px;
+}
+
+.shot-token-options button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--el-border-radius-base);
+  background: transparent;
+  color: var(--el-text-color-regular);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.shot-token-options button > span:last-child {
+  overflow-wrap: anywhere;
+}
+
+.shot-token-options button:is([aria-pressed='true'], :hover, :focus-visible) {
+  background: var(--el-fill-color-light);
+}
+
+.shot-token-options button:focus-visible {
+  outline: 1px solid var(--el-color-primary);
+  outline-offset: -1px;
 }
 
 .timing-popover-anchor {
@@ -4459,24 +4521,6 @@ html.dark .episode-panel {
   height: 40px;
   flex-basis: 40px;
   align-items: center;
-}
-
-.script-input-wrap .el-textarea__inner {
-  padding: var(--highlight-padding-block) var(--highlight-padding-inline);
-  font-family: var(--highlight-font-family);
-  font-size: var(--highlight-font-size);
-  line-height: var(--highlight-line-height);
-  letter-spacing: var(--highlight-letter-spacing);
-}
-
-.script-highlight-layer {
-  inset: 0;
-  padding: var(--highlight-padding-block) var(--highlight-padding-inline);
-  font-family: var(--highlight-font-family);
-  font-size: var(--highlight-font-size);
-  line-height: var(--highlight-line-height);
-  letter-spacing: var(--highlight-letter-spacing);
-  overflow-wrap: break-word;
 }
 
 .character-line .el-select {

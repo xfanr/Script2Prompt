@@ -393,19 +393,17 @@
                       </div>
                       <div
                         class="script-textarea-stack"
-                        @mousemove="handleTimingHighlightPointerMove($event, shot)"
-                        @mouseleave="clearHoveredTimingHighlight"
                         @contextmenu="openTimingPopoverFromContextMenu($event, shot)"
                       >
-                        <div :ref="(element) => setScriptHighlightRef(shot.id, element)" class="script-highlight-layer" v-html="highlightedShotText(shot)"></div>
-                        <el-input
-                          :ref="(input) => setScriptInputRef(shot.id, input)"
-                          v-model="shot.text"
-                          type="textarea"
-                          :rows="9"
-                          resize="vertical"
-                          placeholder="输入或粘贴分镜正文，建议控制在 40～120 字。点击“识别”可匹配本集角色。"
-                          @input="syncShotTimingSegments(shot)"
+                        <ShotTextEditor
+                          :model-value="shot.text"
+                          :characters="shotTextCharacters(shot, episode)"
+                          :timing-segments="shot.timingSegments"
+                          :timing-character-names="timingCharacterNames(shot)"
+                          :first-frame-mode="shot.firstFrameMode"
+                          :reference-choices="() => shotReferenceChoices(episode)"
+                          @update:model-value="shot.text = $event; syncShotTimingSegments(shot)"
+                          @update-dialogue-timing="(start, text, rate) => updateShotDialogueTiming(shot, start, text, rate)"
                         />
                       </div>
                       <div v-if="connectedNextText(shot, index)" class="script-context-line is-next" aria-readonly="true">
@@ -655,53 +653,36 @@
             :virtual-ref="timingPopoverAnchorRef"
             virtual-triggering
             placement="bottom-start"
-            :width="activeTimingSegment?.kind === 'action' ? 322 : 286"
+            :width="322"
             popper-class="timing-config-popover"
           >
             <div
               v-if="activeTimingSegment"
               class="timing-config-panel"
             >
-              <template v-if="activeTimingSegment.kind === 'dialogue'">
-                <div class="timing-config-heading">
-                  <span>台词语速</span>
-                  <em>{{ activeTimingSegment.sourceText }}</em>
-                </div>
+              <div class="timing-config-heading">
+                <span>动作计时</span>
+                <em>{{ activeTimingSegment.sourceText }}</em>
+              </div>
+              <div class="timing-config-row">
+                <span>镜头数</span>
                 <el-segmented
-                  :model-value="activeTimingSegment.speechRate"
-                  :options="speechRateOptions"
-                  block
-                  @change="updateActiveSpeechRate"
+                  :model-value="activeTimingSegment.shotCount"
+                  :options="actionShotCountOptions"
+                  @change="updateActiveShotCount"
                 />
-                <div v-if="activeDialogueTiming" class="timing-config-result">
-                  发音 {{ activeDialogueTiming.articulationSeconds.toFixed(1) }} 秒 + 停顿 {{ activeDialogueTiming.pauseSeconds.toFixed(1) }} 秒 = {{ activeDialogueTiming.totalSeconds.toFixed(1) }} 秒
-                </div>
-              </template>
-              <template v-else>
-                <div class="timing-config-heading">
-                  <span>动作计时</span>
-                  <em>{{ activeTimingSegment.sourceText }}</em>
-                </div>
-                  <div class="timing-config-row">
-                    <span>镜头数</span>
-                    <el-segmented
-                      :model-value="activeTimingSegment.shotCount"
-                      :options="actionShotCountOptions"
-                      @change="updateActiveShotCount"
-                    />
-                  </div>
-                  <div class="timing-config-row">
-                    <span>单镜时长</span>
-                    <el-segmented
-                      :model-value="activeTimingSegment.secondsPerShot"
-                      :options="actionSecondsPerShotOptions"
-                      @change="updateActiveSecondsPerShot"
-                    />
-                  </div>
-                  <div class="timing-config-result">
-                    {{ activeTimingSegment.shotCount }} 镜 × {{ activeTimingSegment.secondsPerShot }} 秒 = {{ activeTimingSegment.shotCount * activeTimingSegment.secondsPerShot }} 秒
-                  </div>
-              </template>
+              </div>
+              <div class="timing-config-row">
+                <span>单镜时长</span>
+                <el-segmented
+                  :model-value="activeTimingSegment.secondsPerShot"
+                  :options="actionSecondsPerShotOptions"
+                  @change="updateActiveSecondsPerShot"
+                />
+              </div>
+              <div class="timing-config-result">
+                {{ activeTimingSegment.shotCount }} 镜 × {{ activeTimingSegment.secondsPerShot }} 秒 = {{ activeTimingSegment.shotCount * activeTimingSegment.secondsPerShot }} 秒
+              </div>
             </div>
           </el-popover>
         </main>
@@ -1389,24 +1370,21 @@ import {
   composeShotDetail,
   countNonPunctuationCharacters,
   detectCharacters,
-  findPhoneVoiceMatches,
   formatPromptReferenceName,
   mergeDetectedCharacters,
-  normalizeCharacterNameForMatch,
   prepareManualReferenceName,
   sceneReferenceName,
 } from './prompt'
 import { normalizeConnectionPunctuationCount, normalizeStoredShotConnection, takeLeadingPunctuationSegments, takeTrailingPunctuationSegments } from './shotContext'
 import { compactShotUnitNumbers, continuousEpisodes, formatShotNumber, formatShotReference, reconcileShotReferences, normalizeShotUnitNumber } from './shotNumber'
 import {
-  analyzeDialogueTiming,
   analyzeTimingRange,
+  parseTimingSegments,
   reconcileTimingSegments,
-  resolveTimingSegments,
   sumTimingAnalyses,
   type TimingAnalysis,
 } from './timing'
-import type { AppState, CharacterConfig, CharacterUnit, DialogueSpeechRate, Episode, EpisodeGroup, EpisodeProductionData, ExportPayload, GlobalConfig, PendingDetection, PromptReview, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot, ShotTimingSegment } from './types'
+import type { ActionTimingSegment, AppState, CharacterConfig, CharacterUnit, DialogueSpeechRate, Episode, EpisodeGroup, EpisodeProductionData, ExportPayload, GlobalConfig, PendingDetection, PromptReview, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot } from './types'
 import { characterAssetsFor as assetsFor, initializeSharedCharacters, characterAppearance, characterTypeEmoji, characterUnits, missingEnsembleAppearance, shotOutfitSelection, validateCharacterOutfits } from './sharedCharacters'
 import { compareCharacterAssets, episodeCharacterUnits, extendCharacterScopes, initializeCharacterScopes, mapCharacterUnitReferences, pruneCharacterScopes, referencedCharacterNames } from './characterScopes'
 import { formatPromptReferences } from './prompt'
@@ -1415,6 +1393,7 @@ import { DeleteCharacterIcon, HomeBackIcon, GoStart, GoEnd, OutfitDescriptionIco
 import { ProjectFolder, ProjectFolderFilled, ArchiveFolder, HistoryFolder, HistoryFolderFilled, MoreOneIcon, MaterialTypeViewIcon, MaterialEpisodeViewIcon } from './icons'
 import MaterialCard from './components/MaterialCard.vue'
 import ShotOverwriteMenu from './components/ShotOverwriteMenu.vue'
+import ShotTextEditor from './components/ShotTextEditor.vue'
 import CharacterAddMenu from './components/CharacterAddMenu.vue'
 import { normalizeMaterialConfirmations } from './defaults'
 import CharacterOutfitEditor from './components/CharacterOutfitEditor.vue'
@@ -1713,11 +1692,6 @@ const shotViewModeOptions = computed(() => displayedShotCards.value.map(({ shot,
   number: order,
   disabled: linkedCurrentShotIds.value.has(shot.id),
 })))
-const speechRateOptions = [
-  { label: '慢 · 5', value: 'slow' },
-  { label: '中 · 6', value: 'medium' },
-  { label: '快 · 7', value: 'fast' },
-]
 const actionShotCountOptions = [1, 2, 3, 4, 5].map((value) => ({ label: String(value), value }))
 const actionSecondsPerShotOptions = [0, 2, 3, 4, 5].map((value) => ({ label: String(value), value }))
 type HighlightInputBinding = {
@@ -1726,12 +1700,9 @@ type HighlightInputBinding = {
   observer: ResizeObserver | null
 }
 
-const scriptInputRefs = new Map<string, HighlightInputBinding>()
-const scriptHighlightRefs = new Map<string, HTMLElement>()
 const timingPopoverAnchorRef = ref<HTMLElement | null>(null)
 const timingPopoverPosition = ref({ left: 0, top: 0 })
 const activeTimingTarget = ref<{ shotId: string; segmentId: string } | null>(null)
-const hoveredTimingTarget = ref<{ shotId: string; segmentId: string } | null>(null)
 let dialogueInputRef: HighlightInputBinding | null = null
 let dialogueHighlightRef: HTMLElement | null = null
 let materialSceneTransitionFrame: number | null = null
@@ -1760,17 +1731,12 @@ const timingPopoverAnchorStyle = computed(() => ({
   left: `${timingPopoverPosition.value.left}px`,
   top: `${timingPopoverPosition.value.top}px`,
 }))
-const activeTimingSegment = computed<ShotTimingSegment | null>(() => {
+const activeTimingSegment = computed<ActionTimingSegment | null>(() => {
   const target = activeTimingTarget.value
   if (!target) return null
   const shot = shotOwners.value.get(target.shotId)?.shots.find((item) => item.id === target.shotId)
-  return shot?.timingSegments.find((segment) => segment.id === target.segmentId) ?? null
-})
-const activeDialogueTiming = computed(() => {
-  const segment = activeTimingSegment.value
-  return segment?.kind === 'dialogue'
-    ? analyzeDialogueTiming(segment.sourceText, segment.speechRate)
-    : null
+  const segment = shot?.timingSegments.find(segment => segment.id === target.segmentId)
+  return segment?.kind === 'action' ? segment : null
 })
 const timingPopoverVisible = computed(() => Boolean(activeTimingSegment.value))
 const reviewNotePrefixPath = ref<string[]>([])
@@ -2841,107 +2807,18 @@ function handleEpisodeSwitchVisibleChange(visible: boolean) {
   if (editing) cancelEpisodeRename(editing)
 }
 
-function setScriptHighlightRef(id: string, element: unknown) {
-  if (element instanceof HTMLElement) {
-    scriptHighlightRefs.set(id, element)
-    syncScriptHighlightScroll(id)
-    syncTimingHighlight(id, element)
-    return
-  }
-
-  scriptHighlightRefs.delete(id)
-}
-
-function setScriptInputRef(id: string, input: unknown) {
-  const existing = scriptInputRefs.get(id)
-
-  if (!input || typeof input !== 'object') {
-    existing?.textarea.removeEventListener('scroll', existing.handler)
-    existing?.observer?.disconnect()
-    scriptInputRefs.delete(id)
-    return
-  }
-
-  const candidate = input as { textarea?: HTMLTextAreaElement; $el?: HTMLElement }
-  const textarea = candidate.textarea ?? candidate.$el?.querySelector('textarea') ?? null
-
-  if (!textarea || existing?.textarea === textarea) {
-    syncScriptHighlightScroll(id)
-    return
-  }
-
-  existing?.textarea.removeEventListener('scroll', existing.handler)
-  existing?.observer?.disconnect()
-  const handler = () => syncScriptHighlightScroll(id)
-  const observer = typeof ResizeObserver === 'undefined'
-    ? null
-    : new ResizeObserver(() => syncScriptHighlightScroll(id))
-  textarea.addEventListener('scroll', handler, { passive: true })
-  observer?.observe(textarea)
-  scriptInputRefs.set(id, { textarea, handler, observer })
-  syncScriptHighlightScroll(id)
-}
-
-function syncScriptHighlightScroll(id: string) {
-  const inputRef = scriptInputRefs.get(id)
-  const highlight = scriptHighlightRefs.get(id)
-
-  if (!inputRef || !highlight) {
-    return
-  }
-
-  highlight.scrollTop = inputRef.textarea.scrollTop
-  highlight.scrollLeft = inputRef.textarea.scrollLeft
-}
-
-function syncTimingHighlight(shotId: string, element: HTMLElement) {
-  const target = activeTimingTarget.value ?? hoveredTimingTarget.value
-  element.querySelectorAll<HTMLElement>('.timing-segment').forEach((mark) => {
-    mark.classList.toggle('is-highlighted', target?.shotId === shotId && target.segmentId === mark.dataset.timingId)
-  })
-}
-
-watch([activeTimingTarget, hoveredTimingTarget], () => {
-  scriptHighlightRefs.forEach((element, shotId) => syncTimingHighlight(shotId, element))
-}, { flush: 'post' })
-
-function timingSegmentAtPoint(shot: Shot, clientX: number, clientY: number) {
-  const highlight = scriptHighlightRefs.get(shot.id)
-  if (!highlight) return null
-
-  const timingMarks = Array.from(highlight.querySelectorAll<HTMLElement>('.timing-segment[data-timing-id]'))
-  return timingMarks.flatMap((mark) => (
-    Array.from(mark.getClientRects()).map((rect) => ({ mark, rect }))
-  )).find(({ rect }) => (
-    clientX >= rect.left
-    && clientX <= rect.right
-    && clientY >= rect.top
-    && clientY <= rect.bottom
-  )) ?? null
-}
-
-function handleTimingHighlightPointerMove(event: MouseEvent, shot: Shot) {
-  if (activeTimingTarget.value) return
-  const hit = timingSegmentAtPoint(shot, event.clientX, event.clientY)
-  const segmentId = hit?.mark.dataset.timingId
-  const nextTarget = segmentId ? { shotId: shot.id, segmentId } : null
-  if (
-    hoveredTimingTarget.value?.shotId === nextTarget?.shotId
-    && hoveredTimingTarget.value?.segmentId === nextTarget?.segmentId
-  ) return
-  hoveredTimingTarget.value = nextTarget
-}
-
-function clearHoveredTimingHighlight() {
-  if (!activeTimingTarget.value) {
-    hoveredTimingTarget.value = null
-  }
+function timingSegmentAtPoint(event: MouseEvent) {
+  const mark = (event.target as HTMLElement).closest<HTMLElement>('[data-timing-id]')
+  const rect = mark && [...mark.getClientRects()].find(rect =>
+    event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom,
+  )
+  return mark && rect ? { mark, rect } : null
 }
 
 function openTimingPopoverFromContextMenu(event: MouseEvent, shot: Shot) {
   event.preventDefault()
-  const hit = timingSegmentAtPoint(shot, event.clientX, event.clientY)
-  if (!hit) {
+  const hit = timingSegmentAtPoint(event)
+  if (!hit || !hit.mark.classList.contains('is-action')) {
     closeTimingPopover()
     return
   }
@@ -2949,7 +2826,6 @@ function openTimingPopoverFromContextMenu(event: MouseEvent, shot: Shot) {
   const segmentId = hit.mark.dataset.timingId
   if (!segmentId) return
   event.stopPropagation()
-  hoveredTimingTarget.value = null
   activeTimingTarget.value = { shotId: shot.id, segmentId }
   timingPopoverPosition.value = {
     left: hit.rect.left + Math.min(24, hit.rect.width / 2),
@@ -2959,7 +2835,6 @@ function openTimingPopoverFromContextMenu(event: MouseEvent, shot: Shot) {
 
 function closeTimingPopover() {
   activeTimingTarget.value = null
-  hoveredTimingTarget.value = null
 }
 
 function handleTimingPopoverPointerDown(event: PointerEvent) {
@@ -2971,13 +2846,6 @@ function handleTimingPopoverPointerDown(event: PointerEvent) {
 function handleTimingPopoverKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && activeTimingTarget.value) {
     closeTimingPopover()
-  }
-}
-
-function updateActiveSpeechRate(value: unknown) {
-  const segment = activeTimingSegment.value
-  if (segment?.kind === 'dialogue' && (value === 'slow' || value === 'medium' || value === 'fast')) {
-    segment.speechRate = value as DialogueSpeechRate
   }
 }
 
@@ -3041,16 +2909,6 @@ function syncDialogueHighlightScroll() {
   dialogueHighlightRef.scrollTop = dialogueInputRef.textarea.scrollTop
   dialogueHighlightRef.scrollLeft = dialogueInputRef.textarea.scrollLeft
 }
-
-function syncAllScriptHighlights() {
-  scriptInputRefs.forEach((_, id) => syncScriptHighlightScroll(id))
-}
-
-watch(
-  () => displayedShotCards.value.map(({ shot }) => `${shot.id}\u0001${shot.text}`).join('\u0000'),
-  () => void nextTick(syncAllScriptHighlights),
-  { flush: 'post' },
-)
 
 watch(
   () => JSON.stringify({
@@ -4440,6 +4298,18 @@ function syncShotTimingSegments(shot: Shot) {
   }
 }
 
+function updateShotDialogueTiming(shot: Shot, start: number, content: string, rate: DialogueSpeechRate) {
+  const text = shot.text.replace(/\r\n?/g, '\n')
+  const index = parseTimingSegments(text, timingCharacterNames(shot), shot.firstFrameMode)
+    .findIndex(segment => segment.kind === 'dialogue' && segment.start === start)
+  const segment = shot.timingSegments[index]
+  if (segment?.kind === 'dialogue') {
+    // Match this segment to the edited text when the timing list is reconciled.
+    segment.sourceText = content
+    segment.speechRate = rate
+  }
+}
+
 function sourceShotTimingAnalysis(shot: Shot, start = 0, end = shot.text.length) {
   return analyzeTimingRange(shot.text, timingCharacterNames(shot), shot.timingSegments, start, end, shot.firstFrameMode)
 }
@@ -4546,86 +4416,19 @@ function promptPreviewStatus(shot: Shot): { type: 'success' | 'warning'; message
   }
 }
 
-function highlightedShotText(shot: Shot) {
-  const text = shot.text || ' '
-  const highlightedRanges = [
-    ...parseFirstFrameText(text).ranges.flatMap(({ start, end }) => [
-      { start, end: start + 2, className: 'script-note-bracket' },
-      { start: start + 2, end: end - 2, className: 'script-note' },
-      { start: end - 2, end, className: 'script-note-bracket' },
-    ]),
-    ...Array.from(text.matchAll(/\[([^\[\]\r\n]+)\]/g))
-      .filter((match) => match[1].trim())
-      .map((match) => ({ start: match.index, end: match.index + match[0].length, className: 'manual-reference' })),
-    ...findPhoneVoiceMatches(text)
-      .map((match) => ({ start: match.index, end: match.index + match[0].length, className: 'phone-voice-marker' })),
-  ].sort((a, b) => a.start - b.start)
-  const characters = shot.characters
-    .map((character) => {
-      const name = character.name.trim()
-      return {
-        name,
-        matchName: normalizeCharacterNameForMatch(name),
-        includeVoice: character.includeVoice && !isEnsembleCharacter(character.name, episodeForShot(shot)),
-      }
-    })
-    .filter((character, index, list) => character.name && character.matchName && list.findIndex((item) => item.matchName === character.matchName) === index)
-    .sort((a, b) => b.matchName.length - a.matchName.length)
+function shotTextCharacters(shot: Shot, episode: Episode) {
+  const assets = assetsFor(state, episode)
+  return shot.characters.map(character => ({
+    name: character.name,
+    includeVoice: character.includeVoice && !assets.find(asset => asset.name === character.name)?.isEnsemble,
+  }))
+}
 
-  const highlightCharacters = (value: string) => {
-    if (!characters.length) return escapeHtml(value)
-    const pattern = new RegExp(characters.map((character) => escapeRegExp(character.matchName)).join('|'), 'g')
-    const parts: string[] = []
-    let cursor = 0
-    value.replace(pattern, (match, offset: number) => {
-      parts.push(escapeHtml(value.slice(cursor, offset)))
-      const character = characters.find((item) => item.matchName === match)
-      const className = character?.includeVoice ? 'matched-character with-voice' : 'matched-character without-voice'
-      parts.push('<mark class="' + className + '">' + escapeHtml(match) + '</mark>')
-      cursor = offset + match.length
-      return match
-    })
-    parts.push(escapeHtml(value.slice(cursor)))
-    return parts.join('')
-  }
-
-  const highlightRange = (start: number, end: number, render: (value: string) => string) => {
-    const parts: string[] = []
-    let cursor = start
-    highlightedRanges.forEach((match) => {
-      const matchStart = Math.max(start, match.start, cursor)
-      const matchEnd = Math.min(end, match.end)
-      if (matchStart >= matchEnd) return
-      parts.push(render(text.slice(cursor, matchStart)))
-      parts.push(`<mark class="${match.className}">${escapeHtml(text.slice(matchStart, matchEnd))}</mark>`)
-      cursor = matchEnd
-    })
-    parts.push(render(text.slice(cursor, end)))
-    return parts.join('')
-  }
-
-  const resolved = resolveTimingSegments(shot.text, timingCharacterNames(shot), shot.timingSegments, shot.firstFrameMode)
-  const highlightPrefix = (value: string) => value.split(/((?:os|vo)(?=\s*(?:（[^）\r\n]*）|\([^\)\r\n]*\))?\s*[：:]))/gi)
-    .map((part, index) => index % 2
-      ? `<span class="voice-marker">${escapeHtml(part)}</span>`
-      : highlightCharacters(part))
-    .join('')
-  const parts: string[] = []
-  let cursor = 0
-  resolved.forEach((segment) => {
-    parts.push(highlightRange(cursor, segment.start, highlightPrefix))
-    const modeClass = segment.config.kind === 'action' ? ` is-${segment.config.mode}` : ''
-    const highlightedContent = highlightRange(segment.start, segment.end,
-      segment.kind === 'dialogue' ? escapeHtml : highlightCharacters)
-    parts.push(
-      `<mark class="timing-segment is-${segment.kind}${modeClass}" data-timing-id="${segment.id}">`
-      + highlightedContent
-      + '</mark>',
-    )
-    cursor = segment.end
-  })
-  parts.push(highlightRange(cursor, text.length, highlightCharacters))
-  return parts.join('')
+function shotReferenceChoices(episode: Episode) {
+  const episodes = episode.groupId ? state.episodes.filter(item => item.groupId === episode.groupId) : [episode]
+  return [...new Set(episodes.flatMap(item => item.shots.flatMap(shot =>
+    [...shot.text.matchAll(/\[([^\[\]\r\n]+)\]/g)].map(match => match[1].trim()).filter(Boolean),
+  )))]
 }
 
 function highlightDialogueReplacements(line: string, replacementTerms: string[]) {
@@ -5327,7 +5130,7 @@ function isBlankShotCopyTarget(target: EventTarget | null) {
     '.cell-title',
     '.config-line',
     '.empty-note',
-    '.script-highlight-layer',
+    '.shot-text-editor',
     '.script-inline-stats',
     '.shot-index',
     '.shot-index-area',
@@ -5431,11 +5234,6 @@ onUnmounted(() => {
   if (materialSceneTransitionFrame !== null) {
     cancelAnimationFrame(materialSceneTransitionFrame)
   }
-  scriptInputRefs.forEach((binding) => {
-    binding.textarea.removeEventListener('scroll', binding.handler)
-    binding.observer?.disconnect()
-  })
-  scriptInputRefs.clear()
   dialogueInputRef?.textarea.removeEventListener('scroll', dialogueInputRef.handler)
   dialogueInputRef?.observer?.disconnect()
 })
