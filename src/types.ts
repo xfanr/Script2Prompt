@@ -87,6 +87,8 @@ export interface SceneAsset {
   name: string
   time: SceneTime
   space: SceneSpace
+  // Undefined keeps the legacy availability. Explicit numbers belong to the owning episode.
+  availableUnits?: number[]
 }
 
 export interface CharacterAsset {
@@ -206,6 +208,10 @@ export interface ActionTimingSegment {
 
 export type ShotTimingSegment = DialogueTimingSegment | ActionTimingSegment
 
+export type ShotInlineBlock = { from: number; to: number } & (
+  { kind: 'dialogue'; speechRate: DialogueSpeechRate } | { kind: 'reference' }
+)
+
 export interface Shot {
   unitId?: string | null
   id: string
@@ -225,6 +231,7 @@ export interface Shot {
   firstFrameMode: boolean
   characters: CharacterConfig[]
   timingSegments: ShotTimingSegment[]
+  inlineBlocks?: ShotInlineBlock[]
   status: CompletionStatus
   review: PromptReview
   pendingDetection: PendingDetection | null
@@ -307,6 +314,7 @@ export interface PreparedEpisode {
   scriptText: string
   action: 'new' | 'update' | 'skip'
   existing: boolean
+  scenes?: SceneAsset[]
   units: PreparedUnit[]
   issues: string[]
 }

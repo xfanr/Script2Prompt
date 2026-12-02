@@ -130,7 +130,7 @@
                   <div class="preparation-default-scene el-input el-input-group el-input-group--append">
                     <el-dropdown ref="defaultSceneDropdown" trigger="click" placement="bottom-start" max-height="min(320px, calc(100vh - 24px))"
                       @command="command => command === 'add' ? openDefaultSceneEditor() : setDefaultScene(command)">
-                      <button ref="defaultSceneTrigger" type="button" class="preparation-default-scene-trigger" aria-label="单元默认场景">
+                      <button type="button" class="preparation-default-scene-trigger" aria-label="单元默认场景">
                         <span :class="{ 'is-pending': !currentDefaultScene }" :title="currentDefaultScene ? sceneLabel(currentDefaultScene) : undefined">{{ currentDefaultScene ? sceneLabel(currentDefaultScene) : '待定场景' }}</span>
                         <el-icon><ArrowDown /></el-icon>
                       </button>
@@ -180,7 +180,7 @@
               <div v-show="batch.materialView === 'character'" ref="characterPane" role="region" aria-label="角色处理" tabindex="-1" class="preparation-person-pane">
                 <div class="preparation-section-heading preparation-heading-actions">
                   <h2>角色管理</h2>
-                  <el-link type="primary" underline="never" href="#" @click.prevent="emit('add-material', 'characters', [current.unit.id], null)">添加角色</el-link>
+                  <el-link type="primary" underline="never" href="#" @click.prevent="emit('add-material', 'characters', [current.unit.id])">添加角色</el-link>
                   <el-popconfirm :title="`删除「${selectedCharacter?.name}」在本次剧本中的角色配置？`" :width="260" :disabled="!selectedCharacter"
                     confirm-button-text="删除" confirm-button-type="danger" cancel-button-text="取消" @confirm="deleteCharacter">
                     <template #reference>
@@ -280,7 +280,7 @@
                       <span class="preparation-shot-scene-name"><UiEmoji emoji="🧭" /> 场景</span>
                       <el-select :model-value="selectedShotSceneKey" :empty-values="[null, undefined]" placeholder="跟随单元" aria-label="准备分镜场景" @change="setShotScene">
                         <el-option class="single-choice-option" value="" label="跟随单元" :disabled="!selectedShotSceneKey" />
-                        <el-option v-for="scene in current.unit.scenes" :key="sceneAssetKey(scene)" class="single-choice-option" :disabled="sceneAssetKey(scene) === selectedShotSceneKey" :value="sceneAssetKey(scene)" :label="sceneLabel(scene)" />
+                        <el-option v-for="scene in shotSceneOptions" :key="sceneAssetKey(scene)" class="single-choice-option" :disabled="sceneAssetKey(scene) === selectedShotSceneKey" :value="sceneAssetKey(scene)" :label="sceneLabel(scene)" />
                       </el-select>
                     </article>
                     <article v-for="{ usage, asset, selection } in shotCharacterRows" :key="usage.characterId" class="material-card has-references is-compact preparation-role-row">
@@ -357,6 +357,7 @@ import {
   createCharacterConfig,
   createEpisode,
   createId,
+  createSceneAsset,
   createSceneConfig,
   createShot,
   DEFAULT_ENSEMBLE_APPEARANCE_TEMPLATE,
@@ -372,6 +373,7 @@ import CharacterOutfitPicker from './CharacterOutfitPicker.vue'
 import CharacterUnitAssignment from './CharacterUnitAssignment.vue'
 import CharacterTypeMenu from './CharacterTypeMenu.vue'
 import { mapCharacterUnitReferences } from '../characterScopes'
+import { preparedSceneAssets } from '../sceneAssets'
 import { characterTypeEmoji, characterUnits as formalCharacterUnits, shotOutfitSelection } from '../sharedCharacters'
 import UiEmoji from './UiEmoji.vue'
 import { activeEnsembleAppearanceTemplate } from '../config'
@@ -383,9 +385,9 @@ const props = defineProps<{ state: AppState; groupId: string | null; groupTitle:
 const emit = defineEmits<{
   close: []
   apply: []
-  'add-material': [kind: 'characters' | 'scenes', unitIds: string[], anchor: HTMLElement | null, selectAsDefault?: boolean]
+  'add-material': [kind: 'characters' | 'scenes', unitIds: string[]]
   'edit-character': [characterId: string]
-  'edit-scene': [scene: SceneAsset, anchor: HTMLElement]
+  'edit-scene': [scene: SceneAsset, unitId: string]
 }>()
 const importVisible = ref(false)
 const organizeOnImport = ref(true)
@@ -403,7 +405,6 @@ const shotPane = ref<HTMLElement>()
 const selectedShotId = ref<string | null>(null)
 const unitNumberDraft = ref('')
 const defaultSceneDropdown = ref<DropdownInstance>()
-const defaultSceneTrigger = ref<HTMLButtonElement>()
 let splitShotPool: Shot[] = []
 const allUnits = computed(() => batch.value.episodes.flatMap((episode) => episode.units.map((unit) => ({ episode, unit }))))
 const current = computed(() => allUnits.value.find((item) => item.unit.id === batch.value.selectedUnitId) ?? allUnits.value[0])
@@ -422,8 +423,18 @@ const unitWarningIds = computed(() => {
   return new Set(warnings.map(({ unit }) => unit.id))
 })
 const reviewScenes = computed(() => {
-  const scenes = allUnits.value.flatMap(({ unit }) => unit.scenes)
-  return [...new Map([...scenes, ...(current.value?.unit.scenes ?? [])].map(scene => [sceneAssetKey(scene), scene])).values()]
+  if (!current.value) return []
+  const { episode, unit } = current.value
+  const local = new Map(preparedSceneAssets(episode).map(scene => [sceneAssetKey(scene), scene]))
+  const allScenes = batch.value.episodes.flatMap(preparedSceneAssets)
+  const restricted = new Set(allScenes.filter(scene => scene.availableUnits !== undefined).map(sceneAssetKey))
+  const scenes = new Map<string, SceneAsset>()
+  for (const scene of allScenes) {
+    const key = sceneAssetKey(scene)
+    const available = !restricted.has(key) || local.get(key)?.availableUnits?.includes(unit.unitNumber)
+    if (available || key === unit.defaultSceneKey) scenes.set(key, local.get(key) ?? scene)
+  }
+  return [...scenes.values()]
 })
 const defaultSceneFor = (unit: PreparedUnit) => unit.scenes.find(scene => sceneAssetKey(scene) === unit.defaultSceneKey)
 const currentDefaultScene = computed(() => current.value && defaultSceneFor(current.value.unit))
@@ -492,6 +503,16 @@ const selectedShotSceneKey = computed(() => {
   const scene = selectedShot.value?.scenes[0]
   return scene?.name ? sceneAssetKey(scene) : ''
 })
+const shotSceneOptions = computed(() => {
+  if (!current.value) return []
+  const { episode, unit } = current.value
+  const local = preparedSceneAssets(episode)
+  const scopedKeys = new Set(local.filter(scene => scene.availableUnits !== undefined).map(sceneAssetKey))
+  const options = [...unit.scenes.filter(scene => !scopedKeys.has(sceneAssetKey(scene))), ...local.filter(scene => scene.availableUnits?.includes(unit.unitNumber))]
+  const selected = selectedShot.value?.scenes[0]
+  if (selected?.name && !options.some(scene => sceneAssetKey(scene) === selectedShotSceneKey.value)) options.push(selected)
+  return options
+})
 watch(() => current.value ? `${current.value.episode.number}-${current.value.unit.unitNumber}` : '', value => {
   unitNumberDraft.value = value
 }, { immediate: true })
@@ -527,7 +548,7 @@ function setDefaultScene(key: string) {
   const unit = current.value!.unit
   unit.defaultSceneKey = key || null
   const scene = reviewScenes.value.find(item => sceneAssetKey(item) === key)
-  if (scene && !unit.scenes.some(item => sceneAssetKey(item) === key)) unit.scenes.push({ ...scene })
+  if (scene && !unit.scenes.some(item => sceneAssetKey(item) === key)) unit.scenes.push(createSceneAsset(scene.name, scene.time, scene.space))
 }
 function restoreDefaultScene() {
   const unit = current.value!.unit
@@ -540,8 +561,8 @@ function restoreDefaultScene() {
 }
 function openDefaultSceneEditor(scene?: SceneAsset) {
   defaultSceneDropdown.value!.handleClose()
-  if (scene) emit('edit-scene', scene, defaultSceneTrigger.value!)
-  else emit('add-material', 'scenes', [current.value!.unit.id], defaultSceneTrigger.value!, true)
+  if (scene) emit('edit-scene', scene, current.value!.unit.id)
+  else emit('add-material', 'scenes', [current.value!.unit.id])
 }
 function selectUnit(id: string) {
   batch.value.selectedUnitId = id
@@ -579,6 +600,7 @@ function deleteUnit() {
   unitToDelete.value = null
   const selectedIndex = current.value?.unit.id === unit.id ? allUnits.value.findIndex(item => item.unit.id === unit.id) : -1
   episode.units = episode.units.filter(item => item.id !== unit.id)
+  for (const scene of episode.scenes ?? []) if (scene.availableUnits) scene.availableUnits = scene.availableUnits.filter(number => number !== unit.unitNumber)
   if (episode.existing) episode.action = 'update'
   for (const asset of batch.value.characters) mapCharacterUnitReferences(asset, units => units.filter(reference =>
     reference.episodeId !== episode.episodeId || reference.unitNumber !== unit.unitNumber,
@@ -611,9 +633,11 @@ function analyze() {
     return
   }
   const next = analyzeScript(batch.value.sourceText, props.state, props.groupId, batch.value.characters, current.value?.episode.number ?? 1)
-  for (const ep of next.episodes)
+  for (const ep of next.episodes) {
+    const previousEpisode = batch.value.episodes.find(item => item.number === ep.number)
+    if (previousEpisode?.scenes && ep.action !== 'skip') ep.scenes = previousEpisode.scenes
     for (let index = 0; index < ep.units.length; index++) {
-      const previous = batch.value.episodes.find((item) => item.number === ep.number)?.units[index]
+      const previous = previousEpisode?.units[index]
       if (previous?.scriptText === ep.units[index].scriptText) ep.units[index] = JSON.parse(JSON.stringify(previous))
       if (organizeOnImport.value) {
         const unit = ep.units[index]
@@ -621,6 +645,7 @@ function analyze() {
         setPreparedUnitScript(unit, organizeScriptText(text))
       }
     }
+  }
   next.selectedUnitId = next.episodes[0]?.units[0]?.id ?? null
   batch.value = next
   importVisible.value = false
@@ -712,6 +737,7 @@ function preparedEpisodeForNumber(number: number): PreparedEpisode {
   return {
     id: createId('prepared-episode'), episodeId: formal?.id ?? createId('episode'), number,
     scriptText: formal?.scriptText ?? '', existing: Boolean(formal), action: formal ? 'update' : 'new', issues: [],
+    scenes: JSON.parse(JSON.stringify(formal?.scenes ?? [])),
     units: formal ? (formal.units.length ? formal.units : legacyEpisodeUnits(formal, batch.value.characters)).map(item => ({
       ...JSON.parse(JSON.stringify(item)), shots: JSON.parse(JSON.stringify(formal.shots.filter(shot => shot.unitNumber === item.unitNumber))), issues: [],
     })) : [],
@@ -769,6 +795,18 @@ function updateUnitNumber(value: string) {
       batch.value.episodes = batch.value.episodes.filter(item => item.id !== episode.id)
   }
   unit.unitNumber = unitNumber
+  for (const scene of episode.scenes ?? []) {
+    if (!scene.availableUnits?.includes(oldNumber)) continue
+    if (target === episode) {
+      scene.availableUnits = scene.availableUnits.map(number => number === oldNumber ? unitNumber : number)
+    } else {
+      scene.availableUnits = scene.availableUnits.filter(number => number !== oldNumber)
+      const scenes = target.scenes ??= []
+      const existing = scenes.find(item => sceneAssetKey(item) === sceneAssetKey(scene))
+      if (!existing) scenes.push({ ...scene, availableUnits: [unitNumber] })
+      else if (existing.availableUnits && !existing.availableUnits.includes(unitNumber)) existing.availableUnits.push(unitNumber)
+    }
+  }
   for (const asset of batch.value.characters) mapCharacterUnitReferences(asset, units => units.map(item =>
     item.episodeId === episode.episodeId && item.unitNumber === oldNumber ? { episodeId: target!.episodeId, unitNumber } : item,
   ))
@@ -795,7 +833,7 @@ function followUnit() {
 }
 function setShotScene(key: string) {
   if (!selectedShot.value || !current.value) return
-  const scene = current.value.unit.scenes.find((s) => sceneAssetKey(s) === key)
+  const scene = shotSceneOptions.value.find(s => sceneAssetKey(s) === key)
   selectedShot.value.scenes = [scene ? createSceneConfig(scene.name, scene.time, scene.space) : createSceneConfig()]
 }
 function setShotOutfit(characterId: string, outfitId: string) {

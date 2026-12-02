@@ -1,9 +1,11 @@
 import { parseFirstFrameText } from './firstFrame'
+import { shotReferenceRanges } from './shotBlocks'
 import type {
   ActionTimingSegment,
   DialogueSpeechRate,
   DialogueTimingSegment,
   ShotTimingSegment,
+  ShotInlineBlock,
 } from './types'
 
 export const SPEECH_RATE_CHARACTERS_PER_SECOND: Record<DialogueSpeechRate, number> = {
@@ -57,9 +59,10 @@ interface ParsedTimingSegment {
   sourceText: string
   start: number
   end: number
+  speechRate?: DialogueSpeechRate
 }
 
-export function parseTimingSegments(text: string, characterNames: string[], _firstFrameMode = false): ParsedTimingSegment[] {
+export function parseTimingSegments(text: string, characterNames: string[], _firstFrameMode = false, blocks?: ShotInlineBlock[]): ParsedTimingSegment[] {
   const annotations = parseFirstFrameText(text)
   text = annotations.timingText
   const names = normalizeCharacterNames(characterNames)
@@ -68,6 +71,31 @@ export function parseTimingSegments(text: string, characterNames: string[], _fir
     ? `(${names.map(escapeRegExp).join('|')})\\s*(?:${voiceMarker}\\s*)?|${voiceMarker}\\s*`
     : `${voiceMarker}\\s*`
   const prefixPattern = new RegExp(`(?:${speakerPattern})(?:（[^）\\r\\n]*）|\\([^\\)\\r\\n]*\\))?\\s*[：:]`, 'gu')
+  if (blocks) {
+    const dialogues = blocks.filter(block => block.kind === 'dialogue')
+    const result: ParsedTimingSegment[] = []
+    const addAction = (start: number, end: number) => {
+      const range = trimRange(text, start, end)
+      if (range.start < range.end) result.push({ kind: 'action', sourceText: text.slice(range.start, range.end), ...range })
+    }
+    let lineStart = 0
+    for (const line of text.split('\n')) {
+      const lineEnd = lineStart + line.length
+      let cursor = lineStart
+      for (const { from, to, speechRate } of dialogues) {
+        if (from < lineStart || to > lineEnd || !text.slice(from, to).trim()) continue
+        const before = text.slice(cursor, from).trimEnd()
+        const prefix = [...before.matchAll(prefixPattern)].at(-1)
+        const actionEnd = prefix && prefix.index + prefix[0].length === before.length ? cursor + prefix.index : from
+        addAction(cursor, actionEnd)
+        result.push({ kind: 'dialogue', sourceText: text.slice(from, to), start: from, end: to, speechRate })
+        cursor = to
+      }
+      addAction(cursor, lineEnd)
+      lineStart = lineEnd + 1
+    }
+    return result
+  }
   const voicePrefixPattern = new RegExp(`${voiceMarker}\\s*(?:（[^）\\r\\n]*）|\\([^\\)\\r\\n]*\\))?\\s*[：:]`, 'u')
   const result: ParsedTimingSegment[] = []
 
@@ -173,8 +201,9 @@ export function reconcileTimingSegments(
   characterNames: string[],
   existingValue: unknown,
   firstFrameMode = false,
+  blocks?: ShotInlineBlock[],
 ): ShotTimingSegment[] {
-  const parsed = parseTimingSegments(text, characterNames, firstFrameMode)
+  const parsed = parseTimingSegments(text, characterNames, firstFrameMode, blocks)
   const existing = normalizeTimingSegments(existingValue)
   const used = new Set<number>()
   const matches = new Map<number, ShotTimingSegment>()
@@ -204,7 +233,7 @@ export function reconcileTimingSegments(
     const matched = matches.get(index)
     if (segment.kind === 'dialogue') {
       return normalizeDialogueSegment(
-        matched?.kind === 'dialogue' ? matched : {},
+        { ...(matched?.kind === 'dialogue' ? matched : {}), speechRate: segment.speechRate ?? (matched?.kind === 'dialogue' ? matched.speechRate : undefined) },
         segment.sourceText,
       )
     }
@@ -220,14 +249,26 @@ export function resolveTimingSegments(
   characterNames: string[],
   existingValue: unknown,
   firstFrameMode = false,
+  blocks?: ShotInlineBlock[],
 ): ResolvedTimingSegment[] {
-  const parsed = parseTimingSegments(text, characterNames, firstFrameMode)
-  const configs = reconcileTimingSegments(text, characterNames, existingValue, firstFrameMode)
+  const parsed = parseTimingSegments(text, characterNames, firstFrameMode, blocks)
+  const configs = reconcileTimingSegments(text, characterNames, existingValue, firstFrameMode, blocks)
   return parsed.map((segment, index) => ({
     ...segment,
     id: configs[index].id,
     config: configs[index],
   }))
+}
+
+export function identifyShotDialogueBlocks(text: string, characterNames: string[], timing: unknown = [], firstFrameMode = false): ShotInlineBlock[] {
+  return resolveTimingSegments(text, characterNames, timing, firstFrameMode).flatMap(({ start, end, config }) =>
+    config.kind === 'dialogue' ? [{ kind: 'dialogue' as const, from: start, to: end, speechRate: config.speechRate }] : [])
+}
+
+export function identifyLegacyShotBlocks(text: string, characterNames: string[], timing: unknown, firstFrameMode: boolean): ShotInlineBlock[] {
+  const dialogues = identifyShotDialogueBlocks(text, characterNames, timing, firstFrameMode)
+  const references = shotReferenceRanges(text).map(({ from, to }) => ({ kind: 'reference' as const, from, to }))
+  return [...dialogues, ...references].sort((a, b) => a.from - b.from)
 }
 
 export function countNonPunctuationCharacters(text: string) {
@@ -296,6 +337,7 @@ export function analyzeTimingRange(
   rangeStart = 0,
   rangeEnd = text.length,
   firstFrameMode = false,
+  blocks?: ShotInlineBlock[],
 ): TimingAnalysis {
   const timingText = parseFirstFrameText(text).timingText
   const start = Math.max(0, Math.min(text.length, rangeStart))
@@ -303,7 +345,7 @@ export function analyzeTimingRange(
   const analysis = createEmptyTimingAnalysis()
   analysis.totalCharacters = countNonPunctuationCharacters(timingText.slice(start, end))
 
-  resolveTimingSegments(text, characterNames, timingSegments, firstFrameMode).forEach((segment) => {
+  resolveTimingSegments(text, characterNames, timingSegments, firstFrameMode, blocks).forEach((segment) => {
     const overlapStart = Math.max(start, segment.start)
     const overlapEnd = Math.min(end, segment.end)
     if (overlapStart >= overlapEnd) return

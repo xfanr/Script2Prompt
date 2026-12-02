@@ -178,15 +178,13 @@
         </ScriptPreparationWorkspace>
         <div v-else class="workspace-body">
         <aside class="sidebar">
-            <section class="panel episode-panel material-library-panel" aria-label="素材库">
-              <div class="material-library-header">
-                <h2 class="material-sidebar-title">素材库</h2>
-              </div>
+          <el-tabs v-model="workspaceSidebarTab" class="panel episode-panel material-library-panel workspace-sidebar-tabs" aria-label="工作区侧栏">
+            <el-tab-pane label="素材库" name="materials">
               <div class="material-library-search-row">
-                <el-input v-model="materialLibrarySearch" :prefix-icon="Search" clearable :placeholder="materialLibraryFolderTitle ? '在文件夹中搜索' : '搜索素材'" aria-label="搜索素材库" />
-                <span ref="materialLibraryAddAnchorRef">
-                  <el-dropdown trigger="click" :disabled="!materialLibraryEpisode" @command="openMaterialAddDialog($event, undefined, materialLibraryEpisode)">
-                    <el-button :icon="AddIcon" text :disabled="!materialLibraryEpisode" aria-label="新增素材" />
+                <el-input v-model="materialLibrarySearch" :prefix-icon="Search" clearable placeholder="搜索素材" aria-label="搜索素材库" />
+                <span>
+                  <el-dropdown trigger="click" @command="openMaterialAddDialog($event, materialLibraryEpisode ?? activeEpisode)">
+                    <el-button :icon="AddIcon" text aria-label="新增素材" />
                     <template #dropdown><el-dropdown-menu @click.stop>
                       <el-dropdown-item command="scenes">添加场景</el-dropdown-item>
                       <el-dropdown-item command="characters">添加角色</el-dropdown-item>
@@ -194,85 +192,78 @@
                   </el-dropdown>
                 </span>
               </div>
-              <div class="material-library-navigation">
-                <el-breadcrumb class="material-library-breadcrumb" separator="/">
-                  <el-breadcrumb-item><button type="button" :disabled="!materialLibraryFolderTitle && !materialLibrarySearch.trim()" @click="openMaterialLibraryFolder(null)">全部</button></el-breadcrumb-item>
-                  <el-breadcrumb-item v-if="materialLibraryFolderTitle">{{ materialLibraryFolderTitle }}</el-breadcrumb-item>
-                </el-breadcrumb>
-                <el-segmented v-model="materialLibraryByCategory" :options="materialLibraryViewOptions" size="small"
-                  class="material-library-view-switch" aria-label="素材库显示方式"
-                  @change="openMaterialLibraryFolder(null)">
-                  <template #default="{ item }">
-                    <el-icon role="img" :aria-label="segmentedOptionLabel(item)" :title="segmentedOptionLabel(item)">
-                      <component :is="segmentedOptionIcon(item)" />
-                    </el-icon>
+              <div class="material-library-filters" role="group" aria-label="素材筛选">
+                <el-dropdown trigger="click" placement="bottom-start" :max-height="320" @command="materialLibraryEpisodeId = $event">
+                  <el-button text size="small" class="material-library-filter material-episode-filter" :aria-label="`筛选分集：${materialLibraryEpisode?.title ?? '全集'}`">
+                    <span class="material-episode-filter-label">{{ materialLibraryEpisode?.title ?? '全集' }}</span><el-icon><ArrowDown /></el-icon>
+                  </el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item class="single-choice-option" command="" :disabled="!materialLibraryEpisode">全集</el-dropdown-item>
+                      <el-dropdown-item v-for="episode in activeGroupEpisodes" :key="episode.id" class="single-choice-option"
+                        :command="episode.id" :disabled="materialLibraryEpisode?.id === episode.id">{{ episode.title }}</el-dropdown-item>
+                    </el-dropdown-menu>
                   </template>
-                </el-segmented>
+                </el-dropdown>
+                <el-dropdown trigger="click" placement="bottom-start" @command="materialLibraryType = $event">
+                  <el-button text size="small" class="material-library-filter" :aria-label="`筛选素材类型：${materialLibraryTypeLabel}`">
+                    {{ materialLibraryTypeLabel }}<el-icon><ArrowDown /></el-icon>
+                  </el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item class="single-choice-option" command="all" :disabled="materialLibraryType === 'all'">全部</el-dropdown-item>
+                      <el-dropdown-item v-for="type in materialLibraryTypes" :key="type.id" class="single-choice-option"
+                        :command="type.id" :disabled="materialLibraryType === type.id">{{ type.title }}</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
               </div>
-                  <el-scrollbar :key="materialLibraryByCategory ? `category:${materialLibraryCategoryId ?? ''}` : materialLibraryEpisodeId ?? 'all'" class="material-management-scrollbar">
-                    <div v-if="!materialLibraryFolderTitle && !materialLibrarySearch.trim()" class="material-library-folders">
-                      <button v-for="folder in materialLibraryByCategory ? materialLibraryCategories : activeGroupEpisodes" :key="folder.id" class="material-library-folder" type="button" @click="openMaterialLibraryFolder(folder.id)">
-                        <span class="material-folder-icon" aria-hidden="true"><img :src="materialFolderIconUrl" alt="" draggable="false" /></span>
-                        <span>{{ folder.title }}</span>
-                      </button>
-                      <div v-if="!materialLibraryByCategory && !activeGroupEpisodes.length" class="material-management-empty">暂无分集</div>
-                    </div>
-                    <div v-else>
-                      <section v-for="section in materialLibrarySections" :key="section.key" class="material-library-search-section" :aria-label="materialLibraryByCategory ? section.title : `${section.title}素材`">
-                        <button v-if="!materialLibraryFolderTitle" class="material-library-search-heading" :class="{ 'material-library-category-heading': materialLibraryByCategory }"
-                          type="button" @click="openMaterialLibraryFolder(section.key)">{{ section.title }}</button>
-                        <div class="material-management">
-                          <section v-if="section.scenes.length || (materialLibraryEpisode && materialLibrarySearch.trim())" class="material-management-section">
-                            <div class="material-scene-cards">
-                              <MaterialCard v-for="item in section.scenes" :key="sceneAssetKey(item)" class="material-scene-card"
-                                :name="item.name" :label="`${sceneAssetLabel(item)}场景素材`" kind="scene"
-                                :description="[item.time, item.space === '无' ? '' : item.space].filter(Boolean).join('·')"
-                                :shot-numbers="materialLibraryByCategory ? [...item.shots.values()] : undefined"
-                                :used="item.used" :references="item.referenceBlocks" :confirmed="item.confirmed" :reference-title="name => materialReferenceTitle(name, item.episode)"
-                                @toggle="toggleMaterialConfirmation($event, item.episode)" @copy="copyMaterialReferenceName">
-                                <template #actions>
-                                  <el-button class="sidebar-row-action-button" :icon="WriteIcon" text size="small" aria-label="修改场景素材" :title="materialLibraryByCategory ? `修改${item.episode.title}的场景素材` : undefined" @click="openMaterialEditDialog('scenes', sceneAssetKey(item), $event, item.episode)" />
-                                  <el-popconfirm :title="materialLibraryByCategory ? `确认删除${item.episode.title}的这条场景素材？` : '确认删除这条场景素材？'" confirm-button-text="删除" cancel-button-text="取消" @confirm="removeMaterial('scenes', sceneAssetKey(item), item.episode)">
-                                    <template #reference><el-button class="sidebar-row-action-button" :icon="Delete" text size="small" aria-label="删除场景素材" /></template>
-                                  </el-popconfirm>
-                                </template>
-                              </MaterialCard>
-                              <div v-if="materialLibraryEpisode && !section.scenes.length" class="material-management-empty">未找到场景素材</div>
-                            </div>
-                          </section>
-                          <section v-if="section.characters.length || (materialLibraryEpisode && materialLibrarySearch.trim())" class="material-management-section">
-                            <div class="material-character-cards">
-                              <MaterialCard v-for="item in section.characters" :key="item.id" class="material-character-card"
-                                :name="item.name" :label="`${item.name}角色素材`" kind="character" :emoji="characterTypeEmoji(item)"
-                                :shot-numbers="materialLibraryByCategory ? [...item.shots.values()] : undefined"
-                                :used="item.used" :references="item.referenceBlocks" :confirmed="item.confirmed" :reference-title="name => materialReferenceTitle(name, item.episode)"
-                                @toggle="toggleMaterialConfirmation($event, item.episode)" @copy="copyMaterialReferenceName">
-                                <template #description><CharacterTypeMenu :character="assetsFor(state, item.episode).find(asset => asset.id === item.id)!" hide-emoji /></template>
-                                <template #actions>
-                                  <el-button class="sidebar-row-action-button" :icon="WriteIcon" text size="small" :aria-label="`修改角色${item.name}`" @click="openMaterialEditDialog('characters', item.name, undefined, item.episode)" />
-                                  <el-popconfirm title="确认删除此角色及本剧分镜中的角色配置？" confirm-button-text="删除" cancel-button-text="取消" @confirm="removeMaterial('characters', item.name, item.episode)">
-                                    <template #reference><el-button class="sidebar-row-action-button" :icon="Delete" text size="small" :aria-label="`删除角色${item.name}`" /></template>
-                                  </el-popconfirm>
-                                </template>
-                              </MaterialCard>
-                              <div v-if="materialLibraryEpisode && !section.characters.length" class="material-management-empty">未找到角色</div>
-                            </div>
-                          </section>
-                          <section v-if="section.custom.length" class="material-management-section" aria-label="自定义配置">
-                            <div class="material-custom-cards">
-                              <MaterialCard v-for="item in section.custom" :key="item.referenceBlocks[0].name" class="material-custom-card"
-                                :name="item.name" :label="`${item.name}自定义素材`" kind="custom" description="引用"
-                                :shot-numbers="materialLibraryByCategory ? [...item.shots.values()] : undefined"
-                                :used="item.used" :references="item.referenceBlocks" :confirmed="item.confirmed" :reference-title="name => materialReferenceTitle(name, item.episode)"
-                                @toggle="toggleMaterialConfirmation($event, item.episode)" @copy="copyMaterialReferenceName" />
-                            </div>
-                          </section>
-                        </div>
-                      </section>
-                      <div v-if="!materialLibrarySections.length" class="material-management-empty">{{ materialLibraryEpisode && !materialLibrarySearch.trim() ? '本集暂无已引用素材' : '未找到素材' }}</div>
-                    </div>
-                  </el-scrollbar>
-            </section>
+              <el-scrollbar :key="`${materialLibraryEpisode?.id ?? activeEpisode?.groupId}:${materialLibraryType}`" class="material-management-scrollbar">
+                <section v-for="section in materialLibrarySections" :key="section.id" class="material-library-section" :aria-label="section.title">
+                  <h3 v-if="materialLibrarySections.length > 1" class="material-library-section-title"><UiEmoji :emoji="section.emoji" />{{ section.title }}</h3>
+                  <div class="material-library-cards">
+                    <template v-if="section.id === 'scenes'">
+                      <MaterialCard v-for="item in materialLibraryCards.scenes" :key="sceneAssetKey(item)" class="material-scene-card"
+                        :name="item.name" :label="`${sceneAssetLabel(item)}场景素材`"
+                        :description="[item.time, item.space === '无' ? '' : item.space].filter(Boolean).join('·')"
+                        :shot-numbers="[...item.shots.values()]">
+                        <template #actions>
+                          <el-button class="sidebar-row-action-button" :icon="WriteIcon" text size="small" aria-label="修改场景素材" :title="!materialLibraryEpisode ? `修改${item.episode.title}的场景素材` : undefined" @click="openMaterialEditDialog('scenes', sceneAssetKey(item), item.episode)" />
+                          <el-popconfirm :title="!materialLibraryEpisode ? `确认删除${item.episode.title}的这条场景素材？` : '确认删除这条场景素材？'" confirm-button-text="删除" cancel-button-text="取消" @confirm="removeMaterial('scenes', sceneAssetKey(item), item.episode)">
+                            <template #reference><el-button class="sidebar-row-action-button" :icon="Delete" text size="small" aria-label="删除场景素材" /></template>
+                          </el-popconfirm>
+                        </template>
+                      </MaterialCard>
+                    </template>
+                    <template v-else-if="section.id === 'characters'">
+                      <MaterialCard v-for="item in materialLibraryCards.characters" :key="item.id" class="material-character-card"
+                        :name="item.name" :label="`${item.name}角色素材`"
+                        :shot-numbers="[...item.shots.values()]" :outfit-names="item.outfitNames"
+                        :references="item.referenceBlocks" @copy="copyMaterialReferenceName">
+                        <template #description><CharacterTypeMenu :character="assetsFor(state, item.episode).find(asset => asset.id === item.id)!" hide-emoji /></template>
+                        <template #actions>
+                          <el-button class="sidebar-row-action-button" :icon="WriteIcon" text size="small" :aria-label="`修改角色${item.name}`" @click="openMaterialEditDialog('characters', item.name, item.episode)" />
+                          <el-popconfirm title="确认删除此角色及本剧分镜中的角色配置？" confirm-button-text="删除" cancel-button-text="取消" @confirm="removeMaterial('characters', item.name, item.episode)">
+                            <template #reference><el-button class="sidebar-row-action-button" :icon="Delete" text size="small" :aria-label="`删除角色${item.name}`" /></template>
+                          </el-popconfirm>
+                        </template>
+                      </MaterialCard>
+                    </template>
+                    <template v-else>
+                      <MaterialCard v-for="item in materialLibraryCards.props" :key="item.referenceBlocks[0].name" class="material-custom-card"
+                        :name="item.name" :label="`${item.name}道具素材`" description="引用"
+                        :shot-numbers="[...item.shots.values()]" />
+                    </template>
+                  </div>
+                </section>
+                <div v-if="!materialLibrarySections.length" class="material-management-empty">未找到素材</div>
+              </el-scrollbar>
+            </el-tab-pane>
+            <el-tab-pane label="剧本原文" name="original-script" lazy>
+              <textarea :key="activeEpisode?.id" :value="activeEpisode?.scriptText ?? ''" class="workspace-original-script"
+                aria-label="剧本原文" placeholder="本集暂无剧本原文" readonly />
+            </el-tab-pane>
+          </el-tabs>
         </aside>
 
         <main v-if="activeEpisode" class="main-stage">
@@ -403,9 +394,9 @@
                           :timing-segments="shot.timingSegments"
                           :timing-character-names="timingCharacterNames(shot)"
                           :first-frame-mode="shot.firstFrameMode"
+                          :inline-blocks="shot.inlineBlocks ?? []"
                           :reference-choices="() => shotReferenceChoices(episode)"
-                          @update:model-value="shot.text = $event; syncShotTimingSegments(shot)"
-                          @update-dialogue-timing="(start, text, rate) => updateShotDialogueTiming(shot, start, text, rate)"
+                          @update-content="(text, blocks) => updateShotContent(shot, text, blocks)"
                         />
                       </div>
                       <div v-if="connectedNextText(shot, index)" class="script-context-line is-next" aria-readonly="true">
@@ -510,7 +501,7 @@
                         title="修改场景素材"
                         aria-label="修改场景素材"
                         :disabled="!episode.scenes.some((item) => sceneAssetKey(item) === sceneAssetKey(scene))"
-                        @click="openMaterialEditDialog('scenes', sceneAssetKey(scene), $event, episode)"
+                        @click="openMaterialEditDialog('scenes', sceneAssetKey(scene), episode)"
                       />
                     </div>
                     <VueDraggable
@@ -591,7 +582,7 @@
                         title="修改角色"
                         aria-label="修改角色"
                         :disabled="!assetsFor(state, episode).some((item) => item.name === character.name)"
-                        @click="openMaterialEditDialog('characters', character.name, undefined, episode)"
+                        @click="openMaterialEditDialog('characters', character.name, episode)"
                       />
                       </div>
                     </VueDraggable>
@@ -1209,7 +1200,8 @@
           <el-button type="primary" :disabled="!dialogueOutputDraft.trim()" :loading="dialogueSaving" @click="copyExtractedDialogue">复制</el-button>
         </template>
       </el-dialog>
-      <component :is="shouldShowMaterialScenes ? ElPopover : ElDialog" v-bind="materialDialogProps" :title="materialDialogTitle" :class="shouldShowMaterialScenes ? undefined : 'app-modal material-dialog'" @update:model-value="materialDialogVisible = $event" @closed="handleMaterialDialogClosed" @after-leave="handleMaterialDialogClosed">
+      <el-dialog v-model="materialDialogVisible" :width="shouldShowMaterialScenes ? '480px' : '900px'" :title="materialDialogTitle"
+        align-center append-to-body :close-on-click-modal="materialDialogMode !== 'edit'" class="app-modal" :class="{ 'material-dialog': shouldShowMaterialCharacters }" @closed="handleMaterialDialogClosed">
         <el-form class="material-form" label-position="top" @submit.prevent @keydown.esc.stop="materialDialogVisible = false">
           <CharacterOutfitEditor v-if="shouldShowMaterialCharacters && materialDialogVisible" ref="materialOutfitEditorRef" v-model:outfits="materialCharacterOutfitsDraft" v-model:description="materialCharacterAppearanceDraft" v-model:note="materialCharacterNoteDraft" :units="materialCharacterUnits" :assigned-units="materialCharacterAssignedUnitsDraft" :ensemble="materialCharacterIsEnsembleDraft">
             <template #details>
@@ -1235,7 +1227,7 @@
                 </div>
               </el-form-item>
               <el-form-item label="可选范围">
-                <el-cascader v-model="materialCharacterScopeSelection" class="material-character-scope" :options="materialCharacterScopeOptions" :props="{ multiple: true, emitPath: true }" :show-all-levels="false" collapse-tags collapse-tags-tooltip clearable :disabled="materialCharacterTypeDraft === 'main'" :placeholder="materialCharacterTypeDraft === 'main' ? '全剧所有单元' : '选择单元'" aria-label="角色可选范围" />
+                <el-cascader v-model="materialCharacterScopeSelection" class="material-scope" :options="materialScopeOptions" :props="{ multiple: true, emitPath: true }" :show-all-levels="false" collapse-tags collapse-tags-tooltip clearable :disabled="materialCharacterTypeDraft === 'main'" :placeholder="materialCharacterTypeDraft === 'main' ? '全剧所有单元' : '选择单元'" aria-label="角色可选范围" />
               </el-form-item>
             </div>
             <el-form-item label="音色描述">
@@ -1262,11 +1254,11 @@
               </el-dropdown>
             </template>
           </CharacterOutfitEditor>
-          <el-form-item v-if="shouldShowMaterialScenes">
-            <div class="material-scene-list">
-              <div v-for="(scene, index) in materialSceneDrafts" :key="index" class="material-scene-row">
+          <template v-if="shouldShowMaterialScenes">
+            <el-form-item label="场景">
+              <div class="material-scene-row scene-dialog-row">
                 <el-segmented
-                  v-model="scene.time"
+                  v-model="materialSceneDrafts[0].time"
                   :options="materialSceneTimeOptions"
                   block
                   size="small"
@@ -1281,7 +1273,7 @@
                   </template>
                 </el-segmented>
                 <el-segmented
-                  v-model="scene.space"
+                  v-model="materialSceneDrafts[0].space"
                   :options="materialSceneSpaceOptions"
                   block
                   size="small"
@@ -1296,22 +1288,23 @@
                   </template>
                 </el-segmented>
                 <el-input
-                  v-model="scene.name"
-                  class="material-scene-name-input joined-primary-input"
+                  v-model="materialSceneDrafts[0].name"
                   clearable
-                  :placeholder="`场景 ${index + 1}`"
+                  placeholder="请输入场景名称"
                   @keyup.enter="confirmMaterialDialog"
-                >
-                  <template #append><el-button type="primary" @click="confirmMaterialDialog">{{ materialDialogConfirmText }}</el-button></template>
-                </el-input>
+                />
               </div>
-            </div>
-          </el-form-item>
+            </el-form-item>
+            <el-form-item label="可选范围">
+              <el-cascader v-model="materialSceneScopeSelection" class="material-scope" :options="materialScopeOptions" :props="{ multiple: true, emitPath: true }"
+                :show-all-levels="false" collapse-tags collapse-tags-tooltip clearable placeholder="选择单元" aria-label="场景可选范围" />
+            </el-form-item>
+          </template>
         </el-form>
-        <template v-if="shouldShowMaterialCharacters" #footer>
+        <template #footer>
           <el-button type="primary" @click="confirmMaterialDialog">{{ materialDialogConfirmText }}</el-button>
         </template>
-      </component>
+      </el-dialog>
       <el-drawer v-model="outfitAssignmentVisible" title="分配角色服装" direction="ltr" size="380px" :modal="false" :show-close="false" modal-class="dismissible-drawer-overlay" append-to-body class="app-drawer outfit-assignment-drawer" @closed="cancelOutfitAssignment">
         <p class="empty-note">新增使用单元需要分配服装，保存后应用本次操作。</p>
         <el-form label-position="top">
@@ -1329,7 +1322,6 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
 import WorkspaceBrand from './components/WorkspaceBrand.vue'
-import materialFolderIconUrl from '../folder.png'
 import GlobalConfigDialog from './components/GlobalConfigDialog.vue'
 import PointLedgerDialog from './components/PointLedgerDialog.vue'
 import ShotViewSelector from './components/ShotViewSelector.vue'
@@ -1338,7 +1330,7 @@ import { isEpisodeFullyLinked, linkedSourceShotIds, neighboringBoundaryUnits, ne
 import EpisodeSplitNumberCell from './components/EpisodeSplitNumberCell.vue'
 import { activePromptProfile, cloneGlobalConfig, mergeGlobalConfigs, normalizeGlobalConfigSnapshot, normalizeReferenceMode } from './config'
 import { resolveShotColors } from './shotAppearance'
-import { ElDialog, ElPopover, ElMessageBox, type CascaderValue, type DropdownInstance } from 'element-plus'
+import { ElMessageBox, type CascaderValue, type DropdownInstance } from 'element-plus'
 import { AddIcon, ArrowDown, Check, CircleCheckFilled, Close, CloseBold, Coin, CopyDocument, DataAnalysis, DataLine, Delete, DialogueTabIcon, Download, Grape, Location, MainCharacter, ScriptAnalysisIcon, Microphone, Moon, MoreFilled, Mute, Notebook, NextEpisodeUnit, OverwriteIcon, Position, PositionReference, PreviousEpisodeUnit, Search, Setting, Sort, Star, StarFilled, Sunny, Switch, Upload, User, WarningFilled, WriteIcon } from './icons'
 import { extractDialogueText, replaceDialogueText } from './dialogue'
 import { normalizeSplitScriptText, organizeScriptText, splitBatchShotText, type BatchShotSegment } from './episodeScript'
@@ -1383,18 +1375,21 @@ import { normalizeConnectionPunctuationCount, normalizeStoredShotConnection, tak
 import { compactShotUnitNumbers, continuousEpisodes, formatShotNumber, formatShotReference, reconcileShotReferences, normalizeShotUnitNumber } from './shotNumber'
 import {
   analyzeTimingRange,
-  parseTimingSegments,
+  identifyLegacyShotBlocks,
+  identifyShotDialogueBlocks,
   reconcileTimingSegments,
   sumTimingAnalyses,
   type TimingAnalysis,
 } from './timing'
-import type { ActionTimingSegment, AppState, CharacterConfig, CharacterUnit, DialogueSpeechRate, Episode, EpisodeGroup, EpisodeProductionData, ExportPayload, GlobalConfig, PendingDetection, PromptReview, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot } from './types'
+import type { ActionTimingSegment, AppState, CharacterConfig, CharacterUnit, Episode, EpisodeGroup, EpisodeProductionData, ExportPayload, GlobalConfig, PendingDetection, PromptReview, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot, ShotInlineBlock } from './types'
+import { normalizeShotInlineBlocks, protectLiteralShotReferences, shotReferenceRanges } from './shotBlocks'
+import { normalizeSceneAssets, preparedSceneAssets, remapSceneUnitNumbers, renameSceneSelection, saveSceneAsset } from './sceneAssets'
 import { characterAssetsFor as assetsFor, initializeSharedCharacters, characterAppearance, characterTypeEmoji, characterUnits, missingEnsembleAppearance, shotOutfitSelection, validateCharacterOutfits } from './sharedCharacters'
 import { compareCharacterAssets, episodeCharacterUnits, extendCharacterScopes, initializeCharacterScopes, mapCharacterUnitReferences, pruneCharacterScopes, referencedCharacterNames } from './characterScopes'
 import { formatPromptReferences } from './prompt'
 import { parseFirstFrameText } from './firstFrame'
 import { DeleteCharacterIcon, HomeBackIcon, GoStart, GoEnd, OutfitDescriptionIcon, PointBalanceIcon } from './icons'
-import { ProjectFolder, ProjectFolderFilled, ArchiveFolder, HistoryFolder, HistoryFolderFilled, MoreOneIcon, MaterialTypeViewIcon, MaterialEpisodeViewIcon } from './icons'
+import { ProjectFolder, ProjectFolderFilled, ArchiveFolder, HistoryFolder, HistoryFolderFilled, MoreOneIcon } from './icons'
 import MaterialCard from './components/MaterialCard.vue'
 import ShotOverwriteMenu from './components/ShotOverwriteMenu.vue'
 import ShotTextEditor from './components/ShotTextEditor.vue'
@@ -1404,7 +1399,7 @@ import { normalizeMaterialConfirmations } from './defaults'
 import CharacterOutfitEditor from './components/CharacterOutfitEditor.vue'
 import CharacterTypeMenu from './components/CharacterTypeMenu.vue'
 import ScriptPreparationWorkspace from './components/ScriptPreparationWorkspace.vue'
-import { createPreparation, preparationState, normalizeEpisodeUnits, normalizePreparation, legacyEpisodeUnits, remapPreparation, rebindUnitCharacters, stripScriptMetadata } from './scriptPreparation'
+import { createPreparation, preparationState, normalizeEpisodeUnits, normalizePreparation, legacyEpisodeUnits, outfitOptions, remapPreparation, rebindUnitCharacters, stripScriptMetadata } from './scriptPreparation'
 import type { ScriptPreparation } from './types'
 import type { CharacterOutfit, CharacterAsset } from './types'
 import { useAppState } from './useAppState'
@@ -1475,24 +1470,15 @@ const props = defineProps<{
 
 const { state, activeEpisode, saveError, saveNow, replaceState, isReplacing } = useAppState(props.initialState, props.repository)
 const activeCharacterAssets = computed(() => activeEpisode.value ? assetsFor(state, activeEpisode.value) : [])
-const materialLibraryCategories = [
-  { id: 'scene', title: '场景' },
-  { id: 'main', title: '主角' },
-  { id: 'ordinary', title: '配角' },
-  { id: 'ensemble', title: '群像' },
-  { id: 'custom', title: '自定义素材' },
-]
-const materialLibraryViewOptions = [
-  { label: '按集数', value: false, icon: MaterialEpisodeViewIcon },
-  { label: '按类型', value: true, icon: MaterialTypeViewIcon },
-]
-const materialLibraryByCategory = ref(false)
-const materialLibraryEpisodeId = ref<string | null>(activeEpisode.value?.id ?? null)
-const materialLibraryCategoryId = ref<string | null>(null)
-const materialLibraryEpisode = computed(() => materialLibraryByCategory.value ? undefined : state.episodes.find(episode => episode.id === materialLibraryEpisodeId.value))
-const materialLibraryFolderTitle = computed(() => materialLibraryByCategory.value
-  ? materialLibraryCategories.find(category => category.id === materialLibraryCategoryId.value)?.title
-  : materialLibraryEpisode.value?.title)
+const workspaceSidebarTab = ref<'materials' | 'original-script'>('materials')
+const materialLibraryTypes = [
+  { id: 'scenes', title: '场景', emoji: '🧭' },
+  { id: 'characters', title: '角色', emoji: '👥' },
+  { id: 'props', title: '道具', emoji: '📌' },
+] as const
+const materialLibraryEpisodeId = ref('')
+const materialLibraryType = ref<'all' | typeof materialLibraryTypes[number]['id']>('all')
+const materialLibraryTypeLabel = computed(() => materialLibraryTypes.find(type => type.id === materialLibraryType.value)?.title ?? '全部')
 const materialLibrarySearch = ref('')
 const fullPromptShotIds = ref(new Set<string>())
 const expandedReferenceShotIds = ref(new Set<string>())
@@ -1505,7 +1491,6 @@ const shotReferenceUseCounts = computed(() => {
   }))
   return counts
 })
-const materialLibraryAddAnchorRef = ref<HTMLElement | null>(null)
 const shotOwners = computed(() => new Map(state.episodes.flatMap(episode => episode.shots.map(shot => [shot.id, episode] as const))))
 function episodeForShot(shot: Shot) { return shotOwners.value.get(shot.id)! }
 const displayedShotCards = computed(() => activeEpisode.value ? visibleShotCards(state, activeEpisode.value) : [])
@@ -1626,12 +1611,7 @@ const shotAppearanceVariables = computed(() => Object.fromEntries(
 ))
 const materialDialogMode = ref<MaterialDialogMode>('add')
 const preparationMaterialTargetIds = ref<string[] | null>(null)
-const selectNewPreparationSceneAsDefault = ref(false)
 const materialDialogKind = ref<MaterialKind>('characters')
-const scenePopoverReference = ref<HTMLElement | null>(null)
-const materialDialogProps = computed(() => materialDialogKind.value === 'scenes'
-  ? { visible: materialDialogVisible.value, virtualRef: scenePopoverReference.value, virtualTriggering: true, width: 300, placement: 'right-start' as const, popperClass: 'scene-material-popover' }
-  : { modelValue: materialDialogVisible.value, width: '900px', alignCenter: true, appendToBody: true, closeOnClickModal: materialDialogMode.value !== 'edit' })
 const editingMaterial = ref<EditingMaterial | null>(null)
 const materialCharacterDraft = ref('')
 const materialCharacterNoteDraft = ref('')
@@ -1652,14 +1632,17 @@ const materialCharacterScopeSelection = computed({
   get: () => materialCharacterTypeDraft.value === 'main' ? [] : materialCharacterAvailableUnitsDraft.value.map(unit => [unit.episodeId, unit.unitNumber]),
   set: (value: CascaderValue | null | undefined) => { materialCharacterAvailableUnitsDraft.value = ((value ?? []) as [string, number][]).map(([episodeId, unitNumber]) => ({ episodeId, unitNumber })) },
 })
-const materialCharacterScopeOptions = computed(() => {
-  if (preparationMaterialTargetIds.value) return preparationBatch.value.episodes.map(episode => ({
+const materialSceneScopeSelection = ref<[string, number][]>([])
+const materialScopeEpisodes = computed(() => {
+  const owner = materialEditingEpisode.value
+  return owner ? state.episodes.filter(episode => owner.groupId ? episode.groupId === owner.groupId : episode.id === owner.id) : []
+})
+const materialScopeOptions = computed(() => {
+  if (preparationMaterialTargetIds.value) return preparationBatch.value.episodes.filter(episode => materialDialogKind.value === 'characters' || (episode.action !== 'skip' && episode.units.length > 0)).map(episode => ({
     value: episode.episodeId, label: `第 ${String(episode.number).padStart(2, '0')} 集`,
     children: episode.units.map(unit => ({ value: unit.unitNumber, label: `${episode.number}-${unit.unitNumber}` })),
   }))
-  const owner = materialEditingEpisode.value
-  if (!owner) return []
-  return state.episodes.filter(episode => owner.groupId ? episode.groupId === owner.groupId : episode.id === owner.id)
+  return [...materialScopeEpisodes.value]
     .sort((a, b) => parseEpisodeNumber(a.title) - parseEpisodeNumber(b.title))
     .map(episode => ({ value: episode.id, label: episode.title, children: episodeCharacterUnits(episode).map(unit => ({ value: unit.unitNumber, label: `${parseEpisodeNumber(episode.title)}-${unit.unitNumber}` })) }))
 })
@@ -1762,68 +1745,10 @@ const shotConnectionMarks = {
   8: '',
 }
 
-const materialReferenceUnits = computed(() => {
-  const scopes = materialLibraryEpisode.value ? [materialLibraryEpisode.value] : activeGroupEpisodes.value
-  const result = new Map<string, Map<string, Set<string>>>()
-  for (const current of scopes) {
-    const key = current.groupId ?? current.id
-    if (result.has(key)) continue
-    const references = new Map<string, Set<string>>()
-    const group = state.episodeGroups.find(group => group.id === current.groupId)
-    const mode = group?.referenceMode ?? state.globalConfig.prompt.referenceMode
-    const episodes = state.episodes.filter(episode => current.groupId ? episode.groupId === current.groupId : episode.id === current.id)
-      .sort((a, b) => parseEpisodeNumber(a.title) - parseEpisodeNumber(b.title))
-    for (const episode of episodes) {
-      const assets = assetsFor(state, episode)
-      const add = (name: string, unitNumber: number) => {
-        if (/\.mp3$/i.test(name)) return
-        const units = references.get(name) ?? new Set<string>()
-        units.add(`${parseEpisodeNumber(episode.title)}-${unitNumber}`)
-        references.set(name, units)
-      }
-      const collectManual = (text: string, unitNumber: number) => {
-        for (const match of text.matchAll(/\[([^\[\]\r\n]+)\]/g)) {
-          const name = match[1].trim()
-          if (name) {
-            add(formatPromptReferenceName(prepareManualReferenceName(name, text.slice(0, match.index))), unitNumber)
-            const characterName = name.replace(/\.[a-z\d]+$/i, '').replace(/\.+$/u, '').trim()
-            if (assets.some(asset => asset.name === characterName)) add(characterName, unitNumber)
-          }
-        }
-      }
-      episode.shots.map((shot, index) => ({ shot, index })).sort((a, b) => a.shot.unitNumber - b.shot.unitNumber).forEach(({ shot, index }) => {
-        shot.scenes.filter(scene => scene.name.trim()).forEach(scene => {
-          add(shot.usePositionReference ? mode === 'basic' ? '@' : formatPromptReferenceName(formatShotReference(episode, index, state.episodes))
-            : mode === 'basic' ? `${sceneReferenceName(scene)}@` : formatPromptReferenceName(sceneReferenceName(scene)), shot.unitNumber)
-        })
-        shot.characters.forEach(character => {
-          add(character.name, shot.unitNumber)
-          const asset = assets.find(asset => asset.name === character.name)
-          const appearance = asset ? characterAppearance(asset, episode.id, shot, unitCharactersFor(episode, shot)) : null
-          if (!asset?.isEnsemble && !character.voiceOnly) add(mode === 'basic' ? `${character.name}@` : formatPromptReferenceName(appearance?.referenceName ?? character.name), shot.unitNumber)
-          if (appearance) collectManual(appearance.description, shot.unitNumber)
-        })
-        collectManual(shot.text, shot.unitNumber)
-      })
-    }
-    result.set(key, references)
-  }
-  return result
-})
-function materialReferenceTitle(name: string, episode: Episode) {
-  const units = !/\.mp3$/i.test(name) ? materialReferenceUnits.value.get(episode.groupId ?? episode.id)!.get(name) : undefined
-  return units?.size ? `${name}\n${[...units].join('丨')}` : name
-}
 async function copyMaterialReferenceName(name: string) {
   const materialName = name.replace(/\.[a-z\d]+$/i, '').replace(/[@.]$/u, '').trim()
   if (await copyText(materialName)) notify.success('已复制素材名')
   else notify.error('复制失败')
-}
-function toggleMaterialConfirmation(name: string, episode: Episode) {
-  const owner = state.episodeGroups.find(group => group.id === episode.groupId) ?? episode
-  const index = owner.confirmedMaterialReferences.indexOf(name)
-  if (index < 0) owner.confirmedMaterialReferences.push(name)
-  else owner.confirmedMaterialReferences.splice(index, 1)
 }
 function collectEpisodeMaterials(episode: Episode, includeUnusedDescriptions: boolean) {
   type Occurrence = { id: string; number: string; unit: number }
@@ -1896,7 +1821,7 @@ function collectEpisodeMaterials(episode: Episode, includeUnusedDescriptions: bo
         addReference(usage, occurrence, mode === 'basic' ? `${name}@` : formatPromptReferenceName(`${name}.`))
       }
     })
-    const { content, detailText } = parseFirstFrameText(shot.text)
+    const { content, detailText } = parseFirstFrameText(protectLiteralShotReferences(shot.text, shot.inlineBlocks))
     if (shot.firstFrameMode) collectBracketReferences(content, occurrence)
     collectBracketReferences(detailText, occurrence)
   })
@@ -1939,6 +1864,7 @@ const historicalGroupIds = computed(() => new Set(sortedArchivedEpisodeGroups.va
 const activeGroupEpisodes = computed(() => activeEpisode.value
   ? sortEpisodesForDisplay(state.episodes.filter((episode) => episode.groupId === activeEpisode.value?.groupId))
   : [])
+const materialLibraryEpisode = computed(() => activeGroupEpisodes.value.find(episode => episode.id === materialLibraryEpisodeId.value))
 const fullyLinkedEpisodes = computed(() => new Set(activeGroupEpisodes.value
   .filter(episode => isEpisodeFullyLinked(episode, linkedShotIds.value)).map(episode => episode.id)))
 const relativeEpisodes = computed(() => {
@@ -1953,7 +1879,7 @@ const relativeEpisodes = computed(() => {
 function mergeMaterialLibraryCards<T extends {
   used: boolean
   shots: Map<string, string>
-  referenceBlocks: { kind: 'audio' | 'image'; name: string; confirmable: boolean }[]
+  referenceBlocks: { kind: 'audio' | 'image'; name: string }[]
 }>(items: T[], getKey: (item: T) => string) {
   const cards = new Map<string, T>()
   for (const item of items) {
@@ -1963,11 +1889,7 @@ function mergeMaterialLibraryCards<T extends {
       cards.set(key, item)
       continue
     }
-    const references = new Map(existing.referenceBlocks.map(reference => [`${reference.kind}:${reference.name}`, reference]))
-    for (const reference of item.referenceBlocks) {
-      const referenceKey = `${reference.kind}:${reference.name}`
-      if (reference.confirmable || !references.has(referenceKey)) references.set(referenceKey, reference)
-    }
+    const references = new Map([...existing.referenceBlocks, ...item.referenceBlocks].map(reference => [`${reference.kind}:${reference.name}`, reference]))
     cards.set(key, {
       ...existing,
       used: existing.used || item.used,
@@ -1978,70 +1900,64 @@ function mergeMaterialLibraryCards<T extends {
   return [...cards.values()].sort((a, b) => Number(b.used) - Number(a.used))
 }
 
-const materialLibrarySections = computed(() => {
-  const query = materialLibrarySearch.value.trim().toLocaleLowerCase()
-  const byCategory = materialLibraryByCategory.value
-  const matches = (item: { name: string; referenceBlocks: { name: string }[] }) => !query || [item.name, ...item.referenceBlocks.map(reference => reference.name)].some(name => name.toLocaleLowerCase().includes(query))
-  const episodes = materialLibraryEpisode.value ? [materialLibraryEpisode.value] : byCategory || query ? activeGroupEpisodes.value : []
-  const episodeSections = episodes.map(episode => {
-    const materials = collectEpisodeMaterials(episode, byCategory)
-    const owner = state.episodeGroups.find(group => group.id === episode.groupId) ?? episode
-    const context = { episode, confirmed: owner.confirmedMaterialReferences }
-    const scenes = materials.scenes.filter(scene => byCategory || scene.used).map(scene => ({
+const materialLibraryCardsInScope = computed(() => {
+  const selectedEpisode = materialLibraryEpisode.value
+  const showUnused = !selectedEpisode
+  const episodes = selectedEpisode ? [selectedEpisode] : activeGroupEpisodes.value
+  const episodeCards = episodes.map(episode => {
+    const materials = collectEpisodeMaterials(episode, showUnused)
+    const scenes = materials.scenes.filter(scene => showUnused || scene.used).map(scene => ({
       ...scene,
-      ...context,
-      referenceBlocks: scene.references.map(reference => {
-        const label = reference.name.replace(/\.[a-z\d]+$/i, '')
-        const isNumber = /^\d+(?:-\d+)+$/.test(label)
-        return { ...reference, label: /\.mp3$/i.test(reference.name) ? '音色' : isNumber || label === '@' ? label : '原场景', isNumber, kind: /\.mp3$/i.test(reference.name) ? 'audio' as const : 'image' as const, confirmable: scene.used }
-      }).sort((a, b) => Number(a.isNumber) - Number(b.isNumber)),
+      episode,
+      referenceBlocks: scene.references.map(reference => ({ ...reference, kind: /\.mp3$/i.test(reference.name) ? 'audio' as const : 'image' as const })),
     }))
-    const characters = materials.characters.filter(asset => byCategory || asset.used).map(asset => ({
+    const characters = materials.characters.filter(asset => showUnused || asset.used).map(asset => ({
       ...asset,
-      ...context,
+      episode,
+      outfitNames: outfitOptions(asset).map(outfit => outfit.note.trim() || '未命名服装'),
       referenceBlocks: [
-        ...(asset.voiceReference ? [{ ...asset.voiceReference, label: '音色', kind: 'audio' as const, confirmable: asset.used }] : []),
+        ...(asset.voiceReference ? [{ ...asset.voiceReference, kind: 'audio' as const }] : []),
         ...asset.references.filter(reference => !/\.mp3$/i.test(reference.name))
           .filter(reference => reference.name !== asset.name || asset.used && !asset.isEnsemble)
           .map(reference => {
-            const name = reference.name.replace(/\.[a-z\d]+$/i, '')
-            const label = name.startsWith(`${asset.name}（`) && name.endsWith('）') ? name.slice(asset.name.length + 1, -1) : name
-            return { ...reference, label, kind: 'image' as const, confirmable: asset.used && !asset.isEnsemble }
+            const name = reference.name.replace(/\.[a-z\d]+$/i, '').replace(/@$/, '')
+            const label = name.startsWith(`${asset.name}（`) && name.endsWith('）') ? name.slice(asset.name.length + 1, -1)
+              : name === asset.name ? asset.outfits.length > 1 ? DEFAULT_OUTFIT_NAME : asset.note.trim() || DEFAULT_OUTFIT_NAME : name
+            return { ...reference, label, kind: 'image' as const }
           }),
       ],
     }))
-    const custom = materials.custom.flatMap(item => item.references.map(reference => {
+    const props = materials.custom.flatMap(item => item.references.flatMap(reference => {
       const shots = materials.customReferenceShots.get(reference.name) ?? new Map<string, string>()
       const used = shots.size > 0
-      return {
-        ...item, ...context, shots, used,
-        referenceBlocks: [{ ...reference, label: /\.mp3$/i.test(reference.name) ? '音色' : reference.name.replace(/\.[a-z\d]+$/i, ''), kind: /\.mp3$/i.test(reference.name) ? 'audio' as const : 'image' as const, confirmable: used }],
-      }
+      if (!showUnused && !used) return []
+      return [{
+        ...item, episode, shots, used,
+        referenceBlocks: [{ ...reference, kind: /\.mp3$/i.test(reference.name) ? 'audio' as const : 'image' as const }],
+      }]
     }))
-    return { key: episode.id, title: episode.title, scenes, characters, custom }
+    return { scenes, characters, props }
   })
-  let sections = episodeSections
-  if (byCategory) {
-    const scenes = mergeMaterialLibraryCards(episodeSections.flatMap(section => section.scenes), sceneAssetKey)
-      .map(scene => ({ ...scene, referenceBlocks: [...scene.referenceBlocks].sort((a, b) => Number(a.isNumber) - Number(b.isNumber)) }))
-    const characters = mergeMaterialLibraryCards(episodeSections.flatMap(section => section.characters), asset => asset.id)
-    const custom = mergeMaterialLibraryCards(episodeSections.flatMap(section => section.custom), item => item.referenceBlocks[0].name)
-    sections = materialLibraryCategories.filter(category => !materialLibraryCategoryId.value || category.id === materialLibraryCategoryId.value)
-      .map(({ id: key, title }) => ({
-        key,
-        title,
-        scenes: key === 'scene' ? scenes : [],
-        characters: characters.filter(asset => (asset.isMain ? 'main' : asset.isEnsemble ? 'ensemble' : 'ordinary') === key),
-        custom: key === 'custom' ? custom : [],
-      }))
+  return {
+    scenes: mergeMaterialLibraryCards(episodeCards.flatMap(cards => cards.scenes), sceneAssetKey),
+    characters: mergeMaterialLibraryCards(episodeCards.flatMap(cards => cards.characters), asset => asset.id),
+    props: mergeMaterialLibraryCards(episodeCards.flatMap(cards => cards.props), item => item.referenceBlocks[0].name),
   }
-  return sections.map(section => ({
-    ...section,
-    scenes: section.scenes.filter(item => matches(item) || sceneAssetLabel(item).toLocaleLowerCase().includes(query)),
-    characters: section.characters.filter(matches),
-    custom: section.custom.filter(item => matches(byCategory ? item : { name: item.name, referenceBlocks: item.references })),
-  })).filter(section => section.scenes.length || section.characters.length || section.custom.length)
 })
+const materialLibraryCards = computed(() => {
+  const cards = materialLibraryCardsInScope.value
+  const query = materialLibrarySearch.value.trim().toLocaleLowerCase()
+  if (!query) return cards
+  const matches = (item: { name: string; referenceBlocks: { name: string }[] }) => item.name.toLocaleLowerCase().includes(query)
+    || item.referenceBlocks.some(reference => reference.name.toLocaleLowerCase().includes(query))
+  return {
+    scenes: cards.scenes.filter(item => matches(item) || sceneAssetLabel(item).toLocaleLowerCase().includes(query)),
+    characters: cards.characters.filter(item => matches(item) || item.outfitNames.some(name => name.toLocaleLowerCase().includes(query))),
+    props: cards.props.filter(matches),
+  }
+})
+const materialLibrarySections = computed(() => materialLibraryTypes.filter(type =>
+  (materialLibraryType.value === 'all' || type.id === materialLibraryType.value) && materialLibraryCards.value[type.id].length))
 const projectCards = computed(() => {
   const groups = projectSection.value === 'projects'
     ? sortedEpisodeGroups.value
@@ -2567,12 +2483,6 @@ function rememberProjectScroll() {
   projectScrollPositions[projectSection.value] = projectLibraryRef.value?.scrollTop ?? 0
 }
 
-function openMaterialLibraryFolder(id: string | null, byCategory = materialLibraryByCategory.value) {
-  if (byCategory) materialLibraryCategoryId.value = id
-  else materialLibraryEpisodeId.value = id
-  materialLibrarySearch.value = ''
-}
-
 function selectProjectSection(section: ProjectSection) {
   projectSection.value = section
   void nextTick(() => { if (projectLibraryRef.value) projectLibraryRef.value.scrollTop = projectScrollPositions[section] })
@@ -2920,8 +2830,13 @@ watch(
 
 watch(
   () => activeEpisode.value,
-  (episode) => {
+  (episode, previousEpisode) => {
     if (!episode) return
+    if (episode.groupId !== previousEpisode?.groupId) {
+      materialLibraryEpisodeId.value = ''
+      materialLibraryType.value = 'all'
+      materialLibrarySearch.value = ''
+    }
     initializeSharedCharacters(state, episode)
     if (episode.groupId) lastGroupEpisodes.set(episode.groupId, episode.id)
   },
@@ -2932,7 +2847,6 @@ watch(
   () => state.activeEpisodeId,
   (episodeId, previousEpisodeId) => {
     if (episodeId !== previousEpisodeId) {
-      openMaterialLibraryFolder(episodeId || null, false)
       cancelAnimationFrame(shotScrollAnimation)
       setNeighborScrollPadding(0)
       resetSingleExpandedView()
@@ -3137,8 +3051,12 @@ async function syncEpisodeShots(episode: Episode, segments: BatchShotSegment[], 
   }
 
   const nextShots = segments.map((segment, index) => {
-    const shot = episode.shots[index] ? JSON.parse(JSON.stringify(episode.shots[index])) as Shot : createShot(segment.unitNumber)
+    const previous = episode.shots[index]
+    const shot = previous ? JSON.parse(JSON.stringify(previous)) as Shot : createShot(segment.unitNumber)
     shot.text = segment.text
+    if (previous?.text !== shot.text || shot.inlineBlocks === undefined) {
+      shot.inlineBlocks = identifyShotDialogueBlocks(shot.text, assets.map(asset => asset.name), shot.timingSegments, shot.firstFrameMode)
+    }
     shot.remark = segment.remark
     shot.thirtySecondMode = true
     shot.unitNumber = segment.unitNumber
@@ -3158,6 +3076,7 @@ async function syncEpisodeShots(episode: Episode, segments: BatchShotSegment[], 
   const candidate = { ...episode, shots: nextShots }
   candidate.units = legacyEpisodeUnits(candidate, assets)
   if (!await approveEpisodeCharacters(candidate, assets)) return 0
+  remapSceneUnitNumbers(episode.scenes, unitMap)
   episode.units = candidate.units
   episode.shots = nextShots
   episode.shots.forEach(syncShotTimingSegments)
@@ -3453,7 +3372,6 @@ function confirmMaterialDialog() {
 function handleMaterialDialogClosed() {
   if (materialDialogVisible.value) return
   preparationMaterialTargetIds.value = null
-  selectNewPreparationSceneAsDefault.value = false
   materialEditingEpisodeId.value = null
   materialDialogMode.value = 'add'
   editingMaterial.value = null
@@ -3483,6 +3401,7 @@ function resetMaterialDrafts(sceneCount = 1) {
   materialCharacterAvailableUnitsDraft.value = materialEditingEpisode.value ? episodeCharacterUnits(materialEditingEpisode.value) : []
   materialCharacterOutfitsDraft.value = []
   materialSceneDrafts.value = createMaterialSceneDrafts(sceneCount)
+  materialSceneScopeSelection.value = []
 }
 
 function segmentedOptionLabel(item: unknown) {
@@ -3536,28 +3455,33 @@ function openPreparationCharacterEdit(characterId: string) {
   materialDialogVisible.value = true
 }
 
-function openPreparationMaterialAdd(kind: MaterialKind, unitIds: string[], anchor: HTMLElement | null, selectAsDefault = false) {
+function openPreparationMaterialAdd(kind: MaterialKind, unitIds: string[]) {
   preparationMaterialTargetIds.value = unitIds
-  selectNewPreparationSceneAsDefault.value = selectAsDefault
   materialDialogMode.value = 'add'
   materialDialogKind.value = kind
   editingMaterial.value = null
-  if (kind === 'scenes') scenePopoverReference.value = anchor
   resetMaterialDrafts()
-  materialCharacterAvailableUnitsDraft.value = materialCharacterUnits.value.map(({ episodeId, unitNumber }) => ({ episodeId, unitNumber }))
+  if (kind === 'scenes') {
+    materialSceneScopeSelection.value = preparationBatch.value.episodes.flatMap(episode => episode.units
+      .filter(unit => unitIds.includes(unit.id)).map<[string, number]>(unit => [episode.episodeId, unit.unitNumber]))
+  } else {
+    materialCharacterAvailableUnitsDraft.value = materialCharacterUnits.value.map(({ episodeId, unitNumber }) => ({ episodeId, unitNumber }))
+  }
   materialDialogVisible.value = true
 }
 
-function openPreparationSceneEdit(scene: SceneAsset, anchor: HTMLElement) {
+function openPreparationSceneEdit(scene: SceneAsset, unitId: string) {
   const key = sceneAssetKey(scene)
-  preparationMaterialTargetIds.value = preparationBatch.value.episodes.flatMap(episode => episode.units
-    .filter(unit => unit.scenes.some(item => sceneAssetKey(item) === key)).map(unit => unit.id))
+  preparationMaterialTargetIds.value = [unitId]
   materialDialogMode.value = 'edit'
   materialDialogKind.value = 'scenes'
   editingMaterial.value = { kind: 'scenes', value: key }
-  scenePopoverReference.value = anchor
   resetMaterialDrafts()
-  materialSceneDrafts.value = [{ ...scene }]
+  materialSceneDrafts.value = [{ name: scene.name, time: scene.time, space: scene.space }]
+  materialSceneScopeSelection.value = preparationBatch.value.episodes.filter(episode => episode.action !== 'skip').flatMap(episode => {
+    const asset = preparedSceneAssets(episode).find(item => sceneAssetKey(item) === key)
+    return (asset?.availableUnits ?? (asset ? episode.units.map(unit => unit.unitNumber) : [])).map<[string, number]>(unitNumber => [episode.episodeId, unitNumber])
+  })
   materialDialogVisible.value = true
 }
 
@@ -3565,39 +3489,6 @@ function commitPreparationMaterial() {
   const batch = preparationBatch.value
   const targets = batch.episodes.flatMap(episode => episode.units.filter(unit => preparationMaterialTargetIds.value!.includes(unit.id))
     .map(unit => ({ episode, unit })))
-  if (materialDialogKind.value === 'scenes') {
-    const draft = materialSceneDrafts.value[0]
-    const name = draft.name.trim()
-    if (!name) { notify.warning('请输入场景名称'); return false }
-    const scene = createSceneAsset(name, draft.time, draft.space)
-    const key = sceneAssetKey(scene)
-    const previousKey = editingMaterial.value?.value
-    const needsUniqueKey = previousKey ? previousKey !== key : selectNewPreparationSceneAsDefault.value
-    if (needsUniqueKey
-      && batch.episodes.some(episode => episode.units.some(unit => unit.scenes.some(item => sceneAssetKey(item) === key)))) {
-      notify.warning('剧本中已存在同名、同时段的场景素材')
-      return false
-    }
-    if (previousKey) {
-      for (const { unit } of targets) {
-        unit.scenes = unit.scenes.map(item => sceneAssetKey(item) === previousKey ? { ...scene } : item)
-        if (unit.defaultSceneKey === previousKey) unit.defaultSceneKey = key
-        for (const shot of unit.shots) {
-          shot.scenes = shot.scenes.map(item => sceneAssetKey(item) === previousKey ? { ...item, ...scene } : item)
-        }
-      }
-      notify.success('已修改场景素材')
-      return true
-    }
-    const missing = targets.filter(({ unit }) => !unit.scenes.some(item => sceneAssetKey(item) === key))
-    if (!missing.length) { notify.warning('所选单元已存在同名、同时段的场景'); return false }
-    for (const { unit } of missing) {
-      unit.scenes.push({ ...scene })
-      if (selectNewPreparationSceneAsDefault.value || unit.scenes.length === 1) unit.defaultSceneKey = key
-    }
-    notify.success('已添加场景素材')
-    return true
-  }
   const name = materialCharacterDraft.value.trim()
   const adding = materialDialogMode.value === 'add'
   const existing = adding ? undefined : batch.characters.find(asset => asset.name === editingMaterial.value!.value)!
@@ -3642,19 +3533,19 @@ function commitPreparationMaterial() {
   return true
 }
 
-function openMaterialAddDialog(kind: MaterialKind, event?: MouseEvent, episode = activeEpisode.value) {
+function openMaterialAddDialog(kind: MaterialKind, episode = activeEpisode.value) {
   if (!episode) return
   preparationMaterialTargetIds.value = null
-  if (kind === 'scenes') scenePopoverReference.value = event ? event.currentTarget as HTMLElement : materialLibraryAddAnchorRef.value
   materialEditingEpisodeId.value = episode.id
   materialDialogMode.value = 'add'
   materialDialogKind.value = kind
   editingMaterial.value = null
   resetMaterialDrafts()
+  if (kind === 'scenes') materialSceneScopeSelection.value = episodeCharacterUnits(episode).map(unit => [unit.episodeId, unit.unitNumber])
   materialDialogVisible.value = true
 }
 
-function openMaterialEditDialog(kind: MaterialKind, value: string, event?: MouseEvent, owner = activeEpisode.value) {
+function openMaterialEditDialog(kind: MaterialKind, value: string, owner = activeEpisode.value) {
   preparationMaterialTargetIds.value = null
   const episode = owner
 
@@ -3685,14 +3576,18 @@ function openMaterialEditDialog(kind: MaterialKind, value: string, event?: Mouse
     editingMaterial.value = { kind, value }
     resetMaterialDrafts()
     materialSceneDrafts.value = [{ name: scene.name, time: scene.time, space: scene.space }]
+    materialSceneScopeSelection.value = materialScopeEpisodes.value.flatMap(item => {
+      const asset = item.scenes.find(scene => sceneAssetKey(scene) === value)
+      return (asset?.availableUnits ?? (asset ? episodeCharacterUnits(item).map(unit => unit.unitNumber) : [])).map<[string, number]>(unitNumber => [item.id, unitNumber])
+    })
   }
 
   materialDialogKind.value = kind
-  if (kind === 'scenes') scenePopoverReference.value = event!.currentTarget as HTMLElement
   materialDialogVisible.value = true
 }
 
 function commitMaterialDialog() {
+  if (materialDialogKind.value === 'scenes') return commitSceneMaterial()
   if (preparationMaterialTargetIds.value) return commitPreparationMaterial()
   const editing = editingMaterial.value
   const episode = materialEditingEpisode.value
@@ -3702,56 +3597,76 @@ function commitMaterialDialog() {
     return false
   }
 
-  if (materialDialogKind.value === 'characters') {
-    const nextName = materialCharacterDraft.value.trim()
+  const nextName = materialCharacterDraft.value.trim()
 
-    if (!nextName) {
-      notify.warning('请输入角色名称')
-      return false
-    }
-
-    if ((adding || nextName !== editing?.value) && assetsFor(state, episode).some((character) => character.name === nextName)) {
-      notify.warning('本集已存在同名角色')
-      return false
-    }
-
-    materialCharacterNoteDraft.value = materialCharacterNoteDraft.value.trim() || (materialCharacterTypeDraft.value === 'main' && materialCharacterOutfitsDraft.value.length < 2 ? DEFAULT_OUTFIT_NAME : '')
-    const draftAsset = { ...(assetsFor(state, episode).find(item => item.name === editing?.value) ?? createCharacterAsset(nextName)), outfits: materialCharacterOutfitsDraft.value }
-    const outfitError = validateCharacterOutfits(state, episode, draftAsset)
-    if (outfitError) { notify.warning(outfitError); return false }
-    if (adding) {
-      assetsFor(state, episode).push({ ...createCharacterAsset(nextName, materialCharacterAppearanceDraft.value.trim(), materialCharacterVoiceDraft.value.trim(), materialCharacterIsEnsembleDraft.value), isMain: materialCharacterTypeDraft.value === 'main', availableUnits: materialCharacterAvailableUnitsDraft.value.map(unit => ({ ...unit })), note: materialCharacterNoteDraft.value.trim(), appearanceDescriptionEnabled: true, voiceDescriptionEnabled: !materialCharacterIsEnsembleDraft.value, outfits: JSON.parse(JSON.stringify(materialCharacterOutfitsDraft.value)) })
-      notify.success('已添加角色')
-    } else {
-      updateCharacterMaterial(editing!.value, nextName, materialCharacterAppearanceDraft.value, materialCharacterVoiceDraft.value, materialCharacterIsEnsembleDraft.value)
-    }
-    return true
-  }
-
-  const draft = materialSceneDrafts.value[0]
-  const nextName = draft?.name.trim() ?? ''
-
-  if (!draft || !nextName) {
-    notify.warning('请输入场景名称')
+  if (!nextName) {
+    notify.warning('请输入角色名称')
     return false
   }
 
-  const nextKey = sceneAssetKey({ name: nextName, time: draft.time })
-  if ((adding || nextKey !== editing?.value) && episode.scenes.some((scene) => sceneAssetKey(scene) === nextKey)) {
-    notify.warning('本集已存在同名、同时段的场景素材')
+  if ((adding || nextName !== editing?.value) && assetsFor(state, episode).some((character) => character.name === nextName)) {
+    notify.warning('本集已存在同名角色')
     return false
   }
 
+  materialCharacterNoteDraft.value = materialCharacterNoteDraft.value.trim() || (materialCharacterTypeDraft.value === 'main' && materialCharacterOutfitsDraft.value.length < 2 ? DEFAULT_OUTFIT_NAME : '')
+  const draftAsset = { ...(assetsFor(state, episode).find(item => item.name === editing?.value) ?? createCharacterAsset(nextName)), outfits: materialCharacterOutfitsDraft.value }
+  const outfitError = validateCharacterOutfits(state, episode, draftAsset)
+  if (outfitError) { notify.warning(outfitError); return false }
   if (adding) {
-    episode.scenes.push(createSceneAsset(nextName, draft.time, draft.space))
-    notify.success('已添加场景素材')
+    assetsFor(state, episode).push({ ...createCharacterAsset(nextName, materialCharacterAppearanceDraft.value.trim(), materialCharacterVoiceDraft.value.trim(), materialCharacterIsEnsembleDraft.value), isMain: materialCharacterTypeDraft.value === 'main', availableUnits: materialCharacterAvailableUnitsDraft.value.map(unit => ({ ...unit })), note: materialCharacterNoteDraft.value.trim(), appearanceDescriptionEnabled: true, voiceDescriptionEnabled: !materialCharacterIsEnsembleDraft.value, outfits: JSON.parse(JSON.stringify(materialCharacterOutfitsDraft.value)) })
+    notify.success('已添加角色')
   } else {
-    renameSceneMaterial(editing!.value, {
-      name: nextName,
-      time: draft.time,
-      space: draft.space,
-    })
+    updateCharacterMaterial(editing!.value, nextName, materialCharacterAppearanceDraft.value, materialCharacterVoiceDraft.value, materialCharacterIsEnsembleDraft.value)
   }
+  return true
+}
+
+function commitSceneMaterial() {
+  const draft = materialSceneDrafts.value[0]
+  const name = draft.name.trim()
+  if (!name) { notify.warning('请输入场景名称'); return false }
+  const scene = createSceneAsset(name, draft.time, draft.space)
+  const key = sceneAssetKey(scene)
+  const previousKey = editingMaterial.value?.value
+  const unitIds = preparationMaterialTargetIds.value
+  const prepared = unitIds ? preparationBatch.value.episodes.filter(episode => episode.action !== 'skip') : null
+  const catalog = prepared ? prepared.flatMap(preparedSceneAssets) : materialScopeEpisodes.value.flatMap(episode => episode.scenes)
+  if (previousKey !== key && catalog.some(item => sceneAssetKey(item) === key)) {
+    notify.warning('本剧已存在同名、同时段的场景素材')
+    return false
+  }
+  const scope = new Map<string, number[]>()
+  for (const [episodeId, unitNumber] of materialSceneScopeSelection.value ?? []) {
+    const units = scope.get(episodeId) ?? []
+    units.push(unitNumber)
+    scope.set(episodeId, units)
+  }
+  if (prepared) {
+    const owner = prepared.find(episode => episode.units.some(unit => unitIds!.includes(unit.id)))
+    if (!owner) { notify.warning('请在可应用的单元内编辑场景'); return false }
+    for (const episode of prepared) {
+      const availableUnits = scope.get(episode.episodeId) ?? []
+      const hadScene = previousKey !== undefined && preparedSceneAssets(episode).some(item => sceneAssetKey(item) === previousKey)
+      if (episode === owner || hadScene || availableUnits.length) {
+        saveSceneAsset(episode.scenes ??= [], scene, previousKey, availableUnits, episode === owner || hadScene)
+      }
+      if (previousKey && hadScene) renameSceneSelection(episode.units, episode.units.flatMap(unit => unit.shots), previousKey, scene)
+    }
+    if (!previousKey) {
+      for (const unit of owner.units) {
+        if (!unitIds!.includes(unit.id) || !scope.get(owner.episodeId)?.includes(unit.unitNumber)) continue
+        unit.scenes.push(scene)
+        unit.defaultSceneKey = key
+      }
+    }
+  } else {
+    for (const episode of materialScopeEpisodes.value) {
+      saveSceneAsset(episode.scenes, scene, previousKey, scope.get(episode.id) ?? [], episode === materialEditingEpisode.value)
+      if (previousKey) renameSceneSelection(episode.units, episode.shots, previousKey, scene)
+    }
+  }
+  notify.success(previousKey ? '已修改场景素材' : '已添加场景素材')
   return true
 }
 
@@ -3792,28 +3707,6 @@ function updateCharacterMaterial(oldName: string, nextName: string, appearanceDe
         if (character.outfitId && character.outfitId !== 'original' && !characterAsset.outfits.some(outfit => outfit.id === character.outfitId)) {
           character.outfitId = !characterAsset.outfits.length && character.outfitId === materialOutfitEditorRef.value!.singleOutfitId ? 'original' : null
         }
-      }
-    })
-  })
-}
-
-function renameSceneMaterial(oldKey: string, nextScene: MaterialSceneDraft) {
-  const episode = materialEditingEpisode.value
-  const sceneAsset = episode?.scenes.find((scene) => sceneAssetKey(scene) === oldKey)
-
-  if (!episode || !sceneAsset) {
-    return
-  }
-
-  sceneAsset.name = nextScene.name
-  sceneAsset.time = nextScene.time
-  sceneAsset.space = nextScene.space
-  episode.shots.forEach((shot) => {
-    shot.scenes.forEach((scene) => {
-      if (sceneAssetKey(scene) === oldKey) {
-        scene.name = nextScene.name
-        scene.time = nextScene.time
-        scene.space = nextScene.space
       }
     })
   })
@@ -4028,6 +3921,7 @@ function deleteShot(id: string) {
 
   episode.shots = episode.shots.filter((shot) => shot.id !== id)
   const unitMap = episode.units.length ? new Map(episode.units.map(unit => [unit.unitNumber, unit.unitNumber])) : compactShotUnitNumbers(episode.shots)
+  remapSceneUnitNumbers(episode.scenes, unitMap)
   for (const asset of assetsFor(state, episode)) mapCharacterUnitReferences(asset, units => units.filter(unit => unit.episodeId !== episode.id || unitMap.has(unit.unitNumber))
     .map(unit => unit.episodeId === episode.id ? { ...unit, unitNumber: unitMap.get(unit.unitNumber)! } : unit))
   normalizeEpisodeShotConnections(episode)
@@ -4059,13 +3953,17 @@ function removeMaterial(kind: MaterialKind, value: string, episode = activeEpiso
 }
 
 function shotSceneAssetOptions(episode: Episode, shot: Shot) {
-  const scenes = new Map(episode.scenes.map(scene => [sceneAssetKey(scene), scene]))
+  const selected = new Set(shot.scenes.map(sceneAssetKey))
+  const scenes = new Map(episode.scenes.filter(scene => scene.availableUnits === undefined || scene.availableUnits.includes(shot.unitNumber) || selected.has(sceneAssetKey(scene)))
+    .map(scene => [sceneAssetKey(scene), scene]))
+  const restricted = new Set(episode.scenes.filter(scene => scene.availableUnits !== undefined).map(sceneAssetKey))
   for (const { episode: source, unitNumber } of neighboringBoundaryUnits(state, episode, shot.unitNumber)) {
     const unitScenes = source.units.find(unit => unit.unitNumber === unitNumber)?.scenes ?? []
     const shotScenes = source.shots.filter(shot => shot.unitNumber === unitNumber).flatMap(shot => shot.scenes)
     for (const scene of [...unitScenes, ...shotScenes]) {
       const key = sceneAssetKey(scene)
-      if (scene.name.trim() && !scenes.has(key)) scenes.set(key, scene)
+      const asset = source.scenes.find(item => sceneAssetKey(item) === key)
+      if (scene.name.trim() && !scenes.has(key) && !restricted.has(key) && asset?.availableUnits === undefined) scenes.set(key, scene)
     }
   }
   return [...scenes.values()]
@@ -4268,26 +4166,20 @@ function timingCharacterNames(shot: Shot) {
 }
 
 function syncShotTimingSegments(shot: Shot) {
-  const reconciled = reconcileTimingSegments(shot.text, timingCharacterNames(shot), shot.timingSegments, shot.firstFrameMode)
+  const reconciled = reconcileTimingSegments(shot.text, timingCharacterNames(shot), shot.timingSegments, shot.firstFrameMode, shot.inlineBlocks ?? [])
   if (JSON.stringify(reconciled) !== JSON.stringify(shot.timingSegments)) {
     shot.timingSegments = reconciled
   }
 }
 
-function updateShotDialogueTiming(shot: Shot, start: number, content: string, rate: DialogueSpeechRate) {
-  const text = shot.text.replace(/\r\n?/g, '\n')
-  const index = parseTimingSegments(text, timingCharacterNames(shot), shot.firstFrameMode)
-    .findIndex(segment => segment.kind === 'dialogue' && segment.start === start)
-  const segment = shot.timingSegments[index]
-  if (segment?.kind === 'dialogue') {
-    // Match this segment to the edited text when the timing list is reconciled.
-    segment.sourceText = content
-    segment.speechRate = rate
-  }
+function updateShotContent(shot: Shot, text: string, blocks: ShotInlineBlock[]) {
+  shot.inlineBlocks = blocks
+  shot.text = text
+  syncShotTimingSegments(shot)
 }
 
 function sourceShotTimingAnalysis(shot: Shot, start = 0, end = shot.text.length) {
-  return analyzeTimingRange(shot.text, timingCharacterNames(shot), shot.timingSegments, start, end, shot.firstFrameMode)
+  return analyzeTimingRange(shot.text, timingCharacterNames(shot), shot.timingSegments, start, end, shot.firstFrameMode, shot.inlineBlocks ?? [])
 }
 
 function shotTimingAnalysis(shot: Shot): TimingAnalysis {
@@ -4402,9 +4294,21 @@ function shotTextCharacters(shot: Shot, episode: Episode) {
 
 function shotReferenceChoices(episode: Episode) {
   const episodes = episode.groupId ? state.episodes.filter(item => item.groupId === episode.groupId) : [episode]
-  return [...new Set(episodes.flatMap(item => item.shots.flatMap(shot =>
-    [...shot.text.matchAll(/\[([^\[\]\r\n]+)\]/g)].map(match => match[1].trim()).filter(Boolean),
-  )))]
+  const configuredAssets = new Set([
+    ...assetsFor(state, episode).map(asset => asset.name),
+    ...episodes.flatMap(item => item.scenes.flatMap(scene => [scene.name, sceneReferenceName(scene)])),
+  ])
+  const choices = new Set<string>()
+  for (const item of episodes) {
+    for (const shot of item.shots) {
+      for (const reference of shotReferenceRanges(shot.text, shot.inlineBlocks)) {
+        const name = prepareManualReferenceName(reference.label, shot.text.slice(0, reference.from))
+        if (/\.mp3$/i.test(formatPromptReferenceName(name)) || configuredAssets.has(name.replace(/\.[a-z\d]+$/i, ''))) continue
+        choices.add(reference.label)
+      }
+    }
+  }
+  return [...choices]
 }
 
 function highlightDialogueReplacements(line: string, replacementTerms: string[]) {
@@ -4541,15 +4445,26 @@ function normalizeEpisodeShotConnections(episode: Episode) {
   })
 }
 
-function effectiveShotText(shot: Shot) {
+function effectiveShotText(shot: Shot, forPrompt = false) {
   const index = shotIndex(shot)
-  const lines = [
-    index > -1 ? previousShotTail(index, shot.connectPreviousCount, episodeForShot(shot)) : '',
-    shot.text.trim(),
-    index > -1 ? nextShotHead(index, shot.connectNextCount, episodeForShot(shot)) : '',
-  ].filter(Boolean)
-
-  return lines.join('\n').trim()
+  const episode = episodeForShot(shot)
+  let previous = index > -1 ? previousShotTail(index, shot.connectPreviousCount, episode) : ''
+  let next = index > -1 ? nextShotHead(index, shot.connectNextCount, episode) : ''
+  let text = shot.text
+  if (forPrompt) {
+    text = protectLiteralShotReferences(text, shot.inlineBlocks)
+    if (previous) {
+      const source = episode.shots[index - 1]
+      const start = source.text.lastIndexOf(previous)
+      previous = protectLiteralShotReferences(source.text, source.inlineBlocks).slice(start, start + previous.length)
+    }
+    if (next) {
+      const source = episode.shots[index + 1]
+      const start = source.text.indexOf(next)
+      next = protectLiteralShotReferences(source.text, source.inlineBlocks).slice(start, start + next.length)
+    }
+  }
+  return [previous, text.trim(), next].filter(Boolean).join('\n').trim()
 }
 
 async function detectShotCharacters(shot: Shot, options: { silent?: boolean; showConflict?: boolean } = {}) {
@@ -4992,7 +4907,7 @@ function promptFor(shot: Shot, detailOnly = false) {
   const profileId = group?.promptProfileId ?? state.globalConfig.prompt.activeProfileId
   const args = [
     state.globalConfig,
-    { ...shot, text: effectiveShotText(shot) },
+    { ...shot, text: effectiveShotText(shot, true), inlineBlocks: undefined },
     profileId,
     shotTimingAnalysis(shot).totalSeconds,
   ] as const
@@ -5174,7 +5089,6 @@ function preventBrowserContextMenu(event: MouseEvent) {
 function handleDrawerOutsideClick(event: MouseEvent) {
   const target = event.target
   if (!(target instanceof Element)) return
-  if (materialDialogVisible.value && materialDialogKind.value === 'scenes' && !target.closest('.scene-material-popover') && !scenePopoverReference.value?.contains(target)) materialDialogVisible.value = false
   if (!target.classList.contains('dismissible-drawer-overlay')) return
   if (target.querySelector('.detection-dialog')) detectionDialogVisible.value = false
   if (target.querySelector('.review-dialog')) reviewDialogVisible.value = false
@@ -5575,39 +5489,6 @@ async function selectImportMode(): Promise<ImportMode | null> {
   }
 }
 
-function normalizeSceneAsset(scene: unknown): SceneAsset | null {
-  if (typeof scene === 'string') {
-    const name = scene.trim()
-    return name ? createSceneAsset(name) : null
-  }
-
-  if (!scene || typeof scene !== 'object') {
-    return null
-  }
-
-  const value = scene as Partial<SceneAsset>
-  const name = typeof value.name === 'string' ? value.name.trim() : ''
-
-  if (!name) {
-    return null
-  }
-
-  return createSceneAsset(
-    name,
-    value.time === '深夜' ? '深夜' : '白天',
-    value.space === '无' ? '无' : value.space === '室外' ? '室外' : '室内',
-  )
-}
-
-function normalizeSceneAssets(scenes: unknown): SceneAsset[] {
-  if (!Array.isArray(scenes)) {
-    return []
-  }
-
-  const normalized = scenes.map(normalizeSceneAsset).filter((scene): scene is SceneAsset => Boolean(scene))
-  return normalized.filter((scene, index, list) => list.findIndex((item) => sceneAssetKey(item) === sceneAssetKey(scene)) === index)
-}
-
 function episodeComparableSignature(episode: Episode, contactPerson: string, splitEpisodeNumber: number | null, assets: CharacterAsset[], episodes: Episode[]) {
   return JSON.stringify({
     title: episode.title,
@@ -5669,6 +5550,7 @@ function episodeComparableSignature(episode: Episode, contactPerson: string, spl
             shotCount: segment.shotCount,
             secondsPerShot: segment.secondsPerShot,
           }),
+      inlineBlocks: shot.inlineBlocks,
       status: shot.status,
       review: normalizePromptReview(shot.review),
     })),
@@ -5778,15 +5660,20 @@ function normalizeImportedEpisode(episode: Episode, groupIdMap = new Map<string,
       index < shots.length - 1,
     )
 
-    const text = typeof shot.text === 'string' ? shot.text : ''
+    const text = typeof shot.text === 'string' ? shot.text.replace(/\r\n?/g, '\n') : ''
     const characters = Array.isArray(shot.characters)
       ? shot.characters.map((character) => ({ ...character, id: createId('character') }))
       : []
+    const timingNames = [...normalizeCharacterAssets(episode.characters).map(character => character.name), ...characters.map(character => character.name)]
+    const inlineBlocks = shot.inlineBlocks === undefined
+      ? identifyLegacyShotBlocks(text, timingNames, shot.timingSegments, Boolean(shot.firstFrameMode))
+      : normalizeShotInlineBlocks(shot.inlineBlocks, text)
     const timingSegments = reconcileTimingSegments(
       text,
-      [...normalizeCharacterAssets(episode.characters).map((character) => character.name), ...characters.map((character) => character.name)],
+      timingNames,
       shot.timingSegments,
       Boolean(shot.firstFrameMode),
+      inlineBlocks,
     )
 
     return {
@@ -5810,9 +5697,10 @@ function normalizeImportedEpisode(episode: Episode, groupIdMap = new Map<string,
       scenes: normalizeImportedShotScenes(shot.scenes, scenes),
       characters,
       timingSegments,
+      inlineBlocks,
     }
   })
-  if (!episode.units?.length) compactShotUnitNumbers(normalizedShots)
+  if (!episode.units?.length) remapSceneUnitNumbers(scenes, compactShotUnitNumbers(normalizedShots))
 
   const normalized = {
     ...episode,

@@ -1,11 +1,11 @@
 import { defineComponent, h, type Component } from 'vue'
 import {
-  AddFour, AdjacentItem, Attention, Baby, CategoryManagement, CheckOne, CheckSmall, CircleRightUp, CityOne,
+  AddFour, Attention, Baby, CategoryManagement, CheckOne, CheckSmall, CircleRightUp, CityOne,
   Close as ParkClose, CloseSmall, Copy, Creative, Crown, DataArrival, Delete as ParkDelete, DeleteThree, Down, DownloadTwo,
   ExpandDown, FileMusic as ParkFileMusic, FileRemoval, FileSuccess as ParkFileSuccess, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Lightning, Local, Logout, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
-  FolderConversion as ParkFolderConversion, Paperclip, Peoples, PlaybackProgress, Plus as ParkPlus, PreviewOpen, ReduceUser, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingTwo,
+  FolderConversion as ParkFolderConversion, Peoples, PlaybackProgress, Plus as ParkPlus, PreviewOpen, ReduceUser, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingTwo,
   Slide, SlideTwo, SortTwo, SplitTurnDownRight as ParkSplitTurnDownRight, Star as ParkStar, SubtractSelection, SubtractSelectionOne, SunOne, Switch as ParkSwitch, Sync,
-  UploadTwo, User as ParkUser, VipOne, Voice, VoiceMessage, VoiceOff, Wallet, Write,
+  UploadTwo, User as ParkUser, VipOne, Voice, VoiceOff, Wallet, Write,
 } from '@icon-park/vue-next'
 import '@icon-park/vue-next/styles/index.css'
 
@@ -27,8 +27,6 @@ export const ArrowDown = icon(Down)
 export const ArrowRight = icon(Right)
 export const HomeBackIcon = icon(Logout)
 export const PointBalanceIcon = icon(Lightning, 'filled', headerIconFill)
-export const MaterialEpisodeViewIcon = icon(AdjacentItem)
-export const MaterialTypeViewIcon = icon(Paperclip)
 export const CategoryManagementIcon = icon(CategoryManagement)
 export const OrganizeScriptIcon = icon(FormatBrush)
 export const Check = icon(CheckSmall)
@@ -102,6 +100,4 @@ export const Upload = icon(UploadTwo)
 export const User = icon(ParkUser)
 export const View = icon(PreviewOpen)
 export const VipFilled = icon(VipOne, 'filled')
-export const VoiceMessageIcon = icon(VoiceMessage)
-export const VoiceMessageFilled = icon(VoiceMessage, 'filled')
 export const WarningFilled = icon(Attention, 'filled')

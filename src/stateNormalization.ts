@@ -1,11 +1,13 @@
 import { activePromptProfile, cloneGlobalConfig, migrateLegacyGlobalConfig, normalizeGlobalConfig, normalizeReferenceMode } from './config'
-import { APP_VERSION, createEpisodeProductionData, createPromptReview, createSceneAsset, createSceneConfig, normalizeCharacterAssets, normalizeShotSceneSelection, promoteEpisodeToProject, sceneAssetKey } from './defaults'
+import { APP_VERSION, createEpisodeProductionData, createPromptReview, createSceneConfig, normalizeCharacterAssets, normalizeShotSceneSelection, promoteEpisodeToProject } from './defaults'
+import { normalizeSceneAssets, remapSceneUnitNumbers } from './sceneAssets'
 import { normalizeStoredShotConnection } from './shotContext'
 import { linkedSourceShotIds, visibleShotCards } from './neighborUnits'
 import { initializeCharacterScopes, mapCharacterUnitReferences, pruneCharacterScopes } from './characterScopes'
 import { normalizeMaterialConfirmations } from './defaults'
 import { compactShotUnitNumbers, reconcileShotReferences, normalizeShotUnitNumber } from './shotNumber'
-import { reconcileTimingSegments } from './timing'
+import { identifyLegacyShotBlocks, reconcileTimingSegments } from './timing'
+import { normalizeShotInlineBlocks } from './shotBlocks'
 import { normalizePointInvoices } from './pointLedger'
 import { normalizeGroupResults } from './groupResults'
 import { normalizeSplitScriptText } from './episodeScript'
@@ -15,39 +17,6 @@ import { normalizeEpisodeUnits, normalizePreparation } from './scriptPreparation
 import type { AppState, EpisodeProductionData, GlobalConfig, PromptReview, SceneAsset, SceneConfig, ShotViewMode } from './types'
 
 const shotViewModes: ShotViewMode[] = ['expanded', 'single-expanded']
-
-function normalizeSceneAsset(scene: unknown): SceneAsset | null {
-  if (typeof scene === 'string') {
-    const name = scene.trim()
-    return name ? createSceneAsset(name) : null
-  }
-
-  if (!scene || typeof scene !== 'object') {
-    return null
-  }
-
-  const value = scene as Partial<SceneAsset>
-  const name = typeof value.name === 'string' ? value.name.trim() : ''
-
-  if (!name) {
-    return null
-  }
-
-  return createSceneAsset(
-    name,
-    value.time === '深夜' ? '深夜' : '白天',
-    value.space === '无' ? '无' : value.space === '室外' ? '室外' : '室内',
-  )
-}
-
-function normalizeSceneAssets(scenes: unknown): SceneAsset[] {
-  if (!Array.isArray(scenes)) {
-    return []
-  }
-
-  const normalized = scenes.map(normalizeSceneAsset).filter((scene): scene is SceneAsset => Boolean(scene))
-  return normalized.filter((scene, index, list) => list.findIndex((item) => sceneAssetKey(item) === sceneAssetKey(scene)) === index)
-}
 
 function normalizeShotScene(scene: SceneConfig, assets: SceneAsset[]): SceneConfig {
   const asset = assets.find((item) => item.name === scene.name && (scene.time == null || item.time === scene.time))
@@ -167,7 +136,7 @@ export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalCon
       episode.scriptText = typeof episode.scriptText === 'string' ? episode.scriptText : ''
       episode.extractedDialogueText = typeof episode.extractedDialogueText === 'string' ? episode.extractedDialogueText : null
       episode.shots?.forEach((shot, index, shots) => {
-        shot.text = typeof shot.text === 'string' ? shot.text : ''
+        shot.text = typeof shot.text === 'string' ? shot.text.replace(/\r\n?/g, '\n') : ''
         shot.remark = typeof shot.remark === 'string' ? shot.remark : ''
         const hadStoredThirtySecondMode = typeof shot.thirtySecondMode === 'boolean'
         shot.thirtySecondMode = hadStoredThirtySecondMode ? shot.thirtySecondMode : true
@@ -195,18 +164,26 @@ export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalCon
           character.statusText ??= ''
           delete (character as typeof character & { statusBindingId?: unknown }).statusBindingId
         })
-        const storedTimingSegments = JSON.stringify(shot.timingSegments)
+        const timingNames = [
+          ...(parsed.episodeGroups.find(group => group.id === episode.groupId)?.characters ?? episode.characters).map(character => character.name),
+          ...shot.characters.map(character => character.name),
+        ]
+        shot.inlineBlocks = shot.inlineBlocks === undefined
+          ? identifyLegacyShotBlocks(shot.text, timingNames, shot.timingSegments, shot.firstFrameMode)
+          : normalizeShotInlineBlocks(shot.inlineBlocks, shot.text)
         shot.timingSegments = reconcileTimingSegments(
           shot.text,
-          [...episode.characters.map((character) => character.name), ...shot.characters.map((character) => character.name)],
+          timingNames,
           shot.timingSegments,
           shot.firstFrameMode,
+          shot.inlineBlocks,
         )
         shot.review = normalizePromptReview(shot.review)
       })
       const unitMap = Array.isArray(episode.units) && episode.units.length
         ? new Map([...episode.units.map(unit => [unit.unitNumber, unit.unitNumber] as const), ...(episode.shots ?? []).map(shot => [shot.unitNumber, shot.unitNumber] as const)])
         : compactShotUnitNumbers(episode.shots ?? [])
+      remapSceneUnitNumbers(episode.scenes, unitMap)
       const assets = parsed.episodeGroups.find(group => group.id === episode.groupId)?.characters ?? episode.characters
       for (const asset of assets) mapCharacterUnitReferences(asset, units => units.filter(unit => unit.episodeId !== episode.id || unitMap.has(unit.unitNumber))
         .map(unit => unit.episodeId === episode.id ? { ...unit, unitNumber: unitMap.get(unit.unitNumber)! } : unit))

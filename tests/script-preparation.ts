@@ -5,6 +5,7 @@ import {
   createEpisode,
   createEpisodeGroup,
   createInitialState,
+  createSceneAsset,
   createShot,
 } from '../src/defaults'
 import { analyzeScript, createPreparation, initialUnitScene, normalizeEpisodeUnits, normalizePreparation, parseCharacterBiographies, preparationPending, preparationState, preparationUnsplitShots, scriptTime, setPreparedUnitScript, stripScriptMetadata } from '../src/scriptPreparation'
@@ -163,6 +164,21 @@ export async function runScriptPreparationTests() {
     const body = stripScriptMetadata(episode.scriptText)
     assert(body === '第1集\n林晚：人物：只是台词。\n司机：来了。', 'scene headings or cast lists leaked into the dialogue source')
     assert(extractDialogueText(body) === '人物\n只是台词\n来了', 'metadata leaked into extracted dialogue or spoken words changed')
+    const dialogues = episode.shots.flatMap(shot => shot.inlineBlocks?.filter(block => block.kind === 'dialogue').map(block => shot.text.slice(block.from, block.to)) ?? [])
+    assert(dialogues.join('/') === '人物：只是台词。/来了。', 'applying imported script did not save dialogue blocks')
+  })
+  await test('Applying script preparation preserves explicit scene scopes and legacy scenes', () => {
+    const { state, group } = setup()
+    const batch = analyzeScript('第1集\n1-1 日 内 客厅\n灯亮了。\n1-2 夜 外 门口\n门开了。', state, group.id, [])
+    batch.episodes[0].scenes = [
+      { ...createSceneAsset('客厅'), availableUnits: [1] },
+      { ...createSceneAsset('备用场景'), availableUnits: [] },
+    ]
+    const next = preparationState(state, batch, group.id, state.episodes[0].id)
+    const restored = normalizeAppState(JSON.parse(JSON.stringify(next)), config).episodes[0]
+    assert(restored.scenes.find(scene => scene.name === '客厅')?.availableUnits?.join() === '1', 'scoped catalog entry was replaced by the unit scene')
+    assert(restored.scenes.find(scene => scene.name === '备用场景')?.availableUnits?.length === 0, 'explicit empty scope was lost')
+    assert(restored.scenes.find(scene => scene.name === '门口')?.availableUnits === undefined, 'recognized scene was assigned an explicit scope')
   })
   await test('Removing legacy cast metadata preserves unchanged multi-shot configurations', () => {
     const { state, group, role } = setup(), episode = state.episodes[0]

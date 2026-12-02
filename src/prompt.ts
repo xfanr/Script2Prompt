@@ -2,6 +2,7 @@ import { characterAppearance } from './sharedCharacters'
 import { createCharacterConfig } from './defaults'
 import { activePromptProfile } from './config'
 import { parseFirstFrameText } from './firstFrame'
+import { protectLiteralShotReferences, restoreLiteralShotReferences } from './shotBlocks'
 import type {
   CharacterConfig,
   CharacterAsset,
@@ -146,10 +147,11 @@ export function composeShotDetail(
   referenceMode: ReferenceMode = globalConfig.prompt.referenceMode,
 ) {
   const profile = activePromptProfile(globalConfig, promptProfileId)
-  const expandedText = shot.text.replace(/\[([^\[\]\r\n]+)\]/g, (match, content: string, offset: number) => {
+  const source = protectLiteralShotReferences(shot.text, shot.inlineBlocks)
+  const expandedText = source.replace(/\[([^\[\]\r\n]+)\]/g, (match, content: string, offset: number) => {
     const name = content.trim()
     if (!name) return match
-    const reference = prepareManualReferenceName(name, shot.text.slice(0, offset))
+    const reference = prepareManualReferenceName(name, source.slice(0, offset))
     const stem = name.replace(/\.[a-z\d]+$/i, '').replace(/\.+$/u, '')
     const separator = stem.lastIndexOf('的')
     const shortName = separator > 0 && stem.slice(0, separator).trim() ? stem.slice(separator + 1).trim() : ''
@@ -160,11 +162,11 @@ export function composeShotDetail(
     : [...shot.characters.map((character) => character.name), ...characterAssets.map((character) => character.name)])
   const parsed = parseFirstFrameText(text)
   const firstFrame = shot.firstFrameMode ? parsed : null
-  return formatPromptReferences(joinPromptBlocks([
+  return restoreLiteralShotReferences(formatPromptReferences(joinPromptBlocks([
     firstFrame ? firstFrameShotPrompt(firstFrame.content === '@' && referenceName && referenceMode !== 'basic' ? `[${referenceName}]` : firstFrame.content, estimatedSeconds) : '',
     profile.shotPrefix,
     parsed.detailText,
-  ]))
+  ])))
 }
 
 export function composePrompt(

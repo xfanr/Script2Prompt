@@ -2,7 +2,7 @@ import { normalizeGlobalConfig } from '../src/config'
 import { createCharacterAsset, createCharacterConfig, createShot } from '../src/defaults'
 import { composePrompt, composeShotDetail, findPhoneVoiceMatches, formatPhoneVoiceText, formatShotDetailText } from '../src/prompt'
 import { shotTextTokens } from '../src/shotTextTokens'
-import { resolveTimingSegments } from '../src/timing'
+import { identifyShotDialogueBlocks, resolveTimingSegments } from '../src/timing'
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
@@ -73,6 +73,25 @@ export async function runVoiceMarkerTests() {
     assert(names.map(mark => text.slice(mark.from, mark.to) + ' ' + mark.className).join() === '林晚 matched-character with-voice,林晚 matched-character with-voice,陆远 matched-character without-voice', 'character colors or source ranges changed')
     assert(marks.some(mark => mark.className === 'voice-marker' && text.slice(mark.from, mark.to) === 'VO')
       && marks.some(mark => mark.className === 'script-note'), 'voice or note formatting was lost')
+  })
+  test('New shot text stays plain until dialogue and prop blocks are inserted', () => {
+    const shot = createShot()
+    const characters = [{ name: '林晚', includeVoice: false }]
+    shot.text = '林晚：普通文字。[普通方括号]\n手动台词。\n[实际道具]'
+    const names = characters.map(character => character.name)
+    const start = shot.text.indexOf('手动台词')
+    shot.inlineBlocks = [
+      { kind: 'dialogue', from: start, to: start + '手动台词。'.length, speechRate: 'fast' },
+      { kind: 'reference', from: shot.text.indexOf('[实际道具]'), to: shot.text.length },
+    ]
+    const timing = resolveTimingSegments(shot.text, names, [], false, shot.inlineBlocks)
+    const { tokens } = shotTextTokens(shot.text, timing, characters, shot.inlineBlocks)
+    assert(tokens.map(token => token.text).join('/') === '手动台词。/[实际道具]', 'plain text became an inline block')
+    assert(timing.filter(segment => segment.config.kind === 'dialogue').map(segment => segment.config.speechRate).join() === 'fast', 'explicit dialogue timing was lost')
+    const imported = identifyShotDialogueBlocks(shot.text, names)
+    assert(imported.length === 1 && imported[0].kind === 'dialogue' && imported[0].from === '林晚：'.length, 'script import did not distinguish dialogue from literal brackets')
+    const detail = composeShotDetail(config, shot)
+    assert(detail.includes('[普通方括号]') && detail.includes('[实际道具.png]'), 'prompt did not distinguish literal brackets and props')
   })
   test('Full prompts reuse rendering with first-frame mode, prefixes and supplied context without mutating source', () => {
     const shot = createShot()

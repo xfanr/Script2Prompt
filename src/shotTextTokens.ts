@@ -3,6 +3,8 @@ import { findPhoneVoiceMatches, normalizeCharacterNameForMatch } from './prompt'
 import type { ResolvedTimingSegment } from './timing'
 import type { CharacterConfig } from './types'
 import type { UiEmojiName } from './uiEmoji'
+import { shotReferenceRanges } from './shotBlocks'
+import type { ShotInlineBlock } from './types'
 
 export type ShotTextCharacter = Pick<CharacterConfig, 'name' | 'includeVoice'>
 
@@ -20,7 +22,7 @@ export interface ShotTextToken extends ShotTextMark {
   emoji: UiEmojiName
 }
 
-export function shotTextTokens(text: string, timing: ResolvedTimingSegment[], characters: ShotTextCharacter[]) {
+export function shotTextTokens(text: string, timing: ResolvedTimingSegment[], characters: ShotTextCharacter[], blocks?: ShotInlineBlock[]) {
   const marks: ShotTextMark[] = []
   const tokens: ShotTextToken[] = []
   const excluded: { from: number; to: number }[] = []
@@ -46,12 +48,9 @@ export function shotTextTokens(text: string, timing: ResolvedTimingSegment[], ch
     }
   }
 
-  for (const match of text.matchAll(/\[([^\[\]\r\n]+)\]/g)) {
-    const label = match[1].trim()
-    const from = match.index
-    const to = from + match[0].length
-    if (!label || overlaps(from, to)) continue
-    tokens.push({ from, to, kind: 'reference', className: 'manual-reference', text: match[0], label, emoji: '📌' })
+  for (const { from, to, label } of shotReferenceRanges(text, blocks)) {
+    if (overlaps(from, to)) continue
+    tokens.push({ from, to, kind: 'reference', className: 'manual-reference', text: text.slice(from, to), label, emoji: '📌' })
     excluded.push({ from, to })
   }
 

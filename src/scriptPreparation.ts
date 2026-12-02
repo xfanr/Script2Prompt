@@ -12,7 +12,8 @@ import {
 import { normalizeSplitScriptText, splitBatchShotText } from './episodeScript'
 import { detectCharacters } from './prompt'
 import { characterAssetsFor, initializeSharedCharacters } from './sharedCharacters'
-import { analyzeTimingRange, reconcileTimingSegments } from './timing'
+import { normalizeSceneAssets, preparedSceneAssets } from './sceneAssets'
+import { analyzeTimingRange, identifyShotDialogueBlocks, reconcileTimingSegments } from './timing'
 import type {
   AppState,
   CharacterAsset,
@@ -344,6 +345,7 @@ export function normalizePreparation(value: unknown): ScriptPreparation | null {
   }
   batch.episodes.forEach((ep) => {
     ep.issues ??= []
+    if (ep.scenes !== undefined) ep.scenes = normalizeSceneAssets(ep.scenes)
     ep.units.forEach((u) => {
       u.issues ??= []
       if (typeof u.initialNumber !== 'string' || !/^\d+-\d+$/.test(u.initialNumber)) u.initialNumber = `${ep.number}-${u.unitNumber}`
@@ -368,6 +370,7 @@ export function createPreparation(state: AppState, episode: Episode): ScriptPrep
     action: 'update',
     existing: true,
     issues: [],
+    scenes: JSON.parse(JSON.stringify(ep.scenes)),
     units: (ep.units.length || !ep.shots.some(shot => shot.text.trim()) ? ep.units : legacyEpisodeUnits(ep, characters)).map((unit) => ({
       ...JSON.parse(JSON.stringify(unit)),
       shots: JSON.parse(JSON.stringify(ep.shots.filter((shot) => shot.unitNumber === unit.unitNumber))),
@@ -471,6 +474,7 @@ export function analyzeScript(
       scriptText: chunk.lines.join('\n').trim(),
       existing: occupied,
       action: occupied ? 'skip' : existing ? 'update' : 'new',
+      scenes: JSON.parse(JSON.stringify(existing?.scenes ?? [])),
       units: [],
       issues: [],
     }
@@ -664,9 +668,7 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
     episode.title = `第 ${String(ep.number).padStart(2, '0')} 集`
     episode.scriptText = ep.scriptText
     episode.units = ep.units.map(({ shots, issues, ...unit }) => JSON.parse(JSON.stringify(unit)))
-    episode.scenes = [...episode.scenes, ...ep.units.flatMap((unit) => unit.scenes)].filter(
-      (scene, i, all) => all.findIndex((item) => sceneAssetKey(item) === sceneAssetKey(scene)) === i,
-    )
+    episode.scenes = JSON.parse(JSON.stringify(preparedSceneAssets({ ...ep, scenes: ep.scenes ?? episode.scenes })))
     episode.shots = ep.units.flatMap((unit) =>
       unit.shots.map((draft, index) => {
         const positional = original?.shots.filter((shot) => (shot.unitId ? shot.unitId === unit.id : shot.unitNumber === unit.unitNumber))[
@@ -721,11 +723,16 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
               !asset.isEnsemble && (usage.voiceOnly || current?.includeVoice || detected.some((c) => c.name === name && c.includeVoice)),
           }
         })
+        const timingNames = [...nameMap.keys(), ...shot.characters.map(c => c.name)]
+        shot.inlineBlocks = previous?.text === shot.text && previous.inlineBlocks
+          ? previous.inlineBlocks
+          : identifyShotDialogueBlocks(shot.text, timingNames, shot.timingSegments, shot.firstFrameMode)
         shot.timingSegments = reconcileTimingSegments(
           shot.text,
-          shot.characters.map((c) => c.name),
+          timingNames,
           shot.timingSegments,
           shot.firstFrameMode,
+          shot.inlineBlocks,
         )
         return shot
       }),
