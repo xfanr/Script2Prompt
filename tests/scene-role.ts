@@ -162,8 +162,9 @@ export async function runSceneRoleTests() {
     assert(!(await repository.load(config)).episodes[0].shots[0].usePositionReference, 'IndexedDB lost positioning choice')
     const files = new Map([...buildDataFiles(stored)].map(([path, file]) => [path, parseDataFile(JSON.stringify(file), path)]))
     assert(assembleDataFiles(files, stored).episodes[0].shots[0].referenceShotNumber === 2, 'JSON lost reference')
-    assert(mergeDownloadedFiles(createInitialState(config), files).episodes[0].shots[0].referenceShotNumber === 2, 'download lost reference')
-    assert(!mergeDownloadedFiles(createInitialState(config), files).episodes[0].shots[0].usePositionReference, 'download lost positioning choice')
+    const downloaded = mergeDownloadedFiles(createInitialState(config), files).episodes.find(episode => episode.id === stored.episodes[0].id)!
+    assert(downloaded.shots[0].referenceShotNumber === 2, 'download lost reference')
+    assert(!downloaded.shots[0].usePositionReference, 'download lost positioning choice')
     stored.episodes[0].shots.pop()
     const shrunk = normalizeAppState(stored, config)
     assert(shrunk.episodes[0].shots[0].referenceShotNumber === null, 'out-of-range reference retained after shrink')

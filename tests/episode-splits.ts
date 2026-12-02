@@ -1,6 +1,6 @@
 import { normalizeGlobalConfig } from '../src/config'
 import { createEpisode, createEpisodeGroup, createInitialState } from '../src/defaults'
-import { assembleDataFiles, buildDataFiles, mergeDownloadedFiles, parseDataFile } from '../src/dataFiles'
+import { assembleDataFiles, buildDataFiles, groupFilePath, mergeDownloadedFiles, parseDataFile } from '../src/dataFiles'
 import { clearInteriorSplitEpisodeNumbers, episodePreviewRanges, normalizeSplitEpisodeNumber } from '../src/episodeSplits'
 import { normalizeAppState } from '../src/stateNormalization'
 import { LocalRepository } from '../src/storage'
@@ -79,7 +79,7 @@ export async function runEpisodeSplitTests() {
   })
   await test('Final imported membership clears only interior split numbers and preserves endpoints', () => {
     const state = createInitialState(config)
-    state.episodes = episodesFor([4, 5, 6, 7])
+    state.episodes = episodesFor([4, 5, 6, 7], state.episodeGroups[0].id)
     state.episodes.forEach((episode, index) => { episode.splitEpisodeNumber = index + 8 })
     const loaded = normalizeAppState(state, config)
     assert(loaded.episodes.map((episode) => episode.splitEpisodeNumber ?? '-').join('/') === '8/-/-/11', 'combined membership not used')
@@ -89,11 +89,12 @@ export async function runEpisodeSplitTests() {
     state.episodes[0].splitEpisodeNumber = 8
     const files = new Map([...buildDataFiles(state)].map(([path, file]) => [path, parseDataFile(JSON.stringify(file), path)]))
     assert(assembleDataFiles(files, state).episodes[0].splitEpisodeNumber === 8, 'JSON number lost')
+    const path = groupFilePath(state.episodeGroups[0].id)
     for (const value of [0, -1, 1.5, '8']) {
-      const invalid = JSON.parse(JSON.stringify(files.get('ungrouped.json')))
+      const invalid = JSON.parse(JSON.stringify(files.get(path)))
       invalid.episodes[0].splitEpisodeNumber = value
       let rejected = false
-      try { parseDataFile(JSON.stringify(invalid), 'ungrouped.json') } catch { rejected = true }
+      try { parseDataFile(JSON.stringify(invalid), path) } catch { rejected = true }
       assert(rejected, `invalid data file accepted: ${value}`)
     }
   })

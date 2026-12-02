@@ -1,6 +1,6 @@
 import { activeEnsembleAppearanceTemplate, cloneGlobalConfig, mergeGlobalConfigs, normalizeGlobalConfig } from '../src/config'
 import { createCharacterAsset, createCharacterConfig, createInitialState, normalizeCharacterAssets } from '../src/defaults'
-import { assembleDataFiles, buildDataFiles, parseDataFile } from '../src/dataFiles'
+import { assembleDataFiles, buildDataFiles, groupFilePath, parseDataFile } from '../src/dataFiles'
 import { composeCharacterSettings, composePrompt } from '../src/prompt'
 import { normalizeAppState } from '../src/stateNormalization'
 import { LocalRepository } from '../src/storage'
@@ -150,14 +150,15 @@ export async function runCharacterVoiceTests() {
   await test('WebDAV data files validate and round-trip voice descriptions', async () => {
     const state = fixture()
     const files = buildDataFiles(state)
-    const file = files.get('ungrouped.json')!
-    parseDataFile(JSON.stringify(file), 'ungrouped.json')
+    const path = groupFilePath(state.episodeGroups[0].id)
+    const file = files.get(path)!
+    parseDataFile(JSON.stringify(file), path)
     assert(assembleDataFiles(files, state).episodes[0].characters[0].voiceDescription === '20岁男性浑厚音', 'data-file roundtrip dropped description')
     assert(assembleDataFiles(files, state).episodes[0].characters[0].voiceDescriptionEnabled, 'data-file roundtrip dropped voice switch')
     const invalid = JSON.parse(JSON.stringify(file))
     invalid.episodes[0].characters[0].voiceDescription = 42
     let rejected = false
-    try { parseDataFile(JSON.stringify(invalid), 'ungrouped.json') } catch { rejected = true }
+    try { parseDataFile(JSON.stringify(invalid), path) } catch { rejected = true }
     assert(rejected, 'invalid voice description type was accepted')
   })
   return { passed: results.filter(result => result.passed).length, total: results.length, results }

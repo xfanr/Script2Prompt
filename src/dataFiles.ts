@@ -1,5 +1,5 @@
 import { activePromptProfile, cloneGlobalConfig, normalizeGlobalConfig } from './config'
-import { APP_VERSION } from './defaults'
+import { APP_VERSION, LEGACY_EPISODE_PROJECT_PREFIX } from './defaults'
 import { normalizeAppState } from './stateNormalization'
 import { normalizePointInvoices } from './pointLedger'
 import type { AppState, Episode, EpisodeGroup, GlobalConfig, PointInvoice } from './types'
@@ -117,6 +117,8 @@ export function assembleDataFiles(files: Map<string, DataFile>, ui: Pick<AppStat
       groups.push({ ...group, promptProfileId: profile.id })
     }
     for (const episode of file.episodes) {
+      // A migrated project can coexist with the legacy file until the next successful upload.
+      if (!file.group && files.has(groupFilePath(LEGACY_EPISODE_PROJECT_PREFIX + episode.id))) continue
       if (ids.has(episode.id)) throw new Error(`单集同时出现在多个分组：${episode.title}（${episode.id}）`)
       ids.add(episode.id)
       episodes.push(episode)

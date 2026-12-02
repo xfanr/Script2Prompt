@@ -655,6 +655,7 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
     )
     if (conflict) throw new Error(`第 ${ep.number} 集已存在，请重新核对集号或将对应分集设为更新`)
     const original = next.episodes.find((item) => item.id === ep.episodeId)
+    if (original && original.groupId !== groupId) throw new Error(`第 ${ep.number} 集属于其他项目，请在所属项目中处理`)
     const episode = original ?? {
       ...createEpisode(ep.number, state.globalConfig.dataCollection.defaultPointCost),
       id: ep.episodeId,

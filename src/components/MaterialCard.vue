@@ -2,7 +2,7 @@
   <article class="material-card material-library-card" :class="{ 'is-unrecognized': !used, 'has-occurrences': shotNumbers }" :aria-label="label">
     <header class="material-library-card-header">
       <div class="material-card-name-area">
-        <span class="material-card-type" aria-hidden="true">{{ emoji ?? (kind === 'scene' ? '🧭' : '📎') }}</span>
+        <UiEmoji class="material-card-type" :emoji="emoji ?? (kind === 'scene' ? '🧭' : '📌')" />
         <span class="material-card-name" :title="name">{{ name }}</span>
       </div>
       <div v-if="$slots.actions" class="material-management-actions material-card-actions"><slot name="actions" /></div>
@@ -50,13 +50,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import MaterialReferenceIcon from './MaterialReferenceIcon.vue'
+import UiEmoji from './UiEmoji.vue'
 import { VoiceMessageIcon, WarningFilled } from '../icons'
+import type { UiEmojiName } from '../uiEmoji'
 
 const props = defineProps<{
   name: string
   label: string
   kind: 'scene' | 'character' | 'custom'
-  emoji?: string
+  emoji?: UiEmojiName
   description?: string
   shotNumbers?: string[]
   used: boolean

@@ -35,7 +35,7 @@
         </button>
         <button v-for="option in options" :key="option.value" type="button" :aria-pressed="option.value === activeToken.token.text"
           @click="replaceToken(option.value)" @keydown.up.prevent="focusNeighbor($event, -1)" @keydown.down.prevent="focusNeighbor($event, 1)">
-          <span aria-hidden="true">{{ option.emoji }}</span>
+          <UiEmoji emoji="📌" />
           <span>{{ option.label }}</span>
         </button>
       </div>
@@ -46,12 +46,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watchEffect } from 'vue'
 import type { InputInstance } from 'element-plus'
-import { EditorSelection, EditorState, StateEffect, StateField, Transaction } from '@codemirror/state'
-import { Decoration, EditorView, RectangleMarker, WidgetType, drawSelection, keymap, layer, placeholder, type DecorationSet } from '@codemirror/view'
+import { EditorState, Prec, StateEffect, StateField, Transaction } from '@codemirror/state'
+import { Decoration, EditorView, WidgetType, drawSelection, keymap, placeholder, type DecorationSet } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { shotTextTokens, type ShotTextCharacter, type ShotTextMark, type ShotTextToken } from '../shotTextTokens'
 import { analyzeDialogueTiming, resolveTimingSegments } from '../timing'
 import type { DialogueSpeechRate, ShotTimingSegment } from '../types'
+import { uiEmojiSources } from '../uiEmoji'
+import UiEmoji from './UiEmoji.vue'
 
 const props = defineProps<{
   modelValue: string
@@ -80,7 +82,7 @@ const speechRateOptions = [
 const dialogueEditText = computed(() => dialogueDraft.value.trim().replace(/\s*[\r\n]+\s*/g, ' '))
 const dialogueTiming = computed(() => analyzeDialogueTiming(dialogueEditText.value, speechRateDraft.value))
 const activeToken = shallowRef<{ token: ShotTextToken; anchor: HTMLElement }>()
-const options = ref<{ value: string; label: string; emoji: string }[]>([])
+const options = ref<{ value: string; label: string }[]>([])
 const editorText = computed(() => props.modelValue.replace(/\r\n?/g, '\n'))
 const timing = computed(() => resolveTimingSegments(editorText.value, props.timingCharacterNames, props.timingSegments, props.firstFrameMode))
 const source = computed(() => shotTextTokens(editorText.value, timing.value, props.characters))
@@ -102,9 +104,10 @@ class TokenWidget extends WidgetType {
     if (element instanceof HTMLButtonElement) element.type = 'button'
     else element.setAttribute('role', 'button')
     element.tabIndex = -1
-    const icon = document.createElement('span')
-    icon.className = 'shot-editor-token-icon'
-    icon.setAttribute('aria-hidden', 'true')
+    const icon = document.createElement('img')
+    icon.className = 'ui-emoji shot-editor-token-icon'
+    icon.alt = ''
+    icon.draggable = false
     element.append(icon, document.createElement('span'))
     this.updateDOM(element)
     return element
@@ -119,7 +122,7 @@ class TokenWidget extends WidgetType {
     else delete element.dataset.timingId
     element.setAttribute('aria-haspopup', 'dialog')
     element.setAttribute('aria-label', (token.kind === 'dialogue' ? '编辑台词 ' : '选择素材 ') + token.label)
-    element.firstElementChild!.textContent = token.emoji
+    element.firstElementChild!.setAttribute('src', uiEmojiSources[token.emoji])
     element.lastElementChild!.textContent = token.label
     return true
   }
@@ -175,33 +178,22 @@ const decorated = StateField.define<{ input: TokenSource; decorations: Decoratio
   ],
 })
 
-const textSelection = layer({
-  above: false,
-  markers(view) {
-    const markers: RectangleMarker[] = []
-    const { tokens } = view.state.field(decorated).input
-    for (const range of view.state.selection.ranges) {
-      if (range.empty) continue
-      let start = range.from
-      // Dialogue widgets paint their own selection across wrapped lines.
-      for (const token of tokens) {
-        if (token.kind !== 'dialogue' || token.from < range.from || token.to > range.to) continue
-        if (start < token.from) {
-          markers.push(...RectangleMarker.forRange(view, 'shot-text-selection', EditorSelection.range(start, token.from)))
-        }
-        start = token.to
-      }
-      if (start < range.to) {
-        markers.push(...RectangleMarker.forRange(view, 'shot-text-selection', EditorSelection.range(start, range.to)))
-      }
+const selectionMark = Decoration.mark({ class: 'shot-text-selection' })
+// Keep selection marks inside syntax highlights. Tokens draw their own selected border.
+const textSelection = Prec.high(EditorView.decorations.compute([decorated, 'selection'], state => {
+  const marks = []
+  const { atomic } = state.field(decorated)
+  for (const { from, to, empty } of state.selection.ranges) {
+    if (empty) continue
+    let start = from
+    for (const token = atomic.iter(from); token.value && token.from < to; token.next()) {
+      if (start < token.from) marks.push(selectionMark.range(start, token.from))
+      start = Math.max(start, token.to)
     }
-    return markers
-  },
-  update(update) {
-    return update.selectionSet || update.docChanged || update.viewportChanged
-      || update.startState.field(decorated).input !== update.state.field(decorated).input
-  },
-})
+    if (start < to) marks.push(selectionMark.range(start, to))
+  }
+  return Decoration.set(marks)
+}))
 
 function refreshEditor() {
   const current = source.value
@@ -277,7 +269,7 @@ function openToken(token: ShotTextToken, anchor: HTMLElement) {
     speechRateDraft.value = segment?.kind === 'dialogue' ? segment.speechRate : 'medium'
   } else {
     options.value = [...new Set([token.label, ...props.referenceChoices()])].map(label => ({
-      label, emoji: '📎', value: label === token.label ? token.text : '[' + label + ']',
+      label, value: label === token.label ? token.text : '[' + label + ']',
     }))
   }
   void focusPopover()

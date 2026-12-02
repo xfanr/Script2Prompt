@@ -1,5 +1,5 @@
 import { activePromptProfile, cloneGlobalConfig, migrateLegacyGlobalConfig, normalizeGlobalConfig, normalizeReferenceMode } from './config'
-import { APP_VERSION, createEpisode, createEpisodeProductionData, createPromptReview, createSceneAsset, createSceneConfig, normalizeCharacterAssets, normalizeShotSceneSelection, sceneAssetKey } from './defaults'
+import { APP_VERSION, createEpisodeProductionData, createPromptReview, createSceneAsset, createSceneConfig, normalizeCharacterAssets, normalizeShotSceneSelection, promoteEpisodeToProject, sceneAssetKey } from './defaults'
 import { normalizeStoredShotConnection } from './shotContext'
 import { linkedSourceShotIds, visibleShotCards } from './neighborUnits'
 import { initializeCharacterScopes, mapCharacterUnitReferences, pruneCharacterScopes } from './characterScopes'
@@ -213,13 +213,8 @@ export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalCon
       episode.splitScriptText = normalizeSplitScriptText(episode.splitScriptText, episode.shots ?? [])
       episode.units = normalizeEpisodeUnits(episode.units, episode, assets)
       episode.shots.forEach(shot => { shot.unitId = episode.units.find(unit => unit.unitNumber === shot.unitNumber)?.id ?? null })
+      if (!episode.groupId) parsed.episodeGroups.push(promoteEpisodeToProject(episode, parsed.globalConfig.prompt))
     })
-
-    if (!parsed.episodes.length) {
-      const episode = createEpisode(1)
-      parsed.episodes = [episode]
-      parsed.activeEpisodeId = episode.id
-    }
 
     for (const episode of parsed.episodes) initializeCharacterScopes(parsed, episode, parsed.episodeGroups.find(group => group.id === episode.groupId)?.characters ?? episode.characters, false)
     reconcileShotReferences(parsed.episodes)

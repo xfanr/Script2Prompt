@@ -1,7 +1,8 @@
 export const shotColorRules = [
   { key: 'editor-background', label: '编辑器底色', sample: '林晚走进客厅。', kind: 'fill', light: '#fafcff', dark: '#191919' },
   { key: 'editor-text', label: '正文字色', sample: '林晚走进客厅。', kind: 'text', light: '#303133', dark: '#e5eaf3' },
-  { key: 'dialogue', label: '行内标签底色', sample: '💬 我已经到了。', kind: 'fill', light: '#ebf3fe', dark: '#181f2b' },
+  { key: 'dialogue', label: '台词底色', sample: '我已经到了。', emoji: '💬', kind: 'fill', light: '#ebf3fe', dark: '#181f2b' },
+  { key: 'manual-reference', label: '道具引用底色', sample: '雨伞', emoji: '📌', kind: 'fill', light: '#fdf6ec', dark: '#292218' },
   { key: 'character-with-voice', label: '角色名（音色开启）', sample: '林晚', kind: 'fill', light: '#9dc1fb', dark: '#274c86' },
   { key: 'character-without-voice', label: '角色名（音色关闭、群像）', sample: '宾客', kind: 'fill', light: '#c8c9cc', dark: '#525457' },
   { key: 'voice-marker', label: 'OS / VO', sample: 'VO', kind: 'fill', light: '#f8e3c5', dark: '#533f20' },

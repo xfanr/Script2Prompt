@@ -20,7 +20,7 @@ export interface UploadOptions {
 }
 
 export function dataFileTitle(path: string, file: DataFile) {
-  return file.kind === 'settings' ? '全局设置' : file.group?.title ?? '未分组'
+  return file.kind === 'settings' ? '全局设置' : file.group?.title ?? '旧版剧集数据'
 }
 
 export async function uploadDataFiles(client: WebDavClient, files: Map<string, DataFile>, options: UploadOptions) {
@@ -48,12 +48,18 @@ export async function uploadDataFiles(client: WebDavClient, files: Map<string, D
     reason: plan.remote ? '云端已有不同内容或已被其他设备更新' : '云端文件已删除，本次将重新创建',
   }))
   const overwrite = !conflicts.length || await options.confirmOverwrite(conflicts)
-  // Settings last so the referenced profiles are published after the group files.
-  plans.sort((a, b) => Number(a.path === 'settings.json') - Number(b.path === 'settings.json'))
+  // Publish projects before clearing the legacy payload, and publish settings last.
+  const uploadOrder = (path: string) => path === 'settings.json' ? 2 : path === 'ungrouped.json' ? 1 : 0
+  plans.sort((a, b) => uploadOrder(a.path) - uploadOrder(b.path))
   for (const plan of plans) {
     const { path, title } = plan
     if (plan.conflict && !overwrite) {
       report({ path, title, status: 'skipped', message: '已取消覆盖' })
+      continue
+    }
+    if (path === 'ungrouped.json' && plan.remote && !plan.same
+      && results.some(result => result.status === 'failed' || result.status === 'skipped')) {
+      report({ path, title, status: 'skipped', message: '项目上传未完成，已保留旧版剧集数据' })
       continue
     }
     try {
@@ -80,7 +86,7 @@ export async function uploadDataFiles(client: WebDavClient, files: Map<string, D
       }
     } catch (error) { report(failed(path, title, error)) }
   }
-  // Do not remove the only cloud copy after an unsuccessful upload (e.g. moving episodes out of a group).
+  // Keep cloud copies until the upload has completed.
   const uploadsComplete = !results.some((result) => result.status === 'failed' || result.status === 'skipped')
   const deleteConfirmed = uploadsComplete && deletionPlans.length > 0 && await options.confirmDelete(deletionPlans.map((plan) => ({
     path: plan.path, title: plan.title,
@@ -120,7 +126,7 @@ async function remotePaths(client: WebDavClient) {
   if (root === null) throw new WebDavError('云端尚无同步数据，请先上传', 404)
   if (!root.some((item) => item.path === 'settings.json' && !item.collection)
     || !root.some((item) => item.path === 'ungrouped.json' && !item.collection)
-    || !root.some((item) => item.path === 'groups/' && item.collection)) throw new WebDavError('云端数据不完整，缺少设置、未分组文件或分组目录')
+    || !root.some((item) => item.path === 'groups/' && item.collection)) throw new WebDavError('云端数据不完整，缺少设置、兼容文件或项目目录')
   const entries = await client.list('groups/')
   if (entries === null) throw new WebDavError('云端分组目录缺失')
   return ['settings.json', 'ungrouped.json', ...entries.filter((entry) => !entry.collection && entry.path.endsWith('.json')).map((entry) => `groups/${entry.path}`)].sort()

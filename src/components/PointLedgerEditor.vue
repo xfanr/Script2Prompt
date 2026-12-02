@@ -103,12 +103,13 @@ const episodeById = computed(() => new Map(props.episodes.map((episode) => [epis
 const episodeOptionGroups = computed(() => {
   const grouped = new Map<string, Episode[]>()
   for (const episode of props.episodes) {
-    const groupId = episode.groupId ?? 'ungrouped'
+    const groupId = episode.groupId
+    if (!groupId) continue
     const episodes = grouped.get(groupId) ?? []
     episodes.push(episode)
     grouped.set(groupId, episodes)
   }
-  return [{ id: 'ungrouped', title: '未分组', archived: false }, ...props.groups]
+  return props.groups.slice()
     .sort((a, b) => Number(a.archived) - Number(b.archived))
     .map((group) => ({
       value: group.id,
@@ -216,7 +217,7 @@ function selectEpisodes(usage: PointUsageRecord, value: unknown) {
     const episode = props.episodes.find((item) => item.id === id)
     return episode ? {
       episodeId: id, episodeTitle: episode.title,
-      groupTitle: props.groups.find((group) => group.id === episode.groupId)?.title ?? '未分组',
+      groupTitle: props.groups.find((group) => group.id === episode.groupId)?.title ?? episode.title,
     } : usage.episodes.find((reference) => reference.episodeId === id)!
   }).filter((reference) => reference && canSelectPointEpisode(usage, reference, props.episodes, props.groups))
 }

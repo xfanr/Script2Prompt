@@ -1,8 +1,9 @@
 import { createCharacterAsset, DEFAULT_ENSEMBLE_APPEARANCE_TEMPLATE, DEFAULT_OUTFIT_NAME } from './defaults'
 import { initializeCharacterScopes } from './characterScopes'
 import type { AppState, CharacterAsset, CharacterOutfit, Episode, Shot, UnitCharacter } from './types'
+import type { UiEmojiName } from './uiEmoji'
 
-export function characterTypeEmoji(asset?: Pick<CharacterAsset, 'isMain' | 'isEnsemble'>) {
+export function characterTypeEmoji(asset?: Pick<CharacterAsset, 'isMain' | 'isEnsemble'>): UiEmojiName {
   return asset?.isMain ? '😎' : asset?.isEnsemble ? '👥' : '🙂'
 }
 

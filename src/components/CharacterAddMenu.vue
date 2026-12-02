@@ -6,7 +6,7 @@
       <el-dropdown-menu class="character-add-menu">
         <template v-for="group in groups" :key="group.value">
           <li class="character-add-group-heading el-select-group__title" role="presentation">
-            <span aria-hidden="true">{{ group.emoji }}</span><span>{{ group.label }}</span>
+            <UiEmoji :emoji="group.emoji" /><span>{{ group.label }}</span>
             <div class="character-add-scopes">
               <el-checkbox :model-value="scopes[group.value] === 'nearby'" size="small" :aria-label="`${group.label}邻集`"
                 @update:model-value="scopes[group.value] = $event ? 'nearby' : 'unit'" @click.stop>邻集</el-checkbox>
@@ -28,6 +28,7 @@
 import { computed, reactive } from 'vue'
 import { characterAvailableInUnit } from '../characterScopes'
 import { characterTypeEmoji } from '../sharedCharacters'
+import UiEmoji from './UiEmoji.vue'
 import type { CharacterAsset, CharacterUnit } from '../types'
 
 const props = defineProps<{ assets: CharacterAsset[]; unit: CharacterUnit; boundaryUnits: CharacterUnit[]; nearbyEpisodeIds: string[]; disabled?: boolean }>()

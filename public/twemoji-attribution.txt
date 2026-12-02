@@ -1,0 +1,6 @@
+Twemoji graphics © 2019 Twitter, Inc. and other contributors.
+Source and version: https://github.com/twitter/twemoji/tree/v14.0.2
+License: Creative Commons Attribution 4.0 International (CC BY 4.0).
+https://creativecommons.org/licenses/by/4.0/
+
+The SVG files are used without modification.

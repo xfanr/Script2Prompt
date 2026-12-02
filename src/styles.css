@@ -1385,6 +1385,14 @@ html.dark .episode-panel {
   grid-column: 1 / 3;
 }
 
+.ui-emoji {
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.1em;
+}
+
 .material-card-type {
   flex-shrink: 0;
   font-size: var(--el-font-size-base);
@@ -2301,6 +2309,7 @@ html.dark .episode-panel {
 
 .shot-text-editor > .cm-editor .shot-text-selection {
   background: var(--shot-color-selection, var(--el-color-primary-light-8));
+  color: var(--shot-color-editor-text, var(--el-text-color-primary));
 }
 
 .shot-text-editor > .cm-editor .cm-cursor {
@@ -2315,7 +2324,7 @@ html.dark .episode-panel {
   max-width: 100%;
   margin-inline: 1px;
   padding: 0 4px;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 5px;
   background: var(--shot-color-dialogue, var(--el-color-primary-light-9));
   color: inherit;
@@ -2341,12 +2350,19 @@ html.dark .episode-panel {
 }
 
 .shot-editor-token.is-selected {
-  background: var(--shot-color-selection, var(--el-color-primary-light-8));
+  border-color: var(--el-color-primary);
+}
+
+.shot-editor-token.manual-reference {
+  background: var(--shot-color-manual-reference, var(--el-color-warning-light-9));
+}
+
+.shot-editor-token.manual-reference.is-selected {
+  border-color: var(--el-color-warning);
 }
 
 .shot-editor-token.is-dialogue {
   display: inline;
-  padding-block: 1px;
   line-height: inherit;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;

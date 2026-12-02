@@ -1,4 +1,4 @@
-import type { AppState, CharacterAsset, CharacterConfig, ContactPersonOption, DialogueReplacementRule, Episode, EpisodeGroup, EpisodeProductionData, GlobalConfig, PromptReview, ReviewNotePrefixOption, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot } from './types'
+import type { AppState, CharacterAsset, CharacterConfig, ContactPersonOption, DialogueReplacementRule, Episode, EpisodeGroup, EpisodeProductionData, GlobalConfig, PromptConfig, PromptReview, ReviewNotePrefixOption, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot } from './types'
 
 export const STORAGE_KEY = 'script2prompt.appState.v1'
 export const APP_VERSION = 12
@@ -241,6 +241,26 @@ export function createEpisodeGroup(promptProfileId: string): EpisodeGroup {
   }
 }
 
+export const LEGACY_EPISODE_PROJECT_PREFIX = 'project-from-episode-'
+
+export function promoteEpisodeToProject(episode: Episode, prompt: PromptConfig, sourceId = episode.id): EpisodeGroup {
+  const group = createEpisodeGroup(prompt.activeProfileId)
+  group.id = LEGACY_EPISODE_PROJECT_PREFIX + sourceId
+  group.title = episode.title
+  group.starred = episode.starred
+  group.referenceMode = prompt.referenceMode
+  group.colorGrading = prompt.colorGrading
+  group.filter = prompt.filter
+  group.preparation = episode.preparation
+  group.characters = episode.characters
+  group.confirmedMaterialReferences = episode.confirmedMaterialReferences
+  episode.groupId = group.id
+  episode.preparation = null
+  episode.characters = []
+  episode.confirmedMaterialReferences = []
+  return group
+}
+
 export function formatEpisodeTitle(index: number) {
   const normalizedIndex = Math.max(1, Math.trunc(index))
   return `第 ${String(normalizedIndex).padStart(2, '0')} 集`
@@ -273,6 +293,11 @@ export function createEpisode(index = 1, pointCost = 0): Episode {
 export function createInitialState(defaultGlobalConfig: GlobalConfig): AppState {
   const globalConfig = JSON.parse(JSON.stringify(defaultGlobalConfig)) as GlobalConfig
   const episode = createEpisode(1)
+  const group = createEpisodeGroup(globalConfig.prompt.activeProfileId)
+  group.title = episode.title
+  group.referenceMode = globalConfig.prompt.referenceMode
+  group.characters = null
+  episode.groupId = group.id
 
   return {
     version: APP_VERSION,
@@ -280,7 +305,7 @@ export function createInitialState(defaultGlobalConfig: GlobalConfig): AppState 
     singleExpandedShotId: null,
     globalConfig,
     pointInvoices: [],
-    episodeGroups: [],
+    episodeGroups: [group],
     episodes: [episode],
     activeEpisodeId: episode.id,
     lastSavedAt: null,

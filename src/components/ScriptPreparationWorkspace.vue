@@ -68,7 +68,7 @@
                   @click="selectUnit(unit.id)"
                 >
                   <span class="unit-number" :title="`${episode.number}-${unit.unitNumber}`">{{ episode.number }}-{{ unit.unitNumber }}</span>
-                  <span class="unit-place">{{ unit.scenes[0]?.name || '待补充场景' }}</span>
+                  <span class="unit-place">{{ defaultSceneFor(unit)?.name || '待定场景' }}</span>
                   <el-tag v-if="episode.action === 'skip'" size="small" type="info">跳过</el-tag>
                   <span v-else-if="unitWarningIds.has(unit.id)" class="preparation-dot" aria-hidden="true" />
                 </button>
@@ -200,7 +200,7 @@
                     round
                     @click="batch.selectedCharacterId = asset.id"
                   >
-                    <span class="preparation-character-tab-emoji" aria-hidden="true">{{ characterTypeEmoji(asset) }}</span>
+                    <span class="preparation-character-tab-emoji"><UiEmoji :emoji="characterTypeEmoji(asset)" /></span>
                     <span class="preparation-character-tab-name">{{ asset.name }}</span>
                     <span v-if="pendingCharacterIds.has(asset.id)" class="preparation-dot preparation-character-tab-warning" aria-hidden="true" />
                   </el-button>
@@ -210,7 +210,7 @@
                   <section class="material-card preparation-person-card">
                     <header class="preparation-person-heading">
                       <div class="material-card-name-area">
-                        <span class="material-card-type" aria-hidden="true">{{ characterTypeEmoji(selectedCharacter) }}</span>
+                        <UiEmoji class="material-card-type" :emoji="characterTypeEmoji(selectedCharacter)" />
                         <span class="material-card-name" :title="selectedCharacter.name">{{ selectedCharacter.name }}</span>
                         <div class="material-card-meta">
                           <CharacterTypeMenu :character="selectedCharacter" hide-emoji />
@@ -277,7 +277,7 @@
                   </div>
                   <div class="preparation-role-list" aria-label="分镜场景角色列表">
                     <article class="material-card has-references is-compact preparation-role-row">
-                      <span class="preparation-shot-scene-name">🧭 场景</span>
+                      <span class="preparation-shot-scene-name"><UiEmoji emoji="🧭" /> 场景</span>
                       <el-select :model-value="selectedShotSceneKey" :empty-values="[null, undefined]" placeholder="跟随单元" aria-label="准备分镜场景" @change="setShotScene">
                         <el-option class="single-choice-option" value="" label="跟随单元" :disabled="!selectedShotSceneKey" />
                         <el-option v-for="scene in current.unit.scenes" :key="sceneAssetKey(scene)" class="single-choice-option" :disabled="sceneAssetKey(scene) === selectedShotSceneKey" :value="sceneAssetKey(scene)" :label="sceneLabel(scene)" />
@@ -285,7 +285,7 @@
                     </article>
                     <article v-for="{ usage, asset, selection } in shotCharacterRows" :key="usage.characterId" class="material-card has-references is-compact preparation-role-row">
                       <div class="material-card-name-area">
-                        <span class="material-card-type" aria-hidden="true">{{ characterTypeEmoji(asset) }}</span>
+                        <UiEmoji class="material-card-type" :emoji="characterTypeEmoji(asset)" />
                         <span class="material-card-name" :title="asset.name">{{ asset.name }}</span>
                         <div class="material-card-meta"><CharacterTypeMenu :character="asset" hide-emoji /></div>
                       </div>
@@ -373,6 +373,7 @@ import CharacterUnitAssignment from './CharacterUnitAssignment.vue'
 import CharacterTypeMenu from './CharacterTypeMenu.vue'
 import { mapCharacterUnitReferences } from '../characterScopes'
 import { characterTypeEmoji, characterUnits as formalCharacterUnits, shotOutfitSelection } from '../sharedCharacters'
+import UiEmoji from './UiEmoji.vue'
 import { activeEnsembleAppearanceTemplate } from '../config'
 import { notify } from '../notification'
 import type { AppState, CharacterAsset, PreparedEpisode, PreparedUnit, SceneAsset, ScriptPreparation, Shot } from '../types'
@@ -424,7 +425,8 @@ const reviewScenes = computed(() => {
   const scenes = allUnits.value.flatMap(({ unit }) => unit.scenes)
   return [...new Map([...scenes, ...(current.value?.unit.scenes ?? [])].map(scene => [sceneAssetKey(scene), scene])).values()]
 })
-const currentDefaultScene = computed(() => current.value?.unit.scenes.find(scene => sceneAssetKey(scene) === current.value?.unit.defaultSceneKey))
+const defaultSceneFor = (unit: PreparedUnit) => unit.scenes.find(scene => sceneAssetKey(scene) === unit.defaultSceneKey)
+const currentDefaultScene = computed(() => current.value && defaultSceneFor(current.value.unit))
 const initialDefaultScene = computed(() => current.value ? initialUnitScene(current.value.unit, current.value.episode.units) : null)
 const canRestoreDefaultScene = computed(() => {
   const selected = currentDefaultScene.value

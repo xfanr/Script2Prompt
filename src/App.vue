@@ -55,7 +55,9 @@
                             <el-button :icon="Close" type="danger" aria-label="取消命名" @click="cancelEpisodeRename(episode)" />
                           </div>
                           <template v-else>
-                            <span class="stage-title-switch-option">{{ episode.title }}{{ isEpisodeAutoStarred(episode) ? ' ⭐️' : '' }}{{ fullyLinkedEpisodes.has(episode.id) ? ' · 衔接中' : '' }}</span>
+                            <span class="stage-title-switch-option">
+                              <span>{{ episode.title }} <UiEmoji v-if="isEpisodeAutoStarred(episode)" emoji="⭐️" label="星标" />{{ fullyLinkedEpisodes.has(episode.id) ? ' · 衔接中' : '' }}</span>
+                            </span>
                             <el-icon v-if="episode.id === activeEpisode.id" class="stage-title-switch-check"><Check /></el-icon>
                             <el-dropdown trigger="click" popper-class="episode-switch-actions" @command="handleEpisodeCommand($event, episode)" @click.stop>
                               <el-button class="sidebar-row-action-button" :icon="MoreFilled" text aria-label="更多单集操作" @click.stop />
@@ -79,7 +81,7 @@
             <el-button v-for="section in projectSections" :key="section.id" size="large" text :icon="projectSection === section.id ? section.filledIcon : section.icon" :aria-pressed="projectSection === section.id" @click="selectProjectSection(section.id)">{{ section.title }}</el-button>
           </nav>
           <nav v-else-if="workspaceView === 'editor' && activeEpisode" class="stage-header workbench-menu" aria-label="工作区菜单">
-            <el-button :icon="Notebook" size="large" text @click="openGroupSummary(activeEpisode.groupId ?? 'ungrouped')">数据</el-button>
+            <el-button :icon="Notebook" size="large" text @click="openGroupSummary(activeEpisode.groupId)">数据</el-button>
             <el-button :icon="ScriptAnalysisIcon" size="large" text @click="openPreparation">剧本</el-button>
             <el-dropdown class="dialogue-episode-dropdown" trigger="hover" @command="openDialogueDialog">
               <el-button :icon="DialogueTabIcon" size="large" text @click="openDialogueDialog(activeEpisode)">台词</el-button>
@@ -122,9 +124,9 @@
                 <el-icon><AddIcon /></el-icon><span>新建剧集</span>
               </button>
               <template v-for="(card, index) in projectCards" :key="card.id">
-                <h2 v-if="projectSection === 'projects' && card.group?.archived && !projectCards[index - 1]?.group?.archived" class="project-grid-section-title">归档</h2>
+                <h2 v-if="projectSection === 'projects' && card.group.archived && !projectCards[index - 1]?.group.archived" class="project-grid-section-title">归档</h2>
               <article class="project-card" :data-project-id="card.id" role="button" tabindex="0" :aria-label="`进入${card.title}`" @click="openProjectCard(card, $event)" @keydown.enter.self="openProjectCard(card, $event)" @keydown.space.self.prevent="openProjectCard(card, $event)">
-                <span v-if="card.group && card.group.results.playCount >= 2000" class="project-card-medal" :class="{ 'is-warning': card.group.results.playCount < 20000 }">
+                <span v-if="card.group.results.playCount >= 2000" class="project-card-medal" :class="{ 'is-warning': card.group.results.playCount < 20000 }">
                   <GroupPlayMedal class="episode-star" :play-count="card.group.results.playCount" />
                 </span>
                 <header class="project-card-header">
@@ -148,13 +150,13 @@
                   <div><span>整剧成本</span><strong>{{ card.totalCost }}</strong></div>
                   <div><span>平均单集</span><strong>{{ card.averageEpisodeCost }}</strong></div>
                   <div class="project-card-actions">
-                    <el-button class="sidebar-row-action-button" :icon="card.group ? DataLine : DataAnalysis" text title="数据" aria-label="数据"
-                      @click.stop="card.group ? openGroupSummary(card.group.id) : handleEpisodeCommand('summary', card.episodes[0])" />
-                    <el-dropdown trigger="click" popper-class="project-card-dropdown" @command="card.group ? handleGroupCommand($event, card.group.id) : handleEpisodeCommand($event, card.episodes[0])">
+                    <el-button class="sidebar-row-action-button" :icon="DataLine" text title="数据" aria-label="数据"
+                      @click.stop="openGroupSummary(card.group.id)" />
+                    <el-dropdown trigger="click" popper-class="project-card-dropdown" @command="handleGroupCommand($event, card.group)">
                       <el-button class="sidebar-row-action-button" :icon="MoreOneIcon" text aria-label="更多操作" @click.stop />
                       <template #dropdown>
                         <el-dropdown-menu>
-                          <el-dropdown-item v-if="card.group" command="archive" :icon="ArchiveFolder">{{ card.group.archived ? '取消归档' : '归档' }}</el-dropdown-item>
+                          <el-dropdown-item command="archive" :icon="ArchiveFolder">{{ card.group.archived ? '取消归档' : '归档' }}</el-dropdown-item>
                           <el-dropdown-item command="delete" :icon="Delete">删除</el-dropdown-item>
                         </el-dropdown-menu>
                       </template>
@@ -248,7 +250,7 @@
                                 <template #description><CharacterTypeMenu :character="assetsFor(state, item.episode).find(asset => asset.id === item.id)!" hide-emoji /></template>
                                 <template #actions>
                                   <el-button class="sidebar-row-action-button" :icon="WriteIcon" text size="small" :aria-label="`修改角色${item.name}`" @click="openMaterialEditDialog('characters', item.name, undefined, item.episode)" />
-                                  <el-popconfirm :title="item.episode.groupId ? '确认删除此角色及本剧分镜中的角色配置？' : '确认删除此角色？'" confirm-button-text="删除" cancel-button-text="取消" @confirm="removeMaterial('characters', item.name, item.episode)">
+                                  <el-popconfirm title="确认删除此角色及本剧分镜中的角色配置？" confirm-button-text="删除" cancel-button-text="取消" @confirm="removeMaterial('characters', item.name, item.episode)">
                                     <template #reference><el-button class="sidebar-row-action-button" :icon="Delete" text size="small" :aria-label="`删除角色${item.name}`" /></template>
                                   </el-popconfirm>
                                 </template>
@@ -468,7 +470,7 @@
                     <div v-for="scene in shot.scenes" :key="scene.id" class="config-line scene-line">
                       <div class="scene-selection-controls scene-reference-controls">
                         <span class="shot-reference-name scene-name-control" :title="scene.name || '选择场景'" @dblclick.stop.prevent="(scene.name || shot.usePositionReference) && copySceneReference(shot, scene)">
-                          <span class="shot-reference-emoji" aria-hidden="true">🧭</span>
+                          <span class="shot-reference-emoji"><UiEmoji emoji="🧭" /></span>
                           <span class="shot-reference-name-label">{{ scene.name || '选择场景' }}</span>
                         </span>
                         <el-select class="scene-position-reference-select" popper-class="shot-reference-dropdown"
@@ -532,7 +534,7 @@
                       <div class="character-identity-controls">
                         <div class="character-name-input" role="group" aria-label="角色素材">
                           <span class="shot-reference-name character-name-text" :title="character.name" @dblclick.stop.prevent="copyCharacterReference(character, shot)">
-                            <span class="shot-reference-emoji" aria-hidden="true">{{ characterAppearanceInfo(character, shot).emoji }}</span>
+                            <span class="shot-reference-emoji"><UiEmoji :emoji="characterAppearanceInfo(character, shot).emoji" /></span>
                             <span class="shot-reference-name-label">{{ character.name }}</span>
                           </span>
                           <el-dropdown v-if="characterAppearanceInfo(character, shot).outfits.length > 1 && (!character.voiceOnly || characterAppearanceInfo(character, shot).ensemble)" class="character-outfit-dropdown" trigger="click" @command="character.outfitId = $event || null">
@@ -760,7 +762,7 @@
           <span :id="titleId" :class="titleClass" role="heading" aria-level="2">分镜数据</span>
           <el-breadcrumb separator="/" class="data-dialog-breadcrumb">
             <el-breadcrumb-item>
-              <el-button link @click="openGroupSummary(activeReviewEpisode?.groupId ?? 'ungrouped')">《{{ getEpisodeGroupTitle(activeReviewEpisode?.groupId ?? null) }}》</el-button>
+              <el-button link @click="openGroupSummary(activeReviewEpisode?.groupId)">《{{ getEpisodeGroupTitle(activeReviewEpisode?.groupId) }}》</el-button>
             </el-breadcrumb-item>
             <el-breadcrumb-item v-if="activeReviewEpisode">
               <el-button link @click="openReviewSummary(activeReviewEpisode)">{{ activeReviewEpisode.title }}</el-button>
@@ -821,7 +823,7 @@
           <span :id="titleId" :class="titleClass" role="heading" aria-level="2">全剧数据</span>
           <el-breadcrumb separator="/" class="data-dialog-breadcrumb">
             <el-breadcrumb-item>
-              <el-button v-if="reviewSummaryEpisode" link @click="openGroupSummary(activeGroupSummaryId ?? 'ungrouped')">《{{ dataDialogGroupTitle }}》</el-button>
+              <el-button v-if="reviewSummaryEpisode" link @click="openGroupSummary(activeGroupSummaryId)">《{{ dataDialogGroupTitle }}》</el-button>
               <span v-else class="data-dialog-breadcrumb-current">《{{ dataDialogGroupTitle }}》</span>
             </el-breadcrumb-item>
             <el-breadcrumb-item v-if="reviewSummaryEpisode"><span class="data-dialog-breadcrumb-current">{{ reviewSummaryEpisode.title }}</span></el-breadcrumb-item>
@@ -1359,8 +1361,10 @@ import {
   createSceneConfig,
   createShot,
   DEFAULT_OUTFIT_NAME,
+  LEGACY_EPISODE_PROJECT_PREFIX,
   normalizeCharacterAssets,
   normalizeShotSceneSelection,
+  promoteEpisodeToProject,
   sceneAssetKey,
 } from './defaults'
 import {
@@ -1394,6 +1398,7 @@ import { ProjectFolder, ProjectFolderFilled, ArchiveFolder, HistoryFolder, Histo
 import MaterialCard from './components/MaterialCard.vue'
 import ShotOverwriteMenu from './components/ShotOverwriteMenu.vue'
 import ShotTextEditor from './components/ShotTextEditor.vue'
+import UiEmoji from './components/UiEmoji.vue'
 import CharacterAddMenu from './components/CharacterAddMenu.vue'
 import { normalizeMaterialConfirmations } from './defaults'
 import CharacterOutfitEditor from './components/CharacterOutfitEditor.vue'
@@ -1931,7 +1936,6 @@ const sortedArchivedEpisodeGroups = computed(() => state.episodeGroups
 const historicalGroupIds = computed(() => new Set(sortedArchivedEpisodeGroups.value
   .filter((group) => isHistoricalEpisodeGroup(group, latestGroupProductionDate(group.id), historyToday.value))
   .map((group) => group.id)))
-const sortedUngroupedEpisodes = computed(() => sortEpisodesForDisplay(state.episodes.filter((episode) => !episode.groupId)))
 const activeGroupEpisodes = computed(() => activeEpisode.value
   ? sortEpisodesForDisplay(state.episodes.filter((episode) => episode.groupId === activeEpisode.value?.groupId))
   : [])
@@ -1978,8 +1982,7 @@ const materialLibrarySections = computed(() => {
   const query = materialLibrarySearch.value.trim().toLocaleLowerCase()
   const byCategory = materialLibraryByCategory.value
   const matches = (item: { name: string; referenceBlocks: { name: string }[] }) => !query || [item.name, ...item.referenceBlocks.map(reference => reference.name)].some(name => name.toLocaleLowerCase().includes(query))
-  const episodes = byCategory && activeEpisode.value && !activeEpisode.value.groupId ? [activeEpisode.value]
-    : materialLibraryEpisode.value ? [materialLibraryEpisode.value] : byCategory || query ? activeGroupEpisodes.value : []
+  const episodes = materialLibraryEpisode.value ? [materialLibraryEpisode.value] : byCategory || query ? activeGroupEpisodes.value : []
   const episodeSections = episodes.map(episode => {
     const materials = collectEpisodeMaterials(episode, byCategory)
     const owner = state.episodeGroups.find(group => group.id === episode.groupId) ?? episode
@@ -2043,29 +2046,27 @@ const projectCards = computed(() => {
   const groups = projectSection.value === 'projects'
     ? sortedEpisodeGroups.value
     : sortedArchivedEpisodeGroups.value.filter(group => historicalGroupIds.value.has(group.id))
-  const entries: { id: string; group: EpisodeGroup | null; episodes: Episode[] }[] = [
-    ...groups.map(group => ({ id: group.id, group, episodes: episodesForGroup(group.id) })),
-    ...(projectSection.value === 'projects' ? sortedUngroupedEpisodes.value.map(episode => ({ id: episode.id, group: null, episodes: [episode] })) : []),
-    ...(projectSection.value === 'projects' ? sortedArchivedEpisodeGroups.value.filter(group => !historicalGroupIds.value.has(group.id))
-      .map(group => ({ id: group.id, group, episodes: episodesForGroup(group.id) })) : []),
-  ]
-  return entries.map(entry => {
-    const production = summarizeProductionData(entry.episodes)
-    const splits = [...new Set(episodePreviewRanges(entry.episodes).flatMap(range => range.splitNumbers))].sort((a, b) => a - b)
+  const archived = projectSection.value === 'projects' ? sortedArchivedEpisodeGroups.value.filter(group => !historicalGroupIds.value.has(group.id)) : []
+  return [...groups, ...archived].map(group => {
+    const episodes = episodesForGroup(group.id)
+    const production = summarizeProductionData(episodes)
+    const splits = [...new Set(episodePreviewRanges(episodes).flatMap(range => range.splitNumbers))].sort((a, b) => a - b)
     return {
-      ...entry,
-      title: entry.group?.title ?? entry.episodes[0].title,
-      fullName: entry.group ? entry.group.fullName.trim() : '未分组',
+      id: group.id,
+      group,
+      episodes,
+      title: group.title,
+      fullName: group.fullName.trim(),
       dateRange: production.dates.length ? `${production.dates[0].slice(2)} ~ ${production.dates[production.dates.length - 1].slice(2)}` : '未设置制作日期',
-      originalNumbers: entry.episodes.map(formatEpisodeSummaryNumber).join(', '),
-      contacts: entry.episodes.filter(episode => episode.contactPerson).map(episode => `${formatEpisodeSummaryNumber(episode)} · ${episode.contactPerson}`),
+      originalNumbers: episodes.map(formatEpisodeSummaryNumber).join(', '),
+      contacts: episodes.filter(episode => episode.contactPerson).map(episode => `${formatEpisodeSummaryNumber(episode)} · ${episode.contactPerson}`),
       splitNumbers: splits.map(number => String(number).padStart(2, '0')).join(', '),
       splitCount: splits.length,
       totalCost: production.totalCost,
       averageEpisodeCost: production.averageEpisodeCost,
     }
   }).filter(card => projectSearchKeyword.value === '绩效'
-    ? Boolean(card.group && (card.group.results.playCount > 0 || card.group.results.commission > 0))
+    ? card.group.results.playCount > 0 || card.group.results.commission > 0
     : !projectSearchKeyword.value || [card.title, card.fullName, card.originalNumbers, card.splitNumbers]
       .some(value => value.toLocaleLowerCase().includes(projectSearchKeyword.value)))
 })
@@ -2116,7 +2117,7 @@ const reviewNoteCascaderOptions = computed(() => {
 })
 const reviewSummaryEpisode = computed(() => groupSummaryEpisodes.value.find((episode) => episode.id === reviewSummaryEpisodeId.value) ?? null)
 const activeReviewEpisode = computed(() => state.episodes.find((episode) => episode.id === activeReviewEpisodeId.value) ?? null)
-const dataDialogGroupTitle = computed(() => getEpisodeGroupTitle(activeGroupSummaryId.value === 'ungrouped' ? null : activeGroupSummaryId.value))
+const dataDialogGroupTitle = computed(() => activeGroupSummary.value?.title ?? '')
 const activeGroupSummary = computed(() => state.episodeGroups.find((group) => group.id === activeGroupSummaryId.value) ?? null)
 const groupProductionOptions = computed(() => activeGroupSummary.value ?? state.globalConfig.prompt)
 const referenceModeOptions = [
@@ -2138,9 +2139,7 @@ const groupResultPlaceholder = computed(() => {
     : '选择档位'
 })
 const pendingResults = computed(() => pendingGroupResults(state.episodeGroups))
-const groupSummaryEpisodes = computed(() => activeGroupSummaryId.value === 'ungrouped'
-  ? sortedUngroupedEpisodes.value
-  : activeGroupSummaryId.value ? episodesForGroup(activeGroupSummaryId.value) : [])
+const groupSummaryEpisodes = computed(() => activeGroupSummaryId.value ? episodesForGroup(activeGroupSummaryId.value) : [])
 const contactEditableIds = computed(() => contactEditableEpisodeIds(state.episodes))
 const promptProfileOptions = computed(() => state.globalConfig.prompt.profiles.map((profile) => ({
   label: profile.name,
@@ -2153,8 +2152,6 @@ const groupPromptProfileId = computed<string>({
 
     if (activeGroupSummary.value) {
       activeGroupSummary.value.promptProfileId = normalizedProfileId
-    } else if (activeGroupSummaryId.value === 'ungrouped') {
-      state.globalConfig.prompt.activeProfileId = normalizedProfileId
     }
   },
 })
@@ -2521,7 +2518,7 @@ async function downloadFromWebDav(settings: WebDavSettings) {
     const next = mergeDownloadedFiles(state, downloaded.files)
     try {
       await ElMessageBox.confirm(
-        `将下载 ${downloaded.files.size - 2} 个分组及未分组内容，替换本地同 ID 分组、全局设置（提示词、数据收集、台词规则、外观）和积分记录。本地独有分组保留。是否继续？`,
+        '将下载云端项目，替换本地同 ID 项目、全局设置和积分记录。本地独有项目保留。是否继续？',
         '从 WebDAV 下载',
         { type: 'warning', confirmButtonText: '下载并替换', showCancelButton: false },
       )
@@ -2534,7 +2531,7 @@ async function downloadFromWebDav(settings: WebDavSettings) {
       update: (target) => acceptDownloadedFiles(target, downloaded.files, downloaded.remote),
     })
     await persistWebDavSettings(normalized)
-    notify.success(`WebDAV 下载完成：已保存 ${downloaded.files.size} 个文件，分组及单集 ID 已保留`)
+    notify.success('WebDAV 下载完成，已保留项目及单集 ID')
   } catch (error) { notifyWebDavError(error) }
   finally { webDavAction.value = null }
 }
@@ -2638,19 +2635,19 @@ async function copyProjectFullName(name: string) {
   else notify.error('复制失败')
 }
 
-function openProjectCard(card: { group: EpisodeGroup | null; episodes: Episode[] }, event?: Event) {
+function openProjectCard(card: { group: EpisodeGroup; episodes: Episode[] }, event?: Event) {
   if (event?.target instanceof Element) {
     if (event.target.closest('button, .el-dropdown, .rename-inline')) return
   }
-  if (!card.episodes.length && card.group) {
+  if (!card.episodes.length) {
     const episode = createEpisode(1)
     episode.groupId = card.group.id
     state.episodes.push(episode)
     enterEpisodeWorkspace(episode)
     return
   }
-  const episode = card.episodes.find(episode => episode.id === lastGroupEpisodes.get(card.group?.id ?? '')) ?? card.episodes[0]
-  if (episode) enterEpisodeWorkspace(episode)
+  const episode = card.episodes.find(episode => episode.id === lastGroupEpisodes.get(card.group.id)) ?? card.episodes[0]
+  enterEpisodeWorkspace(episode)
 }
 
 function selectEpisode(episode: Episode) {
@@ -2734,12 +2731,8 @@ function parseEpisodeNumber(title: string) {
   return Number.isFinite(value) && value > 0 ? value : 0
 }
 
-function getEpisodeGroupTitle(groupId: string | null) {
-  if (!groupId) {
-    return '未分组'
-  }
-
-  return state.episodeGroups.find((group) => group.id === groupId)?.title ?? '未分组'
+function getEpisodeGroupTitle(groupId: string | null | undefined) {
+  return state.episodeGroups.find((group) => group.id === groupId)?.title ?? ''
 }
 
 function sceneAssetLabel(scene: SceneAsset) {
@@ -2771,7 +2764,7 @@ function finishEpisodeRename(episode: Episode) {
   }
 
   if (isEpisodeNumberUsed(episode.groupId, episodeNumber, episode.id)) {
-    notify.warning(`当前分组已存在${formatEpisodeTitle(episodeNumber)}`)
+    notify.warning(`当前项目已存在${formatEpisodeTitle(episodeNumber)}`)
     return
   }
 
@@ -3418,31 +3411,16 @@ function handleEpisodeCommand(command: string, episode: Episode) {
   }
 }
 
-async function handleGroupCommand(command: string, groupId: string) {
+async function handleGroupCommand(command: string, group: EpisodeGroup) {
   if (command === 'archive') {
-    const group = state.episodeGroups.find((item) => item.id === groupId)
-
-    if (!group) {
-      return
-    }
-
     group.archived = !group.archived
-
     return
   }
-
-  if (command !== 'delete') {
-    return
-  }
-
-  const group = state.episodeGroups.find((item) => item.id === groupId)
-
-  if (!group) {
-    return
-  }
-
+  if (command !== 'delete') return
+  const episodes = episodesForGroup(group.id)
+  const detail = episodes.length ? `及其所属的 ${episodes.length} 集` : ''
   try {
-    await ElMessageBox.confirm('删除剧集后，组内单集将移至“我的剧集”。', '删除剧集', {
+    await ElMessageBox.confirm(`确认删除项目“${group.title}”${detail}？`, '删除项目', {
       type: 'warning',
       confirmButtonText: '删除',
       showCancelButton: false,
@@ -3451,13 +3429,8 @@ async function handleGroupCommand(command: string, groupId: string) {
     return
   }
 
-  state.episodes.forEach((episode) => {
-    if (episode.groupId === groupId) {
-      episode.characters = JSON.parse(JSON.stringify(assetsFor(state, episode)))
-      episode.groupId = null
-    }
-  })
-  state.episodeGroups = state.episodeGroups.filter((item) => item.id !== groupId)
+  removeEpisodes(episodes)
+  state.episodeGroups = state.episodeGroups.filter((item) => item.id !== group.id)
 }
 
 function confirmMaterialDialog() {
@@ -3878,11 +3851,6 @@ function overwriteSceneStatus(shot: Shot, scene: SceneConfig, selectedIds: strin
 }
 
 async function deleteEpisodeById(id: string) {
-  if (state.episodes.length === 1) {
-    notify.warning('至少保留一个单集')
-    return
-  }
-
   const episode = state.episodes.find((item) => item.id === id)
 
   if (!episode) {
@@ -3899,16 +3867,24 @@ async function deleteEpisodeById(id: string) {
     return
   }
 
-  const index = state.episodes.findIndex((item) => item.id === id)
+  const siblings = episode.groupId ? episodesForGroup(episode.groupId) : []
+  const index = siblings.indexOf(episode)
+  removeEpisodes([episode], siblings[index - 1] ?? siblings[index + 1])
+}
+
+function removeEpisodes(episodes: Episode[], nextEpisode?: Episode) {
+  const removed = new Map(episodes.map(episode => [episode.id, episode]))
   state.pointInvoices.forEach((invoice) => invoice.usages.forEach((usage) => usage.episodes.forEach((reference) => {
-    if (reference.episodeId !== id) return
+    const episode = removed.get(reference.episodeId)
+    if (!episode) return
     reference.episodeTitle = episode.title
     reference.groupTitle = getEpisodeGroupTitle(episode.groupId)
   })))
-  state.episodes.splice(index, 1)
+  state.episodes = state.episodes.filter(episode => !removed.has(episode.id))
 
-  if (state.activeEpisodeId === id) {
-    selectEpisode(state.episodes[Math.max(index - 1, 0)])
+  if (removed.has(state.activeEpisodeId)) {
+    state.activeEpisodeId = nextEpisode?.id ?? state.episodes[0]?.id ?? ''
+    if (!nextEpisode && workspaceView.value !== 'library') returnToLibrary()
   }
 }
 
@@ -4911,14 +4887,14 @@ function openReviewSummary(episode = activeEpisode.value) {
   const alreadyOpen = dataDialogVisible.value
   reviewDialogVisible.value = false
   reviewSummaryEpisodeId.value = episode.id
-  activeGroupSummaryId.value = episode.groupId ?? 'ungrouped'
+  activeGroupSummaryId.value = episode.groupId
   groupSummaryScrollEpisodeId = episode.id
   dataDialogVisible.value = true
   if (alreadyOpen) void nextTick(restoreGroupSummaryPosition)
 }
 
-function openGroupSummary(groupId: string) {
-  if (groupId !== 'ungrouped' && !state.episodeGroups.some((group) => group.id === groupId)) {
+function openGroupSummary(groupId: string | null | undefined) {
+  if (!groupId || !state.episodeGroups.some((group) => group.id === groupId)) {
     return
   }
 
@@ -5361,6 +5337,7 @@ async function importBackup(event: Event) {
       if (!await approveCharacterOutfits(candidate, episode, assetsFor(candidate, episode))) return
     }
     await replaceState(candidate)
+    if (!activeEpisode.value) returnToLibrary()
     notify.success(importedCount ? `已从备份导入 ${importedCount} 个单集` : '备份已导入')
   } catch (error) {
     notify.error(`导入失败：${error instanceof Error ? error.message : '无法保存备份数据'}`)
@@ -5377,7 +5354,8 @@ function parseImportPayload(value: unknown): ImportBatch {
   const storedVersion = typeof payload.version === 'number' && Number.isInteger(payload.version) ? payload.version : 1
   const globalConfig = normalizeGlobalConfigSnapshot(payload.globalConfigSnapshot, storedVersion, state.globalConfig)
 
-  if (!episodes.length || episodes.some(episode => typeof episode?.id !== 'string' || !episode.id || !Array.isArray(episode.shots))) {
+  if ((!episodes.length && !(Array.isArray(payload.episodes) && Array.isArray(payload.episodeGroups) && globalConfig))
+    || episodes.some(episode => typeof episode?.id !== 'string' || !episode.id || !Array.isArray(episode.shots))) {
     throw new Error('invalid episode')
   }
 
@@ -5387,6 +5365,10 @@ function parseImportPayload(value: unknown): ImportBatch {
     globalConfig,
     pointInvoices: normalizePointInvoices(payload.pointInvoices),
   }
+}
+
+function groupImportKey(group: EpisodeGroup) {
+  return group.id.startsWith(LEGACY_EPISODE_PROJECT_PREFIX) ? group.id : JSON.stringify([group.title, group.archived])
 }
 
 function applyImportBatches(batches: ImportBatch[], importMode: ImportMode, state: AppState) {
@@ -5400,9 +5382,10 @@ function applyImportBatches(batches: ImportBatch[], importMode: ImportMode, stat
   }
 
   const preparedBatches = batches.map((batch) => {
+    const sourceConfig = batch.globalConfig ?? state.globalConfig
     const importedGroups = normalizeImportedEpisodeGroups(
       batch.groups,
-      batch.globalConfig ?? state.globalConfig,
+      sourceConfig,
       state.globalConfig,
     )
     const groupIdMap = new Map(importedGroups.map((group) => [group.sourceId, group.group.id]))
@@ -5421,6 +5404,12 @@ function applyImportBatches(batches: ImportBatch[], importMode: ImportMode, stat
     for (const asset of [...importedGroups.flatMap(item => item.group.characters ?? []), ...importedEpisodes.flatMap(item => item.characters)]) {
       mapCharacterUnitReferences(asset, units => units.filter(unit => unitMaps.get(unit.episodeId)?.has(unit.unitNumber)).map(unit => ({ episodeId: episodeIds.get(unit.episodeId)!, unitNumber: unitMaps.get(unit.episodeId)!.get(unit.unitNumber)! })))
     }
+    importedEpisodes.forEach((episode, index) => {
+      if (episode.groupId) return
+      const group = promoteEpisodeToProject(episode, sourceConfig.prompt, batch.episodes[index].id)
+      group.promptProfileId = mapPromptProfileId(group.promptProfileId, sourceConfig, state.globalConfig)
+      importedGroups.push({ sourceId: group.id, group })
+    })
     const importedState = { ...state, episodeGroups: importedGroups.map(item => item.group), episodes: importedEpisodes }
     for (const episode of importedEpisodes) initializeCharacterScopes(importedState, episode, assetsFor(importedState, episode), false)
     return { batch, importedGroups, importedEpisodes }
@@ -5428,13 +5417,13 @@ function applyImportBatches(batches: ImportBatch[], importMode: ImportMode, stat
   // Compare contacts using the final group membership, before any imported value is cleared.
   const mergedGroupIds = new Map<string, string>()
   state.episodeGroups.forEach((group) => {
-    const key = JSON.stringify([group.title, group.archived])
+    const key = groupImportKey(group)
     if (!mergedGroupIds.has(key)) mergedGroupIds.set(key, group.id)
   })
   const contactEpisodes = state.episodes.map(({ id, groupId, title }) => ({ id, groupId, title }))
   preparedBatches.forEach(({ importedGroups, importedEpisodes }) => {
     const groupIdMap = new Map(importedGroups.map(({ group }) => {
-      const key = JSON.stringify([group.title, group.archived])
+      const key = groupImportKey(group)
       const targetId = importMode === 'merge' ? mergedGroupIds.get(key) ?? group.id : group.id
       mergedGroupIds.set(key, targetId)
       return [group.id, targetId]
@@ -5474,9 +5463,9 @@ function applyImportBatches(batches: ImportBatch[], importMode: ImportMode, stat
 
     importedGroups
       .filter(({ group }) => usedGroupIds.has(group.id) || !importedEpisodes.some(episode => episode.groupId === group.id)
-        || (importMode === 'merge' && state.episodeGroups.some(item => item.title === group.title && item.archived === group.archived)))
+        || (importMode === 'merge' && state.episodeGroups.some(item => groupImportKey(item) === groupImportKey(group))))
       .forEach(({ group }) => {
-        const sameTitleGroup = importMode === 'merge' ? state.episodeGroups.find((item) => item.title === group.title && item.archived === group.archived) : null
+        const sameTitleGroup = importMode === 'merge' ? state.episodeGroups.find(item => groupImportKey(item) === groupImportKey(group)) : null
 
         if (sameTitleGroup) {
           if (sameTitleGroup.characters === null) {
@@ -5542,12 +5531,6 @@ function applyImportBatches(batches: ImportBatch[], importMode: ImportMode, stat
     state.pointInvoices = mergePointInvoices(state.pointInvoices, remapPointInvoices(batch.pointInvoices, episodeIdMap), new Set(state.episodes.map((episode) => episode.id)))
   })
 
-  if (!state.episodes.length) {
-    const episode = createEpisode(1)
-    state.episodes = [episode]
-    state.activeEpisodeId = episode.id
-  }
-
   for (const episode of state.episodes) initializeCharacterScopes(state, episode, assetsFor(state, episode), false)
   reconcileShotReferences(state.episodes)
   pruneCharacterScopes(state)
@@ -5580,7 +5563,7 @@ function applyImportedGlobalConfigs(
 
 async function selectImportMode(): Promise<ImportMode | null> {
   try {
-    await ElMessageBox.confirm('「全部替换」会用备份替换当前分组、单集、全局设置和积分记录。「新旧合并」会保留现有数据，并跳过内容完全相同的单集。', '选择导入方式', {
+    await ElMessageBox.confirm('「全部替换」会用备份替换当前项目、集数、全局设置和积分记录。「新旧合并」会保留现有数据，并跳过相同的集数。', '选择导入方式', {
       type: 'warning',
       confirmButtonText: '全部替换',
       cancelButtonText: '新旧合并',
@@ -5696,7 +5679,7 @@ function episodeImportSignature(episode: Episode, groups: EpisodeGroup[], editab
   const group = groups.find((item) => item.id === episode.groupId)
   const contactPerson = editableContactIds.has(episode.id) ? episode.contactPerson : ''
   const splitEpisodeNumber = editableContactIds.has(episode.id) ? episode.splitEpisodeNumber : null
-  return JSON.stringify([group?.title ?? null, group?.archived ?? false, episodeComparableSignature(episode, contactPerson, splitEpisodeNumber, group?.characters ?? episode.characters, episodes)])
+  return JSON.stringify([group ? groupImportKey(group) : null, episodeComparableSignature(episode, contactPerson, splitEpisodeNumber, group?.characters ?? episode.characters, episodes)])
 }
 
 function normalizeImportedShotScene(scene: unknown, assets: SceneAsset[]): SceneConfig | null {
@@ -5753,7 +5736,7 @@ function normalizeImportedEpisodeGroups(
 
       const value = group as Partial<EpisodeGroup>
       const sourceId = typeof value.id === 'string' ? value.id : ''
-      const title = typeof value.title === 'string' && value.title.trim() ? value.title.trim() : `导入分组 ${index + 1}`
+      const title = typeof value.title === 'string' && value.title.trim() ? value.title.trim() : `导入项目 ${index + 1}`
 
       if (!sourceId) {
         return null
@@ -5763,7 +5746,7 @@ function normalizeImportedEpisodeGroups(
         sourceId,
         group: {
           preparation: normalizePreparation(value.preparation),
-          id: createId('group'),
+          id: sourceId.startsWith(LEGACY_EPISODE_PROJECT_PREFIX) ? sourceId : createId('group'),
           characters: value.characters === null || value.characters === undefined ? null : normalizeCharacterAssets(value.characters),
           confirmedMaterialReferences: normalizeMaterialConfirmations(value.confirmedMaterialReferences),
           title,

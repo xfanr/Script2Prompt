@@ -32,9 +32,10 @@ export function resolvePointEpisode(reference: PointEpisodeReference, episodes: 
   const episode = episodes.find((item) => item.id === reference.episodeId)
   const group = episode ? groups.find((item) => item.id === episode.groupId)
     : groups.find((item) => item.title === reference.groupTitle)
+  const groupTitle = group?.title ?? episode?.title ?? (reference.groupTitle === '未分组' ? reference.episodeTitle : reference.groupTitle)
   return {
-    groupId: group?.id ?? (episode || reference.groupTitle === '未分组' ? 'ungrouped' : `deleted:${reference.groupTitle}`),
-    groupTitle: group?.title ?? (episode ? '未分组' : reference.groupTitle),
+    groupId: group?.id ?? (episode?.groupId || episode?.id || `deleted:${groupTitle}`),
+    groupTitle,
     episodeTitle: episode?.title ?? reference.episodeTitle,
     deleted: !episode,
   }

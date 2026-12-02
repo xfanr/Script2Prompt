@@ -4,7 +4,7 @@ import type { AppState, Episode, Shot } from './types'
 export type ShotCard = { episode: Episode; shot: Shot; index: number; region: 'previous' | 'current' | 'next'; order: string }
 
 export function neighboringEpisode(state: AppState, current: Episode, direction: -1 | 1) {
-  if (!current.groupId) return { episode: null, reason: '未分组不支持上下集单元' }
+  if (!current.groupId) return { episode: null, reason: '找不到当前项目' }
   const number = episodeNumber(current.title)
   if (!number) return { episode: null, reason: '无法识别当前集号' }
   if (number + direction < 1) return { episode: null, reason: '没有上集' }

@@ -1,6 +1,6 @@
 import { mergeGlobalConfigs, migrateLegacyGlobalConfig, normalizeGlobalConfig } from '../src/config'
 import { createEpisode, createEpisodeGroup, createInitialState } from '../src/defaults'
-import { assembleDataFiles, buildDataFiles, mergeDownloadedFiles, parseDataFile } from '../src/dataFiles'
+import { assembleDataFiles, buildDataFiles, groupFilePath, mergeDownloadedFiles, parseDataFile } from '../src/dataFiles'
 import { clearInteriorEpisodeContacts, contactEditableEpisodeIds, mergeContactPersonOptions, renameEpisodeContacts } from '../src/episodeContacts'
 import { normalizeAppState } from '../src/stateNormalization'
 import { LocalRepository } from '../src/storage'
@@ -127,16 +127,17 @@ export async function runEpisodeContactTests() {
     const files = new Map([...buildDataFiles(state)].map(([path, file]) => [path, parseDataFile(JSON.stringify(file), path)]))
     const loaded = assembleDataFiles(files, state)
     assert(loaded.episodes[0].contactPerson === '张三' && loaded.globalConfig.dataCollection.contactPersonOptions[0].id === 'a', 'JSON lost contact data')
-    const invalid = JSON.parse(JSON.stringify(files.get('ungrouped.json')))
+    const path = groupFilePath(state.episodeGroups[0].id)
+    const invalid = JSON.parse(JSON.stringify(files.get(path)))
     invalid.episodes[0].contactPerson = 42
     let rejected = false
-    try { parseDataFile(JSON.stringify(invalid), 'ungrouped.json') } catch { rejected = true }
+    try { parseDataFile(JSON.stringify(invalid), path) } catch { rejected = true }
     assert(rejected, 'invalid contact accepted')
   })
   await test('Final combined episode set decides which imported contacts are cleared', () => {
     const state = createInitialState(config)
-    const first = episodesFor([4, 5])
-    const second = episodesFor([6, 7])
+    const first = episodesFor([4, 5], state.episodeGroups[0].id)
+    const second = episodesFor([6, 7], state.episodeGroups[0].id)
     first.forEach((episode) => { episode.contactPerson = '张三' })
     second.forEach((episode) => { episode.contactPerson = '李四' })
     state.episodes = [...first, ...second]
@@ -147,7 +148,7 @@ export async function runEpisodeContactTests() {
     const repository = new LocalRepository(new MemoryStorage(), testDatabaseName())
     try {
       const state = createInitialState(config)
-      state.episodes = episodesFor([4, 5, 6])
+      state.episodes = episodesFor([4, 5, 6], state.episodeGroups[0].id)
       state.episodes.forEach((episode) => { episode.contactPerson = '张三' })
       await repository.save(state)
       const loaded = await repository.load(config)

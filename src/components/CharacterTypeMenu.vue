@@ -1,5 +1,5 @@
 <template>
-  <span v-if="!hideEmoji" class="material-card-type" aria-hidden="true">{{ characterTypeEmoji(character) }}</span>
+  <UiEmoji v-if="!hideEmoji" class="material-card-type" :emoji="characterTypeEmoji(character)" />
   <el-dropdown trigger="click" class="character-type-menu" @command="changeType">
     <button type="button" class="material-card-description character-type-trigger" :aria-label="`切换${character.name}角色类型`" aria-haspopup="menu" @click.stop>
       {{ character.isMain ? '主角' : character.isEnsemble ? '群像' : '配角' }}
@@ -17,6 +17,7 @@
 <script setup lang="ts">
 import { DEFAULT_ENSEMBLE_APPEARANCE_TEMPLATE, DEFAULT_OUTFIT_NAME } from '../defaults'
 import { characterTypeEmoji } from '../sharedCharacters'
+import UiEmoji from './UiEmoji.vue'
 import type { CharacterAsset } from '../types'
 
 const props = defineProps<{ character: CharacterAsset; hideEmoji?: boolean }>()

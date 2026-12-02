@@ -305,7 +305,7 @@ export async function runTests() {
     assert(canonicalJson([...storage.data]) === previous, 'failed migration changed original')
     assert((await databaseRecords(repository.databaseName)).size === 0, 'failed migration left partial records')
     const loaded = await repository.load(config)
-    assert(loaded.episodeGroups.length === 2 && !storage.getItem(key), 'retry or legacy recovery failed')
+    assert(loaded.episodeGroups.length === 3 && !storage.getItem(key), 'retry or legacy recovery failed')
   })
   await test('Other tab writes are detected; corrupt files never fall back to stale legacy data', async () => {
     const f = await fixture()
@@ -322,7 +322,7 @@ export async function runTests() {
   await test('Initial upload creates per-group files; repeat upload performs no PUT', async () => {
     const f = await fixture(), dav = new MockDav()
     assert((await upload(dav, f)).complete, 'initial upload failed')
-    assert(dav.files.size === 4 && dav.collections.has('groups/'), 'wrong file layout')
+    assert(dav.files.size === 5 && dav.collections.has('groups/'), 'wrong file layout')
     dav.calls = []
     assert((await upload(dav, f)).complete, 'repeat failed')
     assert(!dav.calls.some((call) => call.method === 'PUT'), 'unchanged files uploaded')
@@ -453,6 +453,23 @@ export async function runTests() {
     dav.errors.set(`PUT:${f.b}`, 500)
     await upload(dav, f)
     assert(dav.files.has(f.a), 'only cloud copy deleted')
+  })
+  await test('Legacy episode data is kept until its project is uploaded and never downloads twice', async () => {
+    const f = await fixture(), dav = new MockDav()
+    dav.collections.add('groups/')
+    const legacyPath = 'ungrouped.json'
+    for (const [path, file] of buildDataFiles(f.original)) dav.set(path, canonicalJson(file))
+    const legacyEpisode = f.original.episodes[2]
+    const migratedEpisode = f.state.episodes.find(episode => episode.id === legacyEpisode.id)!
+    const projectPath = groupFilePath(migratedEpisode.groupId!)
+    dav.errors.set(`PUT:${projectPath}`, 500)
+    assert(!(await upload(dav, f)).complete, 'failed upload reported success')
+    assert(dav.files.get(legacyPath)!.text.includes(legacyEpisode.id), 'legacy copy cleared before project upload')
+    dav.errors.delete(`PUT:${projectPath}`)
+    dav.set(projectPath, canonicalJson(buildDataFiles(f.state).get(projectPath)))
+    const downloaded = mergeDownloadedFiles(f.state, (await downloadDataFiles(dav.client())).files)
+    assert(downloaded.episodes.filter(episode => episode.id === legacyEpisode.id).length === 1, 'migrated episode duplicated')
+    assert((await upload(dav, f)).complete && !dav.files.get(legacyPath)!.text.includes(legacyEpisode.id), 'legacy payload not cleared on retry')
   })
   await test('Authentication failure, invalid directory XML and external listing URLs fail safely', async () => {
     const f = await fixture(), dav = new MockDav()

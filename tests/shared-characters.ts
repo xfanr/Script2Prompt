@@ -163,7 +163,8 @@ export async function runSharedCharacterTests() {
     assert(restoredEpisode.characters.length === 0 && restored.outfits[0].note === '红色礼服', 'duplicated or lost outfits')
     assert(restored.outfits[0].appearanceDescriptionEnabled && !restored.appearanceDescriptionEnabled, 'appearance switches lost')
     assert(loaded.episodeGroups[0].confirmedMaterialReferences.join(',') === '林晚.mp3,林晚（红色礼服）.png', 'shared confirmations lost')
-    assert(loaded.episodes.find(episode => episode.id === separate.id)!.confirmedMaterialReferences.join(',') === '独立.png', 'ungrouped confirmations lost')
+    const separateEpisode = loaded.episodes.find(episode => episode.id === separate.id)!
+    assert(loaded.episodeGroups.find(group => group.id === separateEpisode.groupId)?.confirmedMaterialReferences.join(',') === '独立.png', 'migrated project confirmations lost')
   })
   test('legacy material confirmations default to empty', () => {
     const snapshot = JSON.parse(JSON.stringify(state))

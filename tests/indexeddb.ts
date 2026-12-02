@@ -24,7 +24,10 @@ export async function runIndexedDBTests() {
   }
   await test('Full legacy localStorage migrates without any setItem; preferences and sync baselines survive', async () => {
     const state = createInitialState(config)
+    state.episodeGroups = []
+    state.episodes[0].groupId = null
     state.episodes[0].characters = [createCharacterAsset('Actor', 'Costume', 'Deep voice')]
+    state.episodes[0].confirmedMaterialReferences = ['Office.png']
     const storage = new MemoryStorage()
     for (const [path, file] of buildDataFiles(state)) storage.setItem(`${STORE_PREFIX}${path}`, canonicalJson(file))
     storage.setItem(`${STORE_PREFIX}directory`, canonicalJson({ formatVersion: 1, paths: [] }))
@@ -35,7 +38,9 @@ export async function runIndexedDBTests() {
     storage.setItem = () => { throw new DOMException('Full', 'QuotaExceededError') }
     const repository = new LocalRepository(storage, testDatabaseName())
     const loaded = await repository.load(config)
-    assert(loaded.episodes[0].characters[0].voiceDescription === 'Deep voice', 'voice description lost')
+    const project = loaded.episodeGroups.find(group => group.id === loaded.episodes[0].groupId)!
+    assert(project.characters?.[0].voiceDescription === 'Deep voice', 'voice description lost')
+    assert(project.confirmedMaterialReferences[0] === 'Office.png' && loaded.activeEpisodeId === state.activeEpisodeId, 'project migration lost confirmation or episode identity')
     assert(storage.length === 1 && storage.getItem('theme-preference') === 'dark', 'cleanup removed preferences or retained business copies')
     const baseline = await repository.readSyncTarget('dav')
     assert(baseline.files['settings.json'].etag === 'etag' && baseline.pendingDeletes.length === 1, 'sync registry lost')

@@ -1,6 +1,6 @@
 import { normalizeGlobalConfig } from '../src/config'
 import { createEpisode, createInitialState, createShot } from '../src/defaults'
-import { assembleDataFiles, buildDataFiles, parseDataFile } from '../src/dataFiles'
+import { assembleDataFiles, buildDataFiles, groupFilePath, parseDataFile } from '../src/dataFiles'
 import { normalizeSplitScriptText, organizeScriptText, splitBatchShotText } from '../src/episodeScript'
 import { normalizeAppState } from '../src/stateNormalization'
 import { LocalRepository } from '../src/storage'
@@ -101,15 +101,16 @@ export async function runEpisodeScriptTests() {
     const loaded = assembleDataFiles(files, state).episodes[0]
     assert(loaded.scriptText === '原始剧本' && loaded.splitScriptText === '---\n拆分草稿' && loaded.shots[0].text === '已确认正文', 'JSON roundtrip conflated data')
     assert(loaded.extractedDialogueText === '\n第一句\n\n第二句\n', 'JSON lost dialogue line breaks')
-    const invalid = JSON.parse(JSON.stringify(files.get('ungrouped.json')))
+    const path = groupFilePath(state.episodeGroups[0].id)
+    const invalid = JSON.parse(JSON.stringify(files.get(path)))
     invalid.episodes[0].splitScriptText = 42
     let rejected = false
-    try { parseDataFile(JSON.stringify(invalid), 'ungrouped.json') } catch { rejected = true }
+    try { parseDataFile(JSON.stringify(invalid), path) } catch { rejected = true }
     assert(rejected, 'invalid split field accepted')
     invalid.episodes[0].splitScriptText = null
     invalid.episodes[0].extractedDialogueText = 42
     rejected = false
-    try { parseDataFile(JSON.stringify(invalid), 'ungrouped.json') } catch { rejected = true }
+    try { parseDataFile(JSON.stringify(invalid), path) } catch { rejected = true }
     assert(rejected, 'invalid dialogue field accepted')
   })
   await test('IndexedDB reload retains original, pending split draft, and confirmed shots', async () => {
@@ -141,7 +142,7 @@ export async function runEpisodeScriptTests() {
       const dav = new MockDav()
       const result = await uploadDataFiles(dav.client(), buildDataFiles(state), {
         repository, identity: 'episode-script-test', confirmOverwrite: async () => true,
-        confirmDelete: async () => true, isGroupPresent: () => false,
+        confirmDelete: async () => true, isGroupPresent: path => path === groupFilePath(state.episodeGroups[0].id),
       })
       assert(result.complete, 'upload failed')
       const downloaded = await downloadDataFiles(dav.client())

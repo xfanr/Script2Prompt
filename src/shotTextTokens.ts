@@ -2,6 +2,7 @@ import { parseFirstFrameText } from './firstFrame'
 import { findPhoneVoiceMatches, normalizeCharacterNameForMatch } from './prompt'
 import type { ResolvedTimingSegment } from './timing'
 import type { CharacterConfig } from './types'
+import type { UiEmojiName } from './uiEmoji'
 
 export type ShotTextCharacter = Pick<CharacterConfig, 'name' | 'includeVoice'>
 
@@ -16,7 +17,7 @@ export interface ShotTextToken extends ShotTextMark {
   kind: 'dialogue' | 'reference'
   text: string
   label: string
-  emoji: string
+  emoji: UiEmojiName
 }
 
 export function shotTextTokens(text: string, timing: ResolvedTimingSegment[], characters: ShotTextCharacter[]) {
@@ -50,7 +51,7 @@ export function shotTextTokens(text: string, timing: ResolvedTimingSegment[], ch
     const from = match.index
     const to = from + match[0].length
     if (!label || overlaps(from, to)) continue
-    tokens.push({ from, to, kind: 'reference', className: 'manual-reference', text: match[0], label, emoji: '📎' })
+    tokens.push({ from, to, kind: 'reference', className: 'manual-reference', text: match[0], label, emoji: '📌' })
     excluded.push({ from, to })
   }
 

@@ -12,11 +12,11 @@
             <div class="shot-appearance-picker">
               <el-color-picker :model-value="colors.light[rule.key]" :predefine="predefinedColors" color-format="hex" size="small"
                 popper-class="shot-appearance-color-picker" :aria-label="`${rule.label}浅色`" @change="updateColor(rule, $event)" />
-              <span class="shot-color-sample" :style="sampleStyle(rule, 'light')">{{ rule.sample }}</span>
+              <span class="shot-color-sample" :style="sampleStyle(rule, 'light')"><UiEmoji v-if="'emoji' in rule" :emoji="rule.emoji" />{{ rule.sample }}</span>
             </div>
           </td>
           <td>
-            <span class="shot-color-sample" :style="sampleStyle(rule, 'dark')" :title="colors.dark[rule.key]">{{ rule.sample }}</span>
+            <span class="shot-color-sample" :style="sampleStyle(rule, 'dark')" :title="colors.dark[rule.key]"><UiEmoji v-if="'emoji' in rule" :emoji="rule.emoji" />{{ rule.sample }}</span>
           </td>
         </tr>
       </tbody>
@@ -27,6 +27,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { resolveShotColors, shotColorRules, type ShotColors } from '../shotAppearance'
+import UiEmoji from './UiEmoji.vue'
 
 type ColorRule = typeof shotColorRules[number]
 const overrides = defineModel<ShotColors>({ required: true })
@@ -98,6 +99,10 @@ function sampleStyle(rule: ColorRule, theme: 'light' | 'dark') {
   padding: 2px 6px;
   font-size: var(--el-font-size-small);
   line-height: 1.5;
+}
+
+.shot-color-sample .ui-emoji {
+  margin-inline-end: 0.25em;
 }
 
 :global(.shot-appearance-color-picker .el-color-predefine__colors) {

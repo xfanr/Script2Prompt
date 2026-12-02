@@ -30,7 +30,7 @@ export async function runReferenceNameTests() {
       group.referenceMode = mode
       state.episodeGroups.push(group)
       const loaded = normalizeAppState(JSON.parse(JSON.stringify(state)), config)
-      assert(loaded.globalConfig.prompt.referenceMode === mode && loaded.episodeGroups[0].referenceMode === mode, 'mode roundtrip')
+      assert(loaded.globalConfig.prompt.referenceMode === mode && loaded.episodeGroups.find(item => item.id === group.id)?.referenceMode === mode, 'mode roundtrip')
     })
   }
   test('file references and defaults', () => {

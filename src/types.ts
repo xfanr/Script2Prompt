@@ -45,7 +45,7 @@ export interface PromptConfig {
   profiles: PromptProfile[]
   ensembleAppearanceTemplates: EnsembleAppearanceTemplate[]
   activeEnsembleAppearanceTemplateId: string
-  // 未分组的全剧选项；自定义剧集的选项保存在 EpisodeGroup。
+  // 全局默认值，项目可单独设置。
   referenceMode: ReferenceMode
   colorGrading: boolean
   filter: boolean
