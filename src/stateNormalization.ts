@@ -8,6 +8,7 @@ import { normalizeMaterialConfirmations } from './defaults'
 import { compactShotUnitNumbers, reconcileShotReferences, normalizeShotUnitNumber } from './shotNumber'
 import { identifyLegacyShotBlocks, reconcileTimingSegments } from './timing'
 import { normalizeShotInlineBlocks } from './shotBlocks'
+import { normalizePrecisionTiming } from './precisionTiming'
 import { normalizePointInvoices } from './pointLedger'
 import { normalizeGroupResults } from './groupResults'
 import { normalizeSplitScriptText } from './episodeScript'
@@ -171,6 +172,7 @@ export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalCon
         shot.inlineBlocks = shot.inlineBlocks === undefined
           ? identifyLegacyShotBlocks(shot.text, timingNames, shot.timingSegments, shot.firstFrameMode)
           : normalizeShotInlineBlocks(shot.inlineBlocks, shot.text)
+        shot.precisionTiming = normalizePrecisionTiming(shot.precisionTiming, shot)
         shot.timingSegments = reconcileTimingSegments(
           shot.text,
           timingNames,

@@ -142,6 +142,24 @@ export async function runTests() {
     const merged = mergeDownloadedFiles(reloaded, new Map([['settings.json', legacy]]))
     assert(merged.globalConfig.appearance.shotColors.dialogue === palette.light.dialogue, 'old settings overwrote the local color')
   })
+  await test('Shot presets survive settings downloads and legacy settings preserve local presets', () => {
+    const state = createInitialState(config)
+    state.globalConfig.shotPresets = [
+      { id: 'wide', title: '全景', content: ' 全景。\n镜头缓慢推进。', showOnHome: true },
+      { id: 'close', title: '特写', content: '切至手部特写。 ', showOnHome: false },
+    ]
+    const settings = buildDataFiles(state).get('settings.json')!
+    assert(settings.kind === 'settings', 'settings file missing')
+    const { shotPresets, ...legacyConfig } = settings.globalConfig
+    const restore = (globalConfig: typeof legacyConfig & { shotPresets?: typeof shotPresets }, local: AppState) => {
+      const file = parseDataFile(JSON.stringify({ ...settings, globalConfig }), 'settings.json')
+      return mergeDownloadedFiles(local, new Map([['settings.json', file]])).globalConfig.shotPresets
+    }
+
+    assert(canonicalJson(restore(settings.globalConfig, createInitialState(config))) === canonicalJson(shotPresets), 'download changed preset order, text or visibility')
+    assert(canonicalJson(restore(legacyConfig, state)) === canonicalJson(shotPresets), 'old settings overwrote local presets')
+    assert(restore({ ...settings.globalConfig, shotPresets: [] }, state).length === 0, 'explicit empty list did not clear presets')
+  })
   await test('Profile lists retain any positive count, custom names, order and active ID', () => {
     for (const count of [1, 7, 40]) {
       const custom = cloneGlobalConfig(config)

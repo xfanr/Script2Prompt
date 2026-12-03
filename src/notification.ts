@@ -6,7 +6,8 @@ function openNotification(type: NotificationType, message: string) {
   ElNotification({
     type,
     message,
-    position: 'bottom-right',
+    position: 'top-right',
+    customClass: 'app-notification',
     showClose: false,
   })
 }

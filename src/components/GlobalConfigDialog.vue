@@ -70,6 +70,46 @@
         </div>
       </el-tab-pane>
 
+      <el-tab-pane label="预设镜头" name="shot-presets" lazy>
+        <div class="global-config-scroll-pane">
+          <el-form class="global-config-form" label-position="top">
+            <div class="dialogue-rule-config">
+              <div class="dialogue-rule-heading">
+                <span>预设镜头</span>
+                <div class="dialogue-rule-actions">
+                  <el-button :icon="Plus" text type="primary" @click="addShotPreset">添加预设镜头</el-button>
+                  <el-dropdown trigger="click" placement="bottom-end" max-height="320px"
+                    :disabled="!draft.shotPresets.length" @command="removeShotPreset">
+                    <el-button :icon="Delete" text type="danger" title="删除预设镜头" aria-label="删除预设镜头" :disabled="!draft.shotPresets.length" />
+                    <template #dropdown>
+                      <el-dropdown-menu>
+                        <el-dropdown-item v-for="preset in draft.shotPresets" :key="preset.id" :command="preset.id">
+                          {{ preset.title.trim() || '未命名预设' }}
+                        </el-dropdown-item>
+                      </el-dropdown-menu>
+                    </template>
+                  </el-dropdown>
+                </div>
+              </div>
+              <div v-if="!draft.shotPresets.length" class="empty-note">暂无预设镜头</div>
+              <div v-else class="dialogue-rule-list">
+                <div v-for="preset in draft.shotPresets" :key="preset.id" class="shot-preset-form">
+                  <div class="shot-preset-title-field">
+                    <el-form-item label="标题">
+                      <el-input v-model="preset.title" placeholder="输入预设标题" />
+                    </el-form-item>
+                    <el-checkbox v-model="preset.showOnHome">展示在首页</el-checkbox>
+                  </div>
+                  <el-form-item label="预设片段">
+                    <el-input v-model="preset.content" type="textarea" :rows="3" resize="vertical" placeholder="输入要插入分镜正文的文字" />
+                  </el-form-item>
+                </div>
+              </div>
+            </div>
+          </el-form>
+        </div>
+      </el-tab-pane>
+
       <el-tab-pane label="数据收集" name="data">
         <div class="global-config-scroll-pane">
           <el-form class="global-config-form" label-position="top">
@@ -235,7 +275,7 @@ import type { GlobalConfig } from '../types'
 import { notify } from '../notification'
 import { normalizeWebDavSettings, type WebDavAction, type WebDavSettings } from '../webdav'
 
-type GlobalConfigTab = 'prompt' | 'data' | 'dialogue' | 'appearance' | 'webdav'
+type GlobalConfigTab = 'prompt' | 'shot-presets' | 'data' | 'dialogue' | 'appearance' | 'webdav'
 type SchemeKind = 'prompt' | 'ensemble'
 
 const props = defineProps<{
@@ -257,6 +297,7 @@ const emit = defineEmits<{
 const activeTab = ref<GlobalConfigTab>('prompt')
 const configTabs: { value: GlobalConfigTab; label: string }[] = [
   { value: 'prompt', label: '提示词' },
+  { value: 'shot-presets', label: '预设镜头' },
   { value: 'data', label: '数据收集' },
   { value: 'dialogue', label: '提取台词' },
   { value: 'appearance', label: '外观' },
@@ -364,6 +405,14 @@ function removeManagedScheme(id: string) {
     prompt.ensembleAppearanceTemplates = prompt.ensembleAppearanceTemplates.filter((template) => template.id !== id)
     if (prompt.activeEnsembleAppearanceTemplateId === id) prompt.activeEnsembleAppearanceTemplateId = prompt.ensembleAppearanceTemplates[0].id
   }
+}
+
+function addShotPreset() {
+  draft.value.shotPresets.push({ id: createId('shot-preset'), title: '', content: '', showOnHome: true })
+}
+
+function removeShotPreset(id: string) {
+  draft.value.shotPresets = draft.value.shotPresets.filter(preset => preset.id !== id)
 }
 
 function addDialogueReplacementRule() {
@@ -503,6 +552,12 @@ function validateDraft() {
   if (new Set(options.map((option) => `${option.category}→${option.label}`)).size !== options.length) {
     notify.warning('评分备注前缀的分类与选项组合不能重复')
     activeTab.value = 'data'
+    return null
+  }
+
+  if (draft.value.shotPresets.some(preset => !preset.title.trim() || !preset.content.trim())) {
+    notify.warning('请填写预设镜头的标题和片段')
+    activeTab.value = 'shot-presets'
     return null
   }
 

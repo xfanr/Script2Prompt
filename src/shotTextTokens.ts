@@ -30,11 +30,19 @@ export function shotTextTokens(text: string, timing: ResolvedTimingSegment[], ch
 
   for (const { start: from, end: to } of parseFirstFrameText(text).ranges) {
     excluded.push({ from, to })
-    marks.push(
-      { from, to: from + 2, className: 'script-note-bracket' },
-      { from: from + 2, to: to - 2, className: 'script-note' },
-      { from: to - 2, to, className: 'script-note-bracket' },
-    )
+    marks.push({ from, to, className: 'script-note' })
+  }
+
+  const parentheses: { expected: string; from: number }[] = []
+  for (const match of text.matchAll(/[（）()]/gu)) {
+    const from = match.index
+    if (overlaps(from, from + 1)) continue
+    if (match[0] === '（' || match[0] === '(') {
+      parentheses.push({ from, expected: match[0] === '（' ? '）' : ')' })
+    } else if (parentheses.at(-1)?.expected === match[0]) {
+      const opening = parentheses.pop()!
+      marks.push({ from: opening.from, to: from + 1, className: 'script-parentheses' })
+    }
   }
 
   for (const segment of timing) {

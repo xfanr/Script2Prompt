@@ -7,8 +7,8 @@ export const shotColorRules = [
   { key: 'character-without-voice', label: '角色名（音色关闭、群像）', sample: '宾客', kind: 'fill', light: '#c8c9cc', dark: '#525457' },
   { key: 'voice-marker', label: 'OS / VO', sample: 'VO', kind: 'fill', light: '#f8e3c5', dark: '#533f20' },
   { key: 'phone-voice-marker', label: '手机 VO', sample: '手机VO（焦急）', kind: 'fill', light: '#f8e3c5', dark: '#533f20' },
-  { key: 'note-brackets', label: '注释 / 首帧括号', sample: '【【　】】', kind: 'fill', light: '#f8e3c5', dark: '#533f20' },
-  { key: 'note-text', label: '注释 / 首帧字色', sample: '拍摄备注', kind: 'text', light: '#909399', dark: '#a3a6ad' },
+  { key: 'parentheses-text', label: '括号字色', sample: '（看向门外）', kind: 'text', light: '#606266', dark: '#cfd3dc' },
+  { key: 'note-text', label: '注释字色', sample: '/* 拍摄备注 */', kind: 'text', light: '#909399', dark: '#a3a6ad' },
   { key: 'selection', label: '鼠标拖选底色', sample: '选中的文字', kind: 'fill', light: '#d8e6fd', dark: '#1c2a41' },
   { key: 'context', label: '分镜衔接底色', sample: '上一条分镜正文', kind: 'fill', light: '#ebedf0', dark: '#39393a' },
 ] as const
@@ -71,10 +71,12 @@ export function resolveShotColors(overrides: ShotColors): { light: Palette; dark
 
   // Keep the existing theme pairs. For edits, make the calculated dark colors readable.
   if (overrides['editor-text']) dark['editor-text'] = ensureDarkContrast(dark['editor-text'], '#525457', 'text')
-  if (overrides['note-text']) dark['note-text'] = ensureDarkContrast(dark['note-text'], '#533f20', 'text')
+  for (const key of ['parentheses-text', 'note-text'] as const) {
+    if (overrides[key]) dark[key] = ensureDarkContrast(dark[key], dark['editor-background'], 'text')
+  }
   for (const { key, kind } of shotColorRules) {
     if (overrides[key] && kind === 'fill') {
-      dark[key] = ensureDarkContrast(dark[key], dark[key === 'note-brackets' ? 'note-text' : 'editor-text'], 'fill')
+      dark[key] = ensureDarkContrast(dark[key], dark['editor-text'], 'fill')
     }
   }
   return { light, dark }

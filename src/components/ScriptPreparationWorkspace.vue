@@ -325,13 +325,19 @@
         </div>
       </main>
     </div>
-    <el-dialog v-model="characterImportVisible" title="导入角色" width="720px" align-center append-to-body class="app-modal" @closed="characterImportText = ''">
-      <el-input v-model="characterImportText" type="textarea" :rows="14" aria-label="人物小传" placeholder="苏禾（女主）&#10;沈家二小姐，冷静果决。&#10;&#10;陆远：男主，苏禾的学长。" />
+    <el-dialog v-model="characterImportVisible" title="导入角色" width="720px" align-center append-to-body class="app-modal"
+      @closed="characterImportText = ''; simpleCharacterImport = false">
+      <el-input v-model="characterImportText" type="textarea" :rows="14" :aria-label="simpleCharacterImport ? '角色姓名' : '人物小传'"
+        :placeholder="simpleCharacterImport ? '苏禾、陆远，王娇 沈曼曼' : '苏禾（女主）\n沈家二小姐，冷静果决。\n\n陆远：男主，苏禾的学长。'" />
       <div v-if="characterImportText.trim()" class="preparation-character-import-preview" aria-live="polite">
-        <span class="secondary">识别到 {{ biographyNames.length }} 个角色，可新增 {{ newBiographyNames.length }} 个主角</span>
-        <div><el-tag v-for="name in biographyNames" :key="name" :type="newBiographyNames.includes(name) ? 'primary' : 'info'">{{ name }}{{ newBiographyNames.includes(name) ? '' : '（已存在）' }}</el-tag></div>
+        <span class="secondary">识别到 {{ recognizedCharacterNames.length }} 个角色，可新增 {{ newCharacterNames.length }} 个主角</span>
+        <div><el-tag v-for="name in recognizedCharacterNames" :key="name" :type="newCharacterNames.includes(name) ? 'primary' : 'info'">{{ name }}{{ newCharacterNames.includes(name) ? '' : '（已存在）' }}</el-tag></div>
       </div>
-      <template #footer><el-button type="primary" round :disabled="!newBiographyNames.length" @click="importMainCharacters">导入角色</el-button></template>
+      <template #footer>
+        <el-button class="preparation-import-toggle" :icon="CharacterNameListIcon" text circle :bg="simpleCharacterImport"
+          :aria-pressed="simpleCharacterImport" aria-label="简易识别" title="简易识别" @click="simpleCharacterImport = !simpleCharacterImport" />
+        <el-button type="primary" round :disabled="!newCharacterNames.length" @click="importMainCharacters">导入角色</el-button>
+      </template>
     </el-dialog>
     <el-dialog v-model="importVisible" title="整段导入剧本" width="720px" align-center append-to-body class="app-modal">
       <el-input
@@ -342,7 +348,7 @@
         placeholder="第1集&#10;1-1 日 内 客厅&#10;人物：……"
       />
       <template #footer>
-        <el-button class="preparation-organize-toggle" :icon="OrganizeScriptIcon" text circle :bg="organizeOnImport" :aria-pressed="organizeOnImport" aria-label="自动整理正文" title="自动整理正文" @click="organizeOnImport = !organizeOnImport" />
+        <el-button class="preparation-import-toggle" :icon="OrganizeScriptIcon" text circle :bg="organizeOnImport" :aria-pressed="organizeOnImport" aria-label="自动整理正文" title="自动整理正文" @click="organizeOnImport = !organizeOnImport" />
         <el-button type="primary" round @click="analyze">识别分集</el-button>
       </template>
     </el-dialog>
@@ -364,10 +370,10 @@ import {
   DEFAULT_OUTFIT_NAME,
   sceneAssetKey,
 } from '../defaults'
-import { analyzeScript, initialUnitScene, legacyEpisodeUnits, outfitOptions, parseCharacterBiographies, preparationPending, preparationUnsplitShots, preparedShotTiming, setPreparedUnitScript, stripScriptMetadata } from '../scriptPreparation'
+import { analyzeScript, initialUnitScene, legacyEpisodeUnits, outfitOptions, parseCharacterBiographies, parseCharacterNames, preparationPending, preparationUnsplitShots, preparedShotTiming, setPreparedUnitScript, stripScriptMetadata } from '../scriptPreparation'
 import { normalizeSplitScriptText, organizeScriptText, splitBatchShotText } from '../episodeScript'
 import { detectCharacters } from '../prompt'
-import { HomeBackIcon, AddIcon, ArrowDown, Check, CloseIcon, Delete, DeleteThreeIcon, OrganizeScriptIcon, PreparationCharacterIcon, PreparationCharacterImportIcon, PreparationScriptImportIcon, PreparationShotIcon, WarningFilled, WriteIcon } from '../icons'
+import { HomeBackIcon, AddIcon, ArrowDown, CharacterNameListIcon, Check, CloseIcon, Delete, DeleteThreeIcon, OrganizeScriptIcon, PreparationCharacterIcon, PreparationCharacterImportIcon, PreparationScriptImportIcon, PreparationShotIcon, WarningFilled, WriteIcon } from '../icons'
 import AddOutfitButton from './AddOutfitButton.vue'
 import CharacterOutfitPicker from './CharacterOutfitPicker.vue'
 import CharacterUnitAssignment from './CharacterUnitAssignment.vue'
@@ -393,8 +399,9 @@ const importVisible = ref(false)
 const organizeOnImport = ref(true)
 const characterImportVisible = ref(false)
 const characterImportText = ref('')
-const biographyNames = computed(() => parseCharacterBiographies(characterImportText.value))
-const newBiographyNames = computed(() => biographyNames.value.filter(name => !batch.value.characters.some(character => character.name === name)))
+const simpleCharacterImport = ref(false)
+const recognizedCharacterNames = computed(() => simpleCharacterImport.value ? parseCharacterNames(characterImportText.value) : parseCharacterBiographies(characterImportText.value))
+const newCharacterNames = computed(() => recognizedCharacterNames.value.filter(name => !batch.value.characters.some(character => character.name === name)))
 const createUnitVisible = ref(false)
 const newUnitNumber = ref('')
 const newUnitInput = ref<InputInstance>()
@@ -622,7 +629,7 @@ function clearPreparation() {
 }
 
 function importMainCharacters() {
-  const names = newBiographyNames.value
+  const names = newCharacterNames.value
   batch.value.characters.push(...names.map(name => ({ ...createCharacterAsset(name, '', '', false), isMain: true, note: DEFAULT_OUTFIT_NAME })))
   characterImportVisible.value = false
   notify.success(`已添加 ${names.length} 个主角`)
@@ -894,7 +901,7 @@ function setShotOutfit(characterId: string, outfitId: string) {
 }
 .preparation-character-import-preview { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
 .preparation-character-import-preview > div { display: flex; max-height: 120px; flex-wrap: wrap; gap: 8px; overflow-y: auto; }
-.preparation-organize-toggle.el-button {
+.preparation-import-toggle.el-button {
   --el-button-hover-text-color: var(--el-text-color-regular);
   --el-button-hover-bg-color: var(--el-fill-color-dark);
   --el-button-active-text-color: var(--el-text-color-regular);
@@ -1324,7 +1331,7 @@ function setShotOutfit(characterId: string, outfitId: string) {
 .preparation-shot-preview-card:hover { background: var(--el-fill-color); }
 .preparation-shot-preview-card.selected { background: var(--el-color-primary-light-9); }
 .preparation-shot-preview-head { display: flex; height: 24px; flex-shrink: 0; align-items: center; gap: 8px; white-space: nowrap; }
-.preparation-shot-preview-number { color: var(--el-color-primary); font-weight: 600; }
+.preparation-shot-preview-number { color: var(--el-color-primary); font-family: var(--font-mono); font-weight: 600; }
 .preparation-shot-preview-meta { display: flex; min-width: 0; margin-inline-start: auto; align-items: center; gap: 6px; }
 .preparation-shot-preview-stat { overflow: hidden; color: var(--el-text-color-primary); font-weight: 600; text-overflow: ellipsis; }
 .preparation-shot-duration-warning { color: var(--el-color-warning); }

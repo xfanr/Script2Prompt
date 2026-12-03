@@ -1,8 +1,9 @@
 import { characterAppearance } from './sharedCharacters'
 import { createCharacterConfig } from './defaults'
 import { activePromptProfile } from './config'
-import { parseFirstFrameText } from './firstFrame'
+import { attachFirstFrameLineReferences, parseFirstFrameText } from './firstFrame'
 import { protectLiteralShotReferences, restoreLiteralShotReferences } from './shotBlocks'
+import { addPrecisionTimingLabels, outputShotTiming, precisionTimingLabel } from './precisionTiming'
 import type {
   CharacterConfig,
   CharacterAsset,
@@ -13,16 +14,6 @@ import type {
   Shot,
   UnitCharacter,
 } from './types'
-
-function firstFrameShotPrompt(content: string, estimatedSeconds = 30) {
-  const endSecond = Number.isFinite(estimatedSeconds)
-    ? Math.min(30, Math.max(1, Math.round(estimatedSeconds)))
-    : 30
-  return `00-01秒（景别只能使用远景）
-${content}
-
-01-${endSecond}秒（景别不限）`
-}
 
 type CharacterMatchCandidate = {
   name: string
@@ -137,18 +128,27 @@ export function mergeDetectedCharacters(
   return next
 }
 
+export function shotDetailSource(shot: Shot) {
+  const protectedText = protectLiteralShotReferences(shot.text, shot.inlineBlocks)
+  const source = shot.firstFrameMode ? attachFirstFrameLineReferences(protectedText) : protectedText
+  return shot.precisionTiming?.length ? addPrecisionTimingLabels(source, outputShotTiming(shot).rows) : source
+}
+
 export function composeShotDetail(
   globalConfig: GlobalConfig,
   shot: Shot,
   promptProfileId?: string,
-  estimatedSeconds?: number,
+  _estimatedSeconds?: number,
   characterAssets: CharacterAsset[] = [],
   referenceName?: string,
   referenceMode: ReferenceMode = globalConfig.prompt.referenceMode,
+  detailSource = shotDetailSource(shot),
 ) {
   const profile = activePromptProfile(globalConfig, promptProfileId)
-  const source = protectLiteralShotReferences(shot.text, shot.inlineBlocks)
-  const expandedText = source.replace(/\[([^\[\]\r\n]+)\]/g, (match, content: string, offset: number) => {
+  const names = referenceMode === 'basic'
+    ? []
+    : [...shot.characters.map((character) => character.name), ...characterAssets.map((character) => character.name)]
+  const formatDetail = (source: string) => formatShotDetailText(source.replace(/\[([^\[\]\r\n]+)\]/g, (match, content: string, offset: number) => {
     const name = content.trim()
     if (!name) return match
     const reference = prepareManualReferenceName(name, source.slice(0, offset))
@@ -156,17 +156,14 @@ export function composeShotDetail(
     const separator = stem.lastIndexOf('的')
     const shortName = separator > 0 && stem.slice(0, separator).trim() ? stem.slice(separator + 1).trim() : ''
     return `${shortName || name}[${reference}]`
-  })
-  const text = formatShotDetailText(expandedText, referenceMode === 'basic'
-    ? []
-    : [...shot.characters.map((character) => character.name), ...characterAssets.map((character) => character.name)])
-  const parsed = parseFirstFrameText(text)
-  const firstFrame = shot.firstFrameMode ? parsed : null
-  return restoreLiteralShotReferences(formatPromptReferences(joinPromptBlocks([
-    firstFrame ? firstFrameShotPrompt(firstFrame.content === '@' && referenceName && referenceMode !== 'basic' ? `[${referenceName}]` : firstFrame.content, estimatedSeconds) : '',
-    profile.shotPrefix,
-    parsed.detailText,
-  ])))
+  }), names)
+  const parsed = parseFirstFrameText(formatDetail(detailSource))
+  const detailText = shot.precisionTiming?.length ? parsed.detailText.replace(/\n(?:[^\S\n]*\n)+/gu, '\n') : parsed.detailText
+  const body = joinPromptBlocks([profile.shotPrefix, detailText])
+  const frame = shot.firstFrameMode ? parseFirstFrameText(protectLiteralShotReferences(shot.text, shot.inlineBlocks), true).content : ''
+  const frameContent = frame === '@' && referenceName && referenceMode !== 'basic' ? `[${referenceName}]` : formatDetail(frame)
+  const firstFrame = shot.firstFrameMode ? `${precisionTimingLabel(outputShotTiming(shot).firstFrame)}远景，${frameContent}` : ''
+  return restoreLiteralShotReferences(formatPromptReferences([firstFrame, body].filter(Boolean).join('\n')))
 }
 
 export function composePrompt(
@@ -180,6 +177,7 @@ export function composePrompt(
   appearanceReferencePrefix = '',
   episodeId = '',
   unitCharacters: UnitCharacter[] = [],
+  detailSource?: string,
 ) {
   const profile = activePromptProfile(globalConfig, promptProfileId)
   const characterCount = shot.characters.filter((character) => character.name.trim()).length
@@ -197,7 +195,7 @@ export function composePrompt(
 
   return [
     ...sections.map(([title, content]) => `${title}\n${formatPromptReferences(content)}`),
-    `三、分镜详情\n${composeShotDetail(globalConfig, shot, promptProfileId, estimatedSeconds, characterAssets, referenceName, referenceMode)}`,
+    `三、分镜详情\n${composeShotDetail(globalConfig, shot, promptProfileId, estimatedSeconds, characterAssets, referenceName, referenceMode, detailSource)}`,
   ].join('\n\n')
 }
 

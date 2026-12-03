@@ -41,6 +41,10 @@ export function setPreparedUnitScript(unit: PreparedUnit, text: string, pool = u
   })
 }
 
+export function parseCharacterNames(text: string): string[] {
+  return [...new Set(text.split(/[、；，;,\s]+/).filter(Boolean))]
+}
+
 export function parseCharacterBiographies(text: string): string[] {
   const lines = text.normalize('NFKC').replace(/\r\n?/g, '\n')
     .replace(/&#(?:x20|32|160);|&nbsp;/gi, ' ').replace(/\\[ \t]*(?=\n|$)/g, '')
@@ -724,6 +728,7 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
           }
         })
         const timingNames = [...nameMap.keys(), ...shot.characters.map(c => c.name)]
+        if (previous?.text !== shot.text) shot.precisionTiming = undefined
         shot.inlineBlocks = previous?.text === shot.text && previous.inlineBlocks
           ? previous.inlineBlocks
           : identifyShotDialogueBlocks(shot.text, timingNames, shot.timingSegments, shot.firstFrameMode)

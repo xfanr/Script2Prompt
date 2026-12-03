@@ -2,7 +2,7 @@ import { normalizeDialogueReplacementRules } from './dialogue'
 import { createId, createReviewNotePrefixOption, DEFAULT_ENSEMBLE_APPEARANCE_TEMPLATE, normalizeReviewNotePrefixOptions } from './defaults'
 import { mergeContactPersonOptions } from './episodeContacts'
 import { normalizeShotColors } from './shotAppearance'
-import type { ContactPersonOption, DialogueReplacementRule, EnsembleAppearanceTemplate, GlobalConfig, PromptProfile, ReferenceMode, ReviewNotePrefixOption } from './types'
+import type { ContactPersonOption, DialogueReplacementRule, EnsembleAppearanceTemplate, GlobalConfig, PromptProfile, ReferenceMode, ReviewNotePrefixOption, ShotPreset } from './types'
 
 const RUNTIME_CONFIG_SCHEMA_VERSION = 1
 const RUNTIME_CONFIG_CACHE_KEY = 'script2prompt.runtimeDefaultConfig.v1'
@@ -87,6 +87,7 @@ export function normalizeGlobalConfig(value: unknown): GlobalConfig | null {
   const reviewNotePrefixOptions = normalizeReviewOptions(value.dataCollection.reviewNotePrefixOptions)
   const contactPersonOptions = normalizeContactOptions(value.dataCollection.contactPersonOptions)
   const replacementRules = normalizeDialogueRules(value.dialogueExtraction.replacementRules)
+  const shotPresets = normalizeShotPresets(value.shotPresets)
 
   if (
     !durationRange
@@ -96,6 +97,7 @@ export function normalizeGlobalConfig(value: unknown): GlobalConfig | null {
     || !reviewNotePrefixOptions
     || !contactPersonOptions
     || !replacementRules
+    || !shotPresets
   ) {
     return null
   }
@@ -122,6 +124,7 @@ export function normalizeGlobalConfig(value: unknown): GlobalConfig | null {
     appearance: {
       shotColors: normalizeShotColors(isRecord(value.appearance) ? value.appearance.shotColors : undefined),
     },
+    shotPresets,
   }
 }
 
@@ -242,6 +245,7 @@ export function migrateLegacyGlobalConfig(
       replacementRules: dialogueRules,
     },
     appearance: { shotColors: { ...fallback.appearance.shotColors } },
+    shotPresets: fallback.shotPresets.map(preset => ({ ...preset })),
   }
 }
 
@@ -257,6 +261,9 @@ export function mergeGlobalConfigs(current: GlobalConfig, imported: GlobalConfig
     if (!result.prompt.ensembleAppearanceTemplates.some((existing) => existing.id === template.id || existing.name === template.name)) {
       result.prompt.ensembleAppearanceTemplates.push({ ...template })
     }
+  })
+  imported.shotPresets.forEach((preset) => {
+    if (!result.shotPresets.some(existing => existing.id === preset.id)) result.shotPresets.push({ ...preset })
   })
 
   result.dataCollection.contactPersonOptions = mergeContactPersonOptions(
@@ -397,6 +404,21 @@ function normalizeContactOptions(value: unknown): ContactPersonOption[] | null {
   }
   return new Set(options.map((option) => option.id)).size === options.length
     && new Set(options.map((option) => option.label)).size === options.length ? options : null
+}
+
+function normalizeShotPresets(value: unknown): ShotPreset[] | null {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) return null
+
+  const presets: ShotPreset[] = []
+  for (const item of value) {
+    if (!isRecord(item)) return null
+    const id = normalizedRequiredString(item.id)
+    const title = normalizedRequiredString(item.title)
+    if (!id || !title || typeof item.content !== 'string' || !item.content.trim() || typeof item.showOnHome !== 'boolean') return null
+    presets.push({ id, title, content: item.content.replace(/\r\n?/g, '\n'), showOnHome: item.showOnHome })
+  }
+  return new Set(presets.map(preset => preset.id)).size === presets.length ? presets : null
 }
 
 function normalizeDialogueRules(value: unknown): DialogueReplacementRule[] | null {

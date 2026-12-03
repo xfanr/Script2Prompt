@@ -1,20 +1,20 @@
 @font-face {
-  font-family: "ZSFT-dq";
-  src: url("https://fontsapi.zeoseven.com/dq/bold.woff2") format("woff2");
+  font-family: "Mountains of Christmas";
+  src: url("./assets/mountains-of-christmas-bold.woff2") format("woff2");
   font-style: normal;
   font-weight: 700;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "ZSFT-dq";
-  src: url("https://fontsapi.zeoseven.com/dq/main.woff2") format("woff2");
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
+  font-family: "Consolas Latin";
+  src: local("Consolas");
+  unicode-range: U+0030-0039, U+0041-005A, U+0061-007A;
 }
 
 html:root {
+  --font-ui: "Microsoft YaHei UI", "Noto Sans SC", "PingFang SC", sans-serif;
+  --font-mono: Consolas, ui-monospace, monospace;
   --el-color-primary-rgb: 58, 131, 247;
   --el-color-primary: #3a83f7;
   --el-color-primary-light-3: #75a8f9;
@@ -36,7 +36,7 @@ html:root {
   --header-icon-gradient-end: var(--el-color-primary-light-3);
   color: #1f2a44;
   background: var(--el-bg-color-page);
-  font-family: "Microsoft YaHei UI", "Noto Sans SC", "PingFang SC", sans-serif;
+  font-family: var(--font-ui);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
@@ -602,6 +602,39 @@ html.dark .el-overlay {
 }
 .episode-manager-row .sidebar-row-action-button > .el-icon { margin: 0; }
 
+.episode-unfinished-badge.el-badge {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+.episode-unfinished-badge .el-badge__content.is-fixed {
+  right: 0;
+  transform: translate(35%, -55%);
+  pointer-events: none;
+}
+
+.episode-badge-action.el-badge__content {
+  padding: 0;
+}
+
+.episode-unfinished-badge .episode-badge-action.is-fixed {
+  pointer-events: auto;
+}
+
+.episode-badge-action > button {
+  display: inline-flex;
+  height: 100%;
+  align-items: center;
+  padding: 0 6px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
 .material-sidebar-title {
   margin-bottom: 18px;
   color: var(--el-text-color-primary);
@@ -784,19 +817,21 @@ html.dark .sidebar {
   margin-right: 16px;
 }
 
-.brand-tools {
+.brand-tools,
+.script-title-stats {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 0;
-  justify-self: end;
   padding: 1px;
   border: 1px solid var(--el-border-color);
   border-radius: 999px;
   background: var(--el-fill-color-light);
 }
 
-.brand-tools > .el-divider--vertical {
+.brand-tools { justify-self: end; }
+
+.brand-tools > .el-divider--vertical,
+.script-title-stats > .el-divider--vertical {
   margin: 0;
 }
 
@@ -879,6 +914,16 @@ html.dark .episode-panel {
   margin-left: 0;
 }
 
+.el-notification.app-notification {
+  inset-inline: 0;
+  margin-inline: auto;
+  max-width: calc(100% - 32px);
+}
+
+.app-notification.el-notification-fade-enter-from {
+  transform: translateY(-12px);
+}
+
 .el-notification__content {
   white-space: pre-line;
 }
@@ -945,7 +990,8 @@ html.dark .episode-panel {
   text-overflow: ellipsis;
 }
 
-.stage-page-title > .el-dropdown {
+.stage-page-title > .el-dropdown,
+.stage-page-title > .episode-unfinished-badge > .el-dropdown {
   font-size: inherit;
 }
 
@@ -1113,14 +1159,48 @@ html.dark .episode-panel {
   font-size: 16px;
 }
 
+.shot-view-status.el-badge,
 .shot-view-index {
   display: inline-flex;
   width: 100%;
   height: 100%;
   align-items: center;
   justify-content: center;
+  font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 700;
+}
+
+.shot-view-status .el-badge__content.is-fixed.is-dot {
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
+  transform: none;
+}
+
+.shot-view-badge-action {
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.completion-indicator > .el-badge__content:is(.el-zoom-in-center-enter-active, .el-zoom-in-center-leave-active) {
+  transition: opacity 160ms ease, scale 160ms ease;
+}
+
+.completion-indicator > .el-badge__content:is(.el-zoom-in-center-enter-from, .el-zoom-in-center-leave-to) {
+  opacity: 0;
+  scale: 0.72;
+}
+
+.completion-indicator > .el-badge__content.el-zoom-in-center-leave-active {
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .completion-indicator > .el-badge__content:is(.el-zoom-in-center-enter-active, .el-zoom-in-center-leave-active) {
+    transition: none;
+  }
 }
 
 .material-management-scrollbar {
@@ -1275,35 +1355,36 @@ html.dark .episode-panel {
 
 .material-episode-filter .el-icon { flex: none; }
 
-.shot-insert-tabs.el-segmented {
+.shot-popover-segmented.el-segmented {
   --el-segmented-bg-color: var(--el-fill-color);
   --el-segmented-color: var(--el-text-color-secondary);
   --el-segmented-item-selected-color: var(--el-text-color-primary);
   --el-segmented-item-selected-bg-color: var(--el-bg-color);
   min-height: 0;
   flex: none;
-  margin-bottom: 8px;
   padding: 2px;
   border-radius: var(--el-border-radius-round);
   font-size: var(--el-font-size-base);
 }
 
-.shot-insert-tabs.el-segmented .el-segmented__item {
+.shot-popover-segmented.el-segmented .el-segmented__item {
   height: 24px;
   justify-content: center;
   padding: 0;
   border-radius: var(--el-border-radius-round);
 }
 
-.shot-insert-tabs .el-segmented__item-label {
+.shot-popover-segmented .el-segmented__item-label {
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.shot-insert-tabs.el-segmented .el-segmented__item-selected {
+.shot-popover-segmented.el-segmented .el-segmented__item-selected {
   border-radius: var(--el-border-radius-round);
   box-shadow: var(--el-box-shadow-lighter);
 }
+
+.shot-insert-tabs { margin-bottom: 8px; }
 
 .shot-insert-search.el-input {
   --el-input-height: 28px;
@@ -1981,6 +2062,7 @@ html.dark .episode-panel {
   margin-right: 8px;
   gap: 8px;
   color: var(--el-color-primary);
+  font-family: var(--font-mono);
   font-size: 18px;
   font-weight: 900;
   line-height: 24px;
@@ -1996,7 +2078,7 @@ html.dark .episode-panel {
   justify-content: center;
   align-self: center;
   color: var(--el-text-color-primary);
-  font-family: "ZSFT-dq", "Microsoft YaHei UI", "Noto Sans SC", "PingFang SC", sans-serif;
+  font-family: "Mountains of Christmas", var(--font-ui);
   font-size: 50px;
   font-weight: 700;
   line-height: 1;
@@ -2019,6 +2101,8 @@ html.dark .episode-panel {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
+  margin-inline-end: -8px;
+  padding: 8px 8px 8px 16px;
   gap: 8px;
   opacity: 0;
 }
@@ -2067,8 +2151,8 @@ html.dark .episode-panel {
 
 .script-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
 }
 
@@ -2103,19 +2187,30 @@ html.dark .episode-panel {
 
 
 .script-title-stats {
-  display: inline-flex;
-  flex: 0 0 auto;
-  width: auto;
+  margin-inline-start: auto;
 }
 
-.script-title-stats .el-tag {
-  width: auto;
-  justify-content: center;
-  font-weight: 400;
+.shot-precision-toggle.el-button {
+  width: 28px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border-radius: 999px 0 0 999px;
+  font-size: 16px;
 }
 
-.shot-mode-trigger {
-  cursor: pointer;
+.shot-mode-trigger.el-button {
+  justify-content: flex-end;
+  height: 24px;
+  overflow: hidden;
+  margin: 0;
+  padding: 0 10px;
+  border-radius: 0 999px 999px 0;
+  font-family: var(--font-mono);
+  font-size: var(--el-font-size-small);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .script-editor-layout {
@@ -2172,6 +2267,7 @@ html.dark .episode-panel {
 }
 
 .script-input-wrap {
+  font-family: "Consolas Latin", var(--font-ui);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -2290,6 +2386,7 @@ html.dark .episode-panel {
 
 .shot-editor-token-icon {
   flex: 0 0 auto;
+  align-self: center;
   opacity: 0.5;
 }
 
@@ -2306,8 +2403,13 @@ html.dark .episode-panel {
   background: var(--shot-color-manual-reference, var(--el-color-warning-light-9));
 }
 
-.shot-editor-token.manual-reference.is-selected {
-  border-color: var(--el-color-warning);
+.shot-editor-token.precision-timing-token {
+  margin-inline-end: 0;
+  background: var(--el-fill-color);
+}
+
+.shot-editor-token.precision-timing-token:not([data-precision-line]) {
+  cursor: text;
 }
 
 .shot-editor-token.is-dialogue {
@@ -2342,35 +2444,17 @@ html.dark .episode-panel {
   background: var(--shot-color-phone-voice-marker, var(--el-color-warning-light-7));
 }
 
-.shot-text-editor .script-note,
-.shot-text-editor .script-note-bracket {
-  color: var(--shot-color-note-text, var(--el-text-color-secondary));
+.shot-text-editor .script-parentheses {
+  color: var(--shot-color-parentheses-text, var(--el-text-color-regular));
 }
 
-.shot-text-editor .script-note-bracket {
-  background: var(--shot-color-note-brackets, var(--el-color-warning-light-7));
+.shot-text-editor .script-note {
+  color: var(--shot-color-note-text, var(--el-text-color-secondary));
 }
 
 .shot-token-popover.el-popover {
   min-width: 0;
   border-radius: 12px;
-}
-
-.shot-token-popover-label {
-  display: block;
-  margin-bottom: 8px;
-  color: var(--el-text-color-primary);
-}
-
-.shot-dialogue-timing {
-  margin: 10px 0 8px;
-}
-
-.shot-token-popover-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 12px;
 }
 
 .shot-token-options {
@@ -2382,6 +2466,10 @@ html.dark .episode-panel {
 
 .shot-insert-options {
   margin-top: 6px;
+}
+
+.shot-insert-more[aria-expanded='true'] .el-icon {
+  transform: rotate(180deg);
 }
 
 .shot-token-options button {
@@ -2423,65 +2511,6 @@ html.dark .episode-panel {
   width: 1px;
   height: 1px;
   pointer-events: none;
-}
-
-.timing-config-popover.el-popper {
-  max-width: calc(100vw - 24px);
-  padding: 16px 24px;
-}
-
-.timing-config-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.timing-config-heading {
-  display: flex;
-  min-width: 0;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.timing-config-heading span {
-  flex: 0 0 auto;
-  color: var(--el-text-color-primary);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.timing-config-heading em {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-  font-style: normal;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.timing-config-row {
-  display: grid;
-  grid-template-columns: 58px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-}
-
-.timing-config-row .el-segmented {
-  min-width: 0;
-}
-
-.timing-config-result {
-  padding: 7px 10px;
-  border-radius: var(--el-border-radius-base);
-  color: var(--el-color-primary);
-  background: var(--el-color-primary-light-9);
-  font-size: 12px;
-  font-weight: 700;
-  text-align: center;
 }
 
 .timing-summary-lines {
@@ -3924,6 +3953,23 @@ html.dark .episode-panel {
   gap: 8px;
 }
 
+.shot-preset-form {
+  padding-block: 12px;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.shot-preset-title-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.shot-preset-form .el-form-item {
+  margin-bottom: 0;
+}
+
 .dialogue-rule-row,
 .review-note-prefix-option-row,
 .contact-person-option-row {
@@ -4378,6 +4424,7 @@ html.dark .episode-panel {
 
 .batch-shot-index {
   color: var(--el-color-primary);
+  font-family: var(--font-mono);
   font-weight: 900;
 }
 
@@ -4462,6 +4509,10 @@ html.dark .episode-panel {
     min-height: 64px;
   }
 
+  .shot-row.is-viewport-placeholder:not(.is-collapsed) {
+    min-height: var(--shot-placeholder-height, 420px);
+  }
+
   .shot-grid {
     grid-template-columns: 1fr;
     height: auto;
@@ -4526,15 +4577,13 @@ html.dark .episode-panel {
 }
 
 .material-management-actions .el-button,
-.shot-meta .el-tag,
-.script-title-stats .el-tag {
+.shot-meta .el-tag {
   transition: none !important;
   animation: none !important;
 }
 
 .material-management-actions .el-button *,
-.shot-meta .el-tag *,
-.script-title-stats .el-tag * {
+.shot-meta .el-tag * {
   transition: none !important;
   animation: none !important;
 }

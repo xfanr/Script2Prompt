@@ -68,11 +68,19 @@ export interface DialogueExtractionConfig {
   replacementRules: DialogueReplacementRule[]
 }
 
+export interface ShotPreset {
+  id: string
+  title: string
+  content: string
+  showOnHome: boolean
+}
+
 export interface GlobalConfig {
   prompt: PromptConfig
   dataCollection: DataCollectionConfig
   dialogueExtraction: DialogueExtractionConfig
   appearance: { shotColors: ShotColors }
+  shotPresets: ShotPreset[]
 }
 
 export interface SceneConfig {
@@ -212,6 +220,12 @@ export type ShotInlineBlock = { from: number; to: number } & (
   { kind: 'dialogue'; speechRate: DialogueSpeechRate } | { kind: 'reference' }
 )
 
+export interface ShotTimeBlock {
+  /** Null anchors the time block to the first frame. */
+  lineStart: number | null
+  tenths: number
+}
+
 export interface Shot {
   unitId?: string | null
   id: string
@@ -232,6 +246,7 @@ export interface Shot {
   characters: CharacterConfig[]
   timingSegments: ShotTimingSegment[]
   inlineBlocks?: ShotInlineBlock[]
+  precisionTiming?: ShotTimeBlock[]
   status: CompletionStatus
   review: PromptReview
   pendingDetection: PendingDetection | null

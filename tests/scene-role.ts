@@ -52,6 +52,25 @@ export async function runSceneRoleTests() {
     const imported = assembleDataFiles(buildDataFiles(state)).episodes[0].shots[0]
     assert(imported.scenes.length === 1 && imported.scenes[0].name === 'Office' && !imported.usePositionReference, 'data-file import did not preserve scene configuration')
   })
+  await test('Precision timing settings survive storage and portable data normalization', async () => {
+    const stored = createInitialState(config)
+    const current = stored.episodes[0].shots[0]
+    current.text = '门打开。\n走进室内。'
+    current.precisionTiming = [{ lineStart: 5, tenths: 17 }]
+    const repository = new LocalRepository(new MemoryStorage(), testDatabaseName())
+    await repository.save(stored)
+    for (const loaded of [await repository.load(config), normalizeAppState(assembleDataFiles(buildDataFiles(stored), stored), config)]) {
+      const result = loaded.episodes[0].shots[0]
+      assert(result.text === current.text, 'raw source changed during migration')
+      assert(JSON.stringify(result.precisionTiming) === '[{"lineStart":5,"tenths":17}]', 'stored timing did not stay attached to its line')
+    }
+    for (const enabled of [false, true]) {
+      Object.assign(current, { precisionTiming: { enabled, overrides: [{ lineStart: 5, tenths: 17 }] } })
+      const migrated = normalizeAppState(stored, config).episodes[0].shots[0]
+      const expected = [...(enabled ? [{ lineStart: 0, tenths: 20 }] : []), { lineStart: 5, tenths: 17 }]
+      assert(JSON.stringify(migrated.precisionTiming) === JSON.stringify(expected), 'legacy timing did not retain the configured durations')
+    }
+  })
   await test('Disabled positioning adds the scene time and name reference and preserves existing scene state', async () => {
     const text = composeSceneSettings({ ...shot, scenes: [selected] })
     assert(text.includes('深夜，室外，Office，Rain [深夜·Office] ') && !text.includes('多角色位置参考'), 'scene reference or state incorrect')
@@ -75,7 +94,7 @@ export async function runSceneRoleTests() {
       if (mode === 'basic') assert(!text.includes('[民政局门口'), 'basic mode added brackets')
       assert(!text.includes('多角色位置参考'), mode + ': position reference remains')
       assert(!text.includes('[室外') && !text.includes('[白天·室外'), 'space added to scene reference name')
-      assert(mode === 'basic' ? text.includes('\n@\n') : text.includes(`\n [5-6.png] \n`), 'first frame affected by positioning switch')
+      assert(text.includes(`分镜1：0.5秒，远景，${mode === 'basic' ? '@' : ' [5-6.png] '}\n`), 'first frame affected by positioning switch')
     }
     current.usePositionReference = true
     const text = composePrompt(config, current, undefined, 8, [], '5-6')
@@ -133,7 +152,7 @@ export async function runSceneRoleTests() {
     const detail = composeShotDetail(config, current, undefined, 8, [], referenceName)
     const full = composePrompt(config, current, undefined, 8, [], referenceName)
     assert(full.includes('多角色位置参考 [5-3-4.png] '), 'selected position reference missing')
-    assert(detail.includes('\n [5-3-4.png] \n') && full.endsWith(`三、分镜详情\n${detail}`), 'first-frame reference or shared detail mismatch')
+    assert(detail.startsWith('分镜1：0.5秒，远景， [5-3-4.png] \n正文@') && full.endsWith(`三、分镜详情\n${detail}`), 'first-frame reference or shared detail mismatch')
     assert(detail.endsWith('正文@') && current.text === '【【@】】\n正文@', 'custom at sign or source changed')
     current.referenceShotNumber = 8
     episode.shots[0].referenceShotNumber = 8
@@ -197,7 +216,7 @@ export async function runSceneRoleTests() {
     assert(reference === '4-2-2', 'cross-episode source numbering incorrect')
     const full = composePrompt(config, current.shots[0], undefined, 8, [], reference, 'detailed')
     const detail = composeShotDetail(config, current.shots[0], undefined, 8, [], reference, 'detailed')
-    assert(full.includes('多角色位置参考 [4-2-2.png] ') && detail.includes('\n [4-2-2.png] \n'), 'copy and preview reference mismatch')
+    assert(full.includes('多角色位置参考 [4-2-2.png] ') && detail.startsWith('分镜1：0.5秒，远景， [4-2-2.png] \n'), 'copy and preview reference mismatch')
     const basic = composePrompt(config, current.shots[0], undefined, 8, [], reference, 'basic')
     assert(basic.includes('多角色位置参考@') && !basic.includes('[4-2-2'), 'basic mode no longer uses @')
     assert(source.shots.every(shot => shot.referenceShotNumber === null), 'source data changed')

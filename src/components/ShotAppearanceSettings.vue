@@ -47,9 +47,8 @@ function updateColor(rule: ColorRule, color: string | null) {
 
 function sampleStyle(rule: ColorRule, theme: 'light' | 'dark') {
   const palette = colors.value[theme]
-  const note = rule.key === 'note-text' || rule.key === 'note-brackets'
   return {
-    color: rule.kind === 'text' ? palette[rule.key] : palette[note ? 'note-text' : 'editor-text'],
+    color: rule.kind === 'text' ? palette[rule.key] : palette['editor-text'],
     backgroundColor: rule.kind === 'fill' ? palette[rule.key] : palette['editor-background'],
   }
 }

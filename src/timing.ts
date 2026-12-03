@@ -62,8 +62,8 @@ interface ParsedTimingSegment {
   speechRate?: DialogueSpeechRate
 }
 
-export function parseTimingSegments(text: string, characterNames: string[], _firstFrameMode = false, blocks?: ShotInlineBlock[]): ParsedTimingSegment[] {
-  const annotations = parseFirstFrameText(text)
+export function parseTimingSegments(text: string, characterNames: string[], firstFrameMode = false, blocks?: ShotInlineBlock[]): ParsedTimingSegment[] {
+  const annotations = parseFirstFrameText(text, firstFrameMode, blocks)
   text = annotations.timingText
   const names = normalizeCharacterNames(characterNames)
   const voiceMarker = '(?:[oO][sS]|[vV][oO])'
@@ -171,9 +171,7 @@ function normalizeDialogueSegment(value: Partial<DialogueTimingSegment>, sourceT
 
 function normalizeActionSegment(value: Partial<ActionTimingSegment>, sourceText = ''): ActionTimingSegment {
   const shotCount = Number.isInteger(value.shotCount) ? Math.min(5, Math.max(1, Number(value.shotCount))) : 1
-  const secondsPerShot = value.mode === 'sync' || value.secondsPerShot === 0 ? 0 : Number.isInteger(value.secondsPerShot)
-    ? Math.min(5, Math.max(2, Number(value.secondsPerShot)))
-    : 2
+  const secondsPerShot = value.mode === 'sync' ? 0 : value.secondsPerShot ?? 2
   return {
     id: typeof value.id === 'string' && value.id ? value.id : createTimingSegmentId('action'),
     kind: 'action',
@@ -191,7 +189,11 @@ export function normalizeTimingSegments(value: unknown): ShotTimingSegment[] {
     if (!segment || typeof segment !== 'object') return
     const candidate = segment as Partial<ShotTimingSegment>
     if (candidate.kind === 'dialogue') normalized.push(normalizeDialogueSegment(candidate as Partial<DialogueTimingSegment>))
-    if (candidate.kind === 'action') normalized.push(normalizeActionSegment(candidate as Partial<ActionTimingSegment>))
+    if (candidate.kind === 'action') {
+      const action = candidate as Partial<ActionTimingSegment>
+      const seconds = action.secondsPerShot
+      normalized.push(normalizeActionSegment({ ...action, secondsPerShot: typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined }))
+    }
   })
   return normalized
 }
@@ -203,7 +205,10 @@ export function reconcileTimingSegments(
   firstFrameMode = false,
   blocks?: ShotInlineBlock[],
 ): ShotTimingSegment[] {
-  const parsed = parseTimingSegments(text, characterNames, firstFrameMode, blocks)
+  return reconcileParsedTimingSegments(parseTimingSegments(text, characterNames, firstFrameMode, blocks), existingValue)
+}
+
+function reconcileParsedTimingSegments(parsed: ParsedTimingSegment[], existingValue: unknown): ShotTimingSegment[] {
   const existing = normalizeTimingSegments(existingValue)
   const used = new Set<number>()
   const matches = new Map<number, ShotTimingSegment>()
@@ -252,7 +257,7 @@ export function resolveTimingSegments(
   blocks?: ShotInlineBlock[],
 ): ResolvedTimingSegment[] {
   const parsed = parseTimingSegments(text, characterNames, firstFrameMode, blocks)
-  const configs = reconcileTimingSegments(text, characterNames, existingValue, firstFrameMode, blocks)
+  const configs = reconcileParsedTimingSegments(parsed, existingValue)
   return parsed.map((segment, index) => ({
     ...segment,
     id: configs[index].id,
@@ -339,7 +344,7 @@ export function analyzeTimingRange(
   firstFrameMode = false,
   blocks?: ShotInlineBlock[],
 ): TimingAnalysis {
-  const timingText = parseFirstFrameText(text).timingText
+  const timingText = parseFirstFrameText(text, firstFrameMode, blocks).timingText
   const start = Math.max(0, Math.min(text.length, rangeStart))
   const end = Math.max(start, Math.min(text.length, rangeEnd))
   const analysis = createEmptyTimingAnalysis()

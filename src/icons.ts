@@ -1,10 +1,10 @@
 import { defineComponent, h, type Component } from 'vue'
 import {
-  AddFour, Attention, Baby, CategoryManagement, CheckOne, CheckSmall, CircleRightUp, CityOne,
+  AddFour, Attention, Baby, CategoryManagement, CheckCorrect, CheckOne, CheckSmall, CircleRightUp, CityOne,
   Close as ParkClose, CloseSmall, Copy, Creative, Crown, DataArrival, Delete as ParkDelete, DeleteThree, Down, DownloadTwo,
-  ExpandDown, FileMusic as ParkFileMusic, FileRemoval, FileSuccess as ParkFileSuccess, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Lightning, Local, Logout, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
+  ExpandDown, FileMusic as ParkFileMusic, FileRemoval, FileSuccess as ParkFileSuccess, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Lightning, ListView, Local, Logout, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
   FolderConversion as ParkFolderConversion, Peoples, PlaybackProgress, Plus as ParkPlus, PreviewOpen, ReduceUser, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingTwo,
-  Slide, SlideTwo, SortTwo, SplitTurnDownRight as ParkSplitTurnDownRight, Star as ParkStar, SubtractSelection, SubtractSelectionOne, SunOne, Switch as ParkSwitch, Sync,
+  Slide, SlideTwo, SortTwo, SplitTurnDownRight as ParkSplitTurnDownRight, Star as ParkStar, StopwatchStart, SubtractSelection, SubtractSelectionOne, SunOne, Switch as ParkSwitch, Sync,
   UploadTwo, User as ParkUser, VipOne, Voice, VoiceOff, Wallet, Write,
 } from '@icon-park/vue-next'
 import '@icon-park/vue-next/styles/index.css'
@@ -29,7 +29,9 @@ export const HomeBackIcon = icon(Logout)
 export const PointBalanceIcon = icon(Lightning, 'filled', headerIconFill)
 export const CategoryManagementIcon = icon(CategoryManagement)
 export const OrganizeScriptIcon = icon(FormatBrush)
+export const CharacterNameListIcon = icon(ListView)
 export const Check = icon(CheckSmall)
+export const CheckCorrectIcon = icon(CheckCorrect)
 export const CircleCheckFilled = icon(CheckOne, 'filled')
 export const Close = icon(CloseSmall)
 export const CloseBold = icon(CloseSmall)
@@ -90,7 +92,7 @@ export const ShotTabIcon = icon(PlaybackProgress)
 export const Sort = icon(SortTwo)
 export const SplitTurnDownRight = icon(ParkSplitTurnDownRight)
 export const Star = icon(ParkStar)
-export const StarFilled = icon(ParkStar, 'filled')
+export const PrecisionTimingIcon = icon(StopwatchStart)
 export const PreviousEpisodeUnit = icon(SubtractSelectionOne)
 export const NextEpisodeUnit = icon(SubtractSelection)
 export const Sunny = icon(SunOne)

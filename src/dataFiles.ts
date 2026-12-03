@@ -137,6 +137,7 @@ export function mergeDownloadedFiles(local: AppState, downloaded: Map<string, Da
         globalConfig.dataCollection.contactPersonOptions = local.globalConfig.dataCollection.contactPersonOptions.map((option) => ({ ...option }))
       }
       globalConfig.appearance ??= { shotColors: { ...local.globalConfig.appearance.shotColors } }
+      globalConfig.shotPresets ??= local.globalConfig.shotPresets.map(preset => ({ ...preset }))
       files.set(path, { ...file, globalConfig })
     } else {
       files.set(path, file)

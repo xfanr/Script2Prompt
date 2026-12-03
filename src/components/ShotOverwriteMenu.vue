@@ -1,5 +1,5 @@
 <template>
-  <el-popover v-model:visible="visible" trigger="click" placement="bottom-end" :width="300" popper-class="shot-overwrite-popover" :disabled="disabled">
+  <el-popover v-model:visible="visible" trigger="click" placement="bottom-end" :width="300" popper-class="shot-overwrite-popover" :disabled="disabled" :persistent="false">
     <template #reference><slot /></template>
     <div class="shot-overwrite-header"><el-checkbox v-model="expanded">相邻集数</el-checkbox></div>
     <el-checkbox-group v-model="selected" class="shot-overwrite-list">

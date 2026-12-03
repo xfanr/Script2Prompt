@@ -1,8 +1,9 @@
 import { normalizeGlobalConfig } from '../src/config'
 import { createCharacterAsset, createCharacterConfig, createShot } from '../src/defaults'
 import { composePrompt, composeShotDetail, findPhoneVoiceMatches, formatPhoneVoiceText, formatShotDetailText } from '../src/prompt'
+import { generateShotTimeBlocks, normalizePrecisionTiming, outputShotTiming, precisionTimingLabel, precisionTimingRows } from '../src/precisionTiming'
 import { shotTextTokens } from '../src/shotTextTokens'
-import { identifyShotDialogueBlocks, resolveTimingSegments } from '../src/timing'
+import { analyzeTimingRange, identifyShotDialogueBlocks, normalizeTimingSegments, resolveTimingSegments } from '../src/timing'
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
@@ -63,7 +64,7 @@ export async function runVoiceMarkerTests() {
     assert(findPhoneVoiceMatches('手机VO\n手机vo(焦急)\nVO').map((match) => match[0]).join('/') === '手机VO/手机vo(焦急)', 'phone highlight matching changed')
   })
   test('Inline script tokens preserve raw ranges and keep a whole dialogue together', () => {
-    const text = '林晚拿着[雨伞]。【【[首帧]林晚】】\n林晚VO：「请陆远拿[钥匙]。」\n陆远回头。'
+    const text = '林晚拿着[雨伞]。/*[注释]林晚*/\n林晚VO：「请陆远拿[钥匙]。」\n陆远回头。'
     const characters = [{ name: '林晚', includeVoice: true }, { name: '陆远', includeVoice: false }]
     const { marks, tokens } = shotTextTokens(text, resolveTimingSegments(text, characters.map(item => item.name), []), characters)
     assert(tokens.every(token => text.slice(token.from, token.to) === token.text), 'raw source offset was lost')
@@ -101,9 +102,89 @@ export async function runVoiceMarkerTests() {
     const profile = config.prompt.profiles.find((profile) => profile.id === config.prompt.activeProfileId)!
     profile.shotPrefix = '分镜前缀'
     const result = composePrompt(config, shot, undefined, 12)
-    assert(result.includes('00-01秒（景别只能使用远景）\n房间全景\n\n01-12秒（景别不限）\n分镜前缀'), 'first-frame or prefix changed')
+    assert(result.includes('分镜1：0.5秒，远景，房间全景\n分镜前缀'), 'first-frame or prefix changed')
     assert(result.endsWith(formatShotDetailText(original).replace('【【房间全景】】\n', '')), 'full prompt differs from direct formatter')
     assert(!result.includes('内心OS音') && shot.text === original, 'legacy instruction or source mutation')
+  })
+  test('Precision timing uses one nonempty line for actions, dialogue, and all prompt outputs', () => {
+    const shot = createShot()
+    const profile = config.prompt.profiles[0]
+    profile.shotPrefix = ''
+    shot.text = '/*首帧画面*/\n进屋。\n先摆手，林晚：一起出发。阿青：等我！\n\n开窗。'
+    shot.inlineBlocks = identifyShotDialogueBlocks(shot.text, ['林晚', '阿青'])
+    if (shot.inlineBlocks[1]?.kind === 'dialogue') shot.inlineBlocks[1].speechRate = 'fast'
+    shot.firstFrameMode = true
+    shot.precisionTiming = generateShotTimeBlocks(shot)
+    shot.precisionTiming.find(block => block.lineStart === shot.text.indexOf('先摆手'))!.tenths = 5
+    const rows = precisionTimingRows(shot)
+    assert(rows.map(row => row.tenths).join() === '20,27,20' && rows[1].spoken.length === 2, 'incorrect timing units, default or dialogue sum')
+    assert(precisionTimingLabel(rows[0], 'editor') === '分镜2：2.0秒，', 'editor did not keep the decimal digit')
+    const detail = composeShotDetail(config, shot, profile.id, 7.2)
+    assert(detail.startsWith('分镜1：0.5秒，远景，首帧画面\n分镜2：2秒，进屋。'), 'first-frame or first precision label is incorrect')
+    assert(detail.includes('\n分镜3：2.7秒，先摆手') && detail.includes('\n分镜4：2秒，开窗。') && !detail.includes('\n\n') && !detail.includes('⏰'), 'precision labels, paragraph spacing, or note exclusions are incorrect')
+    assert(composePrompt(config, shot, profile.id, 7.2).endsWith(detail) && shot.text.startsWith('/*首帧画面*/'), 'outputs differ or raw source was altered')
+    shot.precisionTiming = undefined
+    assert(!composeShotDetail(config, shot, profile.id, 7.2).includes('分镜2：'), 'clearing time blocks did not remove labels')
+  })
+  test('A prop after the first-frame closing brackets stays in the first frame and leaves body timing intact', () => {
+    const shot = createShot()
+    const profile = config.prompt.profiles[0]
+    profile.shotPrefix = ''
+    const reference = '[林晚的包]'
+    const source = `/*抬手。\n抬头。*/${reference}\n开门。\n走出去。`
+    const from = source.indexOf(reference)
+    shot.text = source
+    shot.firstFrameMode = true
+    shot.inlineBlocks = [{ kind: 'reference', from, to: from + reference.length }]
+    shot.precisionTiming = generateShotTimeBlocks(shot)
+    shot.precisionTiming.find(block => block.lineStart === source.indexOf('开门'))!.tenths = 30
+
+    const detail = composeShotDetail(config, shot, profile.id)
+    assert(detail === '分镜1：0.5秒，远景，抬手。\n抬头。包 [林晚的包.png] \n分镜2：3秒，开门。\n分镜3：2秒，走出去。', 'reference created an extra shot or moved the body timing')
+    assert(analyzeTimingRange(source, [], [], 0, source.length, true, shot.inlineBlocks).totalSeconds === 4, 'reference affected the recommended duration')
+    assert(shot.text === source && composePrompt(config, shot, profile.id).endsWith(detail), 'source or full prompt changed unexpectedly')
+
+    const literal = { ...shot, inlineBlocks: [] }
+    literal.precisionTiming = generateShotTimeBlocks(literal)
+    literal.precisionTiming.find(block => block.lineStart === source.indexOf('开门'))!.tenths = 30
+    assert(composeShotDetail(config, literal, profile.id).includes('\n分镜2：2秒，[林晚的包]\n分镜3：3秒，开门。'), 'literal brackets were absorbed into the first frame')
+    const nextLine = { ...shot, text: '/*抬头。*/\n[林晚的包]开门。', inlineBlocks: undefined }
+    nextLine.precisionTiming = generateShotTimeBlocks(nextLine)
+    assert(composeShotDetail(config, nextLine, profile.id).includes('\n分镜2：2秒，包 [林晚的包.png] 开门。'), 'the first reference on a body line was absorbed into the first frame')
+  })
+  test('Only stored time blocks get numbered and output durations scale to exactly 30 seconds', () => {
+    const shot = createShot()
+    const profile = config.prompt.profiles[0]
+    profile.shotPrefix = ''
+    shot.text = '【【远景】】\n抬手。\n转身。\n开门。\n走出房间。'
+    shot.firstFrameMode = true
+    assert(precisionTimingRows(shot).length === 0, 'source paragraphs automatically acquired time blocks')
+    shot.precisionTiming = generateShotTimeBlocks(shot).filter(block => block.lineStart !== shot.text.indexOf('转身'))
+    for (const block of shot.precisionTiming) {
+      if (block.lineStart !== null) block.tenths = 200
+    }
+    const timing = outputShotTiming(shot)
+    assert(timing.firstFrame.tenths + timing.rows.reduce((sum, row) => sum + row.tenths, 0) === 300, 'rounded output durations do not add to 30 seconds')
+    assert(timing.rows.map(row => row.number).join() === '2,3,4' && timing.rows.every(row => Math.abs(row.tenths - 200 * 300 / 605) < 1), 'scaling changed numbering or proportions')
+    const detail = composeShotDetail(config, shot, profile.id)
+    assert(detail.includes('\n转身。\n') && !detail.includes('20秒'), 'the unmarked paragraph got a label or output was not scaled')
+    assert(precisionTimingRows(shot).every(row => row.tenths === 200) && composePrompt(config, shot, profile.id).endsWith(detail), 'scaling changed stored timing or full output')
+  })
+  test('Recommended action timing accepts fractional seconds alongside legacy per-shot settings', () => {
+    const text = '开门。\n回头。'
+    const timings = normalizeTimingSegments([
+      { id: 'legacy', kind: 'action', sourceText: '开门。', mode: 'async', shotCount: 2, secondsPerShot: 3 },
+      { id: 'edited', kind: 'action', sourceText: '回头。', mode: 'async', shotCount: 1, secondsPerShot: 0.5 },
+    ])
+    assert(analyzeTimingRange(text, [], timings).asyncActionSeconds === 6.5, 'fractional seconds or legacy multiplication was lost')
+  })
+  test('An empty paragraph can retain a manual time block without receiving one in a batch', () => {
+    const shot = createShot()
+    shot.text = '开门。\n'
+    assert(generateShotTimeBlocks(shot).length === 1, 'the batch added a time block to the empty paragraph')
+    shot.precisionTiming = normalizePrecisionTiming([{ lineStart: shot.text.length, tenths: 10 }], shot)
+    const row = precisionTimingRows(shot)[0]
+    assert(row?.position === shot.text.length && row.tenths === 10, 'the manual time block did not survive normalization')
   })
   test('Standalone detail equals the full prompt section with the chosen profile and first-frame timing', () => {
     const shot = createShot()
@@ -115,7 +196,7 @@ export async function runVoiceMarkerTests() {
       const detail = composeShotDetail(config, shot, profile.id, 12)
       assert(composePrompt(config, shot, profile.id, 12).endsWith(`三、分镜详情\n${detail}`), 'shared detail differs from full prompt section')
       assert(detail.includes('专用方案前缀') && detail.includes('程鹏OS（嘴巴紧闭，音色参考@）'), 'profile prefix or formatting missing')
-      assert(detail.includes('00-01秒') === firstFrameMode, 'first-frame output mismatch')
+      assert(detail.includes('分镜1：0.5秒，远景，') === firstFrameMode, 'first-frame output mismatch')
       assert(!detail.startsWith('三、分镜详情'), 'detail contains section heading')
     }
   })
@@ -126,7 +207,7 @@ export async function runVoiceMarkerTests() {
     assert(composeShotDetail(config, shot, profile.id) === '', 'empty detail not empty')
     shot.firstFrameMode = true
     const detail = composeShotDetail(config, shot, profile.id, 8)
-    assert(detail === '00-01秒（景别只能使用远景）\n@\n\n01-8秒（景别不限）', 'placeholder composition wrong')
+    assert(detail === '分镜1：0.5秒，远景，@', 'placeholder composition wrong')
     assert(composePrompt(config, shot, profile.id, 8).endsWith(`三、分镜详情\n${detail}`), 'empty first-frame detail differs')
   })
   test('Full prompt resolves position, appearance and voice references while retaining unrelated at signs', () => {
@@ -171,7 +252,7 @@ export async function runVoiceMarkerTests() {
       const full = composePrompt(config, shot, profile.id, 8, [], '20-6')
       const detail = composeShotDetail(config, shot, profile.id, 8, [], '20-6')
       assert(full.includes('多角色位置参考 [20-6.png] '), 'position reference wrong')
-      assert(detail.startsWith('00-01秒（景别只能使用远景）\n [20-6.png] \n\n01-8秒（景别不限）'), 'first-frame placeholder not resolved')
+      assert(detail.startsWith('分镜1：0.5秒，远景， [20-6.png] \n'), 'first-frame placeholder not resolved')
       assert(full.endsWith(`三、分镜详情\n${detail}`), 'detail copy differs from full prompt')
       assert(shot.text === text, 'source changed')
     }

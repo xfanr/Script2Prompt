@@ -135,6 +135,41 @@ export async function runIndexedDBTests() {
     return { controller, writes, stop: () => app.unmount() }
   }
   const settle = async () => { for (let i = 0; i < 10; i++) await nextTick() }
+  await test('Shot edits update live state immediately and are saved together after typing pauses', async () => {
+    const { controller, writes, stop } = savingFixture()
+    try {
+      const shot = controller.state.episodes[0].shots[0]
+      controller.deferShotSave()
+      shot.text = '第一行'
+      await settle()
+      controller.deferShotSave()
+      shot.text += '，再加一句。'
+      await settle()
+      assert(writes.length === 0, 'typing immediately triggered a whole-state save')
+      const pending = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(pending)
+      assert(pending.defaultPrevented, 'pending shot edit was not protected on departure')
+
+      await new Promise(resolve => window.setTimeout(resolve, 550))
+      assert(writes.length === 1 && writes[0].snapshot.episodes[0].shots[0].text === shot.text, 'idle save missed the latest edit')
+      writes[0].resolve('2026-10-02')
+      await settle()
+      const saved = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(saved)
+      assert(!saved.defaultPrevented, 'committed shot still blocked departure')
+    } finally { stop() }
+  })
+  await test('An explicit save flushes pending shot edits without waiting for the typing timer', async () => {
+    const { controller, writes, stop } = savingFixture()
+    try {
+      controller.deferShotSave()
+      controller.state.episodes[0].shots[0].text = '手动保存前的修改'
+      const saved = controller.saveNow()
+      assert(writes.length === 1 && writes[0].snapshot.episodes[0].shots[0].text === '手动保存前的修改', 'explicit save skipped the queued edit')
+      writes[0].resolve('2026-10-02')
+      assert(await saved, 'explicit shot save did not finish')
+    } finally { stop() }
+  })
   await test('Autosave drains continuous edits, waits for completion, and warns only while unsaved', async () => {
     const { controller, writes, stop } = savingFixture()
     try {
