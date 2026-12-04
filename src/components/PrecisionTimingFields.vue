@@ -27,17 +27,14 @@
       <span>+ 停顿 <b>{{ (speechTenths.pause / 10).toFixed(1) }}</b></span>
       <strong>= <b>{{ extraTenths === null ? '—' : ((extraTenths + speechTenths.total) / 10).toFixed(1) }}</b>秒</strong>
     </div>
-    <div class="precision-timing-actions">
-      <el-button v-if="removable" class="precision-timing-remove" size="small" type="danger" text round
-        @click="emit('remove')">删除</el-button>
-      <el-button size="small" text round @click="emit('cancel')">取消</el-button>
-      <el-button size="small" type="primary" round :disabled="confirmDisabled || extraTenths === null" @click="confirm">确认</el-button>
-    </div>
+    <ShotBlockActions :remove-label="removeLabel" :confirm-disabled="confirmDisabled || extraTenths === null"
+      @remove="emit('remove')" @cancel="emit('cancel')" @confirm="confirm" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
+import ShotBlockActions from './ShotBlockActions.vue'
 import type { PrecisionTimingRow } from '../precisionTiming'
 import { analyzeDialogueTiming } from '../timing'
 import type { DialogueSpeechRate } from '../types'
@@ -48,7 +45,7 @@ const props = withDefaults(defineProps<{
   contentId?: string
   actionEditable?: boolean
   confirmDisabled?: boolean
-  removable: boolean
+  removeLabel?: string
   speechRateOptions: { label: string; value: string }[]
 }>(), { title: '输出时长', actionEditable: true })
 const emit = defineEmits<{ confirm: [tenths: number, rates: DialogueSpeechRate[]]; cancel: []; remove: [] }>()
@@ -93,8 +90,7 @@ function confirm() {
   gap: 6px;
 }
 
-.precision-timing-presets .el-button,
-.precision-timing-actions .el-button { margin: 0; }
+.precision-timing-presets .el-button { margin: 0; }
 
 .precision-timing-rates {
   color: var(--el-text-color-secondary);
@@ -119,6 +115,4 @@ function confirm() {
 .precision-timing-presets .el-button,
 .precision-timing-input :deep(input) { font-family: var(--font-mono); }
 .precision-timing-total span b { font-weight: 400; }
-.precision-timing-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.precision-timing-actions .precision-timing-remove { margin-right: auto; }
 </style>

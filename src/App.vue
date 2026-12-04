@@ -142,9 +142,19 @@
               </div>
             </div>
             <div class="project-grid">
-              <button v-if="projectSection === 'projects' && !projectSearchKeyword" class="project-card project-create-card" type="button" @click="addEpisodeGroup">
-                <el-icon><AddIcon /></el-icon><span>新建剧集</span>
-              </button>
+              <template v-if="projectSection === 'projects' && !projectSearchKeyword">
+                <form v-if="namingEpisodeGroup" v-click-outside="() => cancelEpisodeGroupName()" class="project-card project-create-card project-create-form"
+                  @submit.prevent="addEpisodeGroup" @keydown.esc.stop.prevent="cancelEpisodeGroupName(true)">
+                  <el-input ref="episodeGroupNameInput" v-model="episodeGroupNameDraft" placeholder="输入剧名简称" aria-label="剧名简称">
+                    <template #append>
+                      <el-button :icon="Check" native-type="submit" :disabled="!episodeGroupNameDraft.trim()" aria-label="确认新建剧集" title="确认新建剧集" />
+                    </template>
+                  </el-input>
+                </form>
+                <button v-else ref="createEpisodeGroupButton" class="project-card project-create-card" type="button" @click="startEpisodeGroupName">
+                  <el-icon><AddIcon /></el-icon><span>新建剧集</span>
+                </button>
+              </template>
               <template v-for="(card, index) in projectCards" :key="card.id">
                 <h2 v-if="projectSection === 'projects' && card.group.archived && !projectCards[index - 1]?.group.archived" class="project-grid-section-title">归档</h2>
               <article class="project-card" :data-project-id="card.id" role="button" tabindex="0" :aria-label="`进入${card.title}`" @click="openProjectCard(card, $event)" @keydown.enter.self="openProjectCard(card, $event)" @keydown.space.self.prevent="openProjectCard(card, $event)">
@@ -192,9 +202,9 @@
           </div>
         </main>
 
-        <ScriptPreparationWorkspace v-else-if="workspaceView === 'preparation' && preparationOwner.preparation"
-          v-model="preparationBatch" :state="state" :group-id="preparationEpisode.groupId" :group-title="getEpisodeGroupTitle(preparationEpisode.groupId)"
-          :applied-characters="assetsFor(state, preparationEpisode)" :saving="preparationSaving"
+        <ScriptPreparationWorkspace v-else-if="workspaceView === 'preparation' && preparationGroup?.preparation"
+          v-model="preparationBatch" :state="state" :group-id="preparationGroup.id" :group-title="preparationGroup.title"
+          :applied-episode="preparationEpisode" :applied-characters="preparationGroup.characters ?? preparationEpisode?.characters ?? []" :saving="preparationSaving"
           @close="leavePreparation" @apply="applyPreparation" @add-material="openPreparationMaterialAdd" @edit-character="openPreparationCharacterEdit" @edit-scene="openPreparationSceneEdit">
           <template #brand><WorkspaceBrand :pending-results="pendingResults" /></template>
         </ScriptPreparationWorkspace>
@@ -1324,6 +1334,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch, type Component, type ComputedRef } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
+import { ClickOutside as vClickOutside, type InputInstance } from 'element-plus'
 import WorkspaceBrand from './components/WorkspaceBrand.vue'
 import GlobalConfigDialog from './components/GlobalConfigDialog.vue'
 import PointLedgerDialog from './components/PointLedgerDialog.vue'
@@ -1346,7 +1357,6 @@ import type { PointInvoice } from './types'
 import {
   createCharacterConfig,
   createCharacterAsset,
-  createEpisode,
   createEpisodeGroup,
   createEpisodeProductionData,
   formatEpisodeTitle,
@@ -1591,11 +1601,11 @@ const webDavAuthError = ref('')
 const detectionDialogVisible = ref(false)
 const detectionConflictShotId = ref<string | null>(null)
 const workspaceView = ref<'library' | 'editor' | 'preparation'>('library')
-const preparationEpisodeId = ref<string | null>(null)
+const preparationTarget = ref<{ groupId: string; episodeId?: string } | null>(null)
 const preparationSaving = ref(false)
-const preparationEpisode = computed(() => state.episodes.find(ep => ep.id === preparationEpisodeId.value) ?? activeEpisode.value)
-const preparationOwner = computed(() => state.episodeGroups.find(group => group.id === preparationEpisode.value.groupId) ?? preparationEpisode.value)
-const preparationBatch = computed<ScriptPreparation>({ get: () => preparationOwner.value.preparation!, set: value => { preparationOwner.value.preparation = value } })
+const preparationEpisode = computed(() => state.episodes.find(episode => episode.id === preparationTarget.value?.episodeId))
+const preparationGroup = computed(() => state.episodeGroups.find(group => group.id === preparationTarget.value?.groupId))
+const preparationBatch = computed<ScriptPreparation>({ get: () => preparationGroup.value!.preparation!, set: value => { preparationGroup.value!.preparation = value } })
 const projectSections: { id: ProjectSection; title: string; icon: Component; filledIcon: Component }[] = [
   { id: 'projects', title: '项目', icon: ProjectFolder, filledIcon: ProjectFolderFilled },
   { id: 'history', title: '历史', icon: HistoryFolder, filledIcon: HistoryFolderFilled },
@@ -1604,6 +1614,10 @@ const projectSection = ref<ProjectSection>('projects')
 const projectSearch = ref('')
 const projectSearchKeyword = computed(() => projectSearch.value.trim().toLocaleLowerCase())
 const projectLibraryRef = ref<HTMLElement | null>(null)
+const namingEpisodeGroup = ref(false)
+const episodeGroupNameDraft = ref('')
+const episodeGroupNameInput = useTemplateRef<InputInstance>('episodeGroupNameInput')
+const createEpisodeGroupButton = useTemplateRef<HTMLButtonElement>('createEpisodeGroupButton')
 const projectScrollPositions: Record<ProjectSection, number> = { projects: 0, history: 0 }
 const lastGroupEpisodes = new Map<string, string>()
 const episodeSwitchDropdownRef = ref<DropdownInstance | null>(null)
@@ -2561,17 +2575,29 @@ function enterEpisodeWorkspace(episode: Episode) {
 
 function openPreparation() {
   const episode = activeEpisode.value
-  if (!episode) return
-  preparationEpisodeId.value = episode.id
-  if (!preparationOwner.value.preparation) preparationOwner.value.preparation = createPreparation(state, episode)
+  const group = state.episodeGroups.find(group => group.id === episode?.groupId)
+  if (group) openGroupPreparation(group, episode)
+}
+
+function openGroupPreparation(group: EpisodeGroup, episode?: Episode) {
+  preparationTarget.value = { groupId: group.id, episodeId: episode?.id }
+  const target = preparationGroup.value!
+  if (!target.preparation) target.preparation = createPreparation(state, episode, group.id)
   preparationBatch.value.materialView = 'character'
-  const prepared = preparationBatch.value.episodes.find(ep => ep.episodeId === episode.id)
+  const prepared = preparationBatch.value.episodes.find(ep => ep.episodeId === episode?.id)
   if (prepared && !preparationBatch.value.selectedUnitId) preparationBatch.value.selectedUnitId = prepared.units[0]?.id ?? null
   workspaceView.value = 'preparation'
 }
 
 async function leavePreparation() {
-  if (await saveNow()) workspaceView.value = 'editor'
+  if (!await saveNow()) return
+  const episode = preparationEpisode.value ?? state.episodes.find(episode => episode.groupId === preparationTarget.value?.groupId)
+  if (episode) {
+    selectEpisode(episode)
+    workspaceView.value = 'editor'
+  } else {
+    returnToLibrary()
+  }
 }
 
 async function applyPreparation() {
@@ -2586,7 +2612,7 @@ async function applyPreparation() {
         if (notes.some(note => !note) || new Set(notes).size !== notes.length) throw new Error(`请为 ${asset.name} 填写不为空且不重复的服装备注`)
       }
     }
-    const next = preparationState(state, preparationBatch.value, preparationEpisode.value.groupId, preparationEpisode.value.id)
+    const next = preparationState(state, preparationBatch.value, preparationGroup.value!.id)
     await replaceState(next)
     workspaceView.value = 'editor'
     notify.success('已应用剧本、素材与分镜')
@@ -2607,10 +2633,7 @@ function openProjectCard(card: { group: EpisodeGroup; episodes: Episode[] }, eve
     if (event.target.closest('button, .el-dropdown, .rename-inline')) return
   }
   if (!card.episodes.length) {
-    const episode = createEpisode(1)
-    episode.groupId = card.group.id
-    state.episodes.push(episode)
-    enterEpisodeWorkspace(episode)
+    openGroupPreparation(card.group)
     return
   }
   const episode = card.episodes.find(episode => episode.id === lastGroupEpisodes.get(card.group.id)) ?? card.episodes[0]
@@ -2756,14 +2779,25 @@ function cancelEpisodeRename(episode: Episode) {
   editingEpisodeNumber.value = ''
 }
 
+function startEpisodeGroupName() {
+  namingEpisodeGroup.value = true
+  void nextTick(() => episodeGroupNameInput.value?.focus())
+}
+
+function cancelEpisodeGroupName(restoreFocus = false) {
+  namingEpisodeGroup.value = false
+  episodeGroupNameDraft.value = ''
+  if (restoreFocus) void nextTick(() => createEpisodeGroupButton.value?.focus())
+}
+
 function addEpisodeGroup() {
+  const title = episodeGroupNameDraft.value.trim()
+  if (!title) return
   const group = createEpisodeGroup(state.globalConfig.prompt.activeProfileId)
-  group.title = '未命名项目'
-  const episode = createEpisode(1)
-  episode.groupId = group.id
+  group.title = title
   state.episodeGroups.push(group)
-  state.episodes.push(episode)
-  enterEpisodeWorkspace(episode)
+  cancelEpisodeGroupName()
+  openGroupPreparation(group)
 }
 
 function handleEpisodeSwitchVisibleChange(visible: boolean) {
@@ -3506,8 +3540,9 @@ function openPreparationCharacterEdit(characterId: string) {
     ...outfit.units.filter(unit => !episodeIds.has(unit.episodeId)),
     ...used.filter(unit => unit.outfitId === outfit.id || unit.outfitId === 'original' && index === 0).map(({ episodeId, unitNumber }) => ({ episodeId, unitNumber })),
   ]
+  const formalUnits = preparationEpisode.value ? characterUnits(state, preparationEpisode.value, character) : []
   materialCharacterAssignedUnitsDraft.value = [
-    ...characterUnits(state, preparationEpisode.value, character).filter(unit => !episodeIds.has(unit.episodeId)).map(({ episodeId, unitNumber }) => ({ episodeId, unitNumber })),
+    ...formalUnits.filter(unit => !episodeIds.has(unit.episodeId)).map(({ episodeId, unitNumber }) => ({ episodeId, unitNumber })),
     ...used.filter(unit => unit.outfitId).map(({ episodeId, unitNumber }) => ({ episodeId, unitNumber })),
   ]
   materialDialogVisible.value = true
@@ -4610,12 +4645,12 @@ function effectiveShotText(shot: Shot, forPrompt = false) {
     if (previous) {
       const source = episode.shots[index - 1]
       const start = source.text.lastIndexOf(previous)
-      previous = protectLiteralShotReferences(source.text, source.inlineBlocks).slice(start, start + previous.length)
+      previous = protectLiteralShotReferences(source.text, source.inlineBlocks, true).slice(start, start + previous.length)
     }
     if (next) {
       const source = episode.shots[index + 1]
       const start = source.text.indexOf(next)
-      next = protectLiteralShotReferences(source.text, source.inlineBlocks).slice(start, start + next.length)
+      next = protectLiteralShotReferences(source.text, source.inlineBlocks, true).slice(start, start + next.length)
     }
   }
   return [previous, text.trim(), next].filter(Boolean).join('\n').trim()

@@ -217,7 +217,7 @@ export interface ActionTimingSegment {
 export type ShotTimingSegment = DialogueTimingSegment | ActionTimingSegment
 
 export type ShotInlineBlock = { from: number; to: number } & (
-  { kind: 'dialogue'; speechRate: DialogueSpeechRate } | { kind: 'reference' }
+  { kind: 'dialogue'; speechRate: DialogueSpeechRate } | { kind: 'reference'; showPrefix?: false }
 )
 
 export interface ShotTimeBlock {

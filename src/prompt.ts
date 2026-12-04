@@ -129,7 +129,7 @@ export function mergeDetectedCharacters(
 }
 
 export function shotDetailSource(shot: Shot) {
-  const protectedText = protectLiteralShotReferences(shot.text, shot.inlineBlocks)
+  const protectedText = protectLiteralShotReferences(shot.text, shot.inlineBlocks, true)
   const source = shot.firstFrameMode ? attachFirstFrameLineReferences(protectedText) : protectedText
   return shot.precisionTiming?.length ? addPrecisionTimingLabels(source, outputShotTiming(shot).rows) : source
 }
@@ -148,10 +148,11 @@ export function composeShotDetail(
   const names = referenceMode === 'basic'
     ? []
     : [...shot.characters.map((character) => character.name), ...characterAssets.map((character) => character.name)]
-  const formatDetail = (source: string) => formatShotDetailText(source.replace(/\[([^\[\]\r\n]+)\]/g, (match, content: string, offset: number) => {
+  const formatDetail = (source: string) => formatShotDetailText(source.replace(/[\[\uE002]([^\[\]\uE002\r\n]+)\]/g, (match, content: string, offset: number) => {
     const name = content.trim()
     if (!name) return match
     const reference = prepareManualReferenceName(name, source.slice(0, offset))
+    if (match.startsWith('\uE002')) return `[${reference}]`
     const stem = name.replace(/\.[a-z\d]+$/i, '').replace(/\.+$/u, '')
     const separator = stem.lastIndexOf('的')
     const shortName = separator > 0 && stem.slice(0, separator).trim() ? stem.slice(separator + 1).trim() : ''
@@ -160,7 +161,7 @@ export function composeShotDetail(
   const parsed = parseFirstFrameText(formatDetail(detailSource))
   const detailText = shot.precisionTiming?.length ? parsed.detailText.replace(/\n(?:[^\S\n]*\n)+/gu, '\n') : parsed.detailText
   const body = joinPromptBlocks([profile.shotPrefix, detailText])
-  const frame = shot.firstFrameMode ? parseFirstFrameText(protectLiteralShotReferences(shot.text, shot.inlineBlocks), true).content : ''
+  const frame = shot.firstFrameMode ? parseFirstFrameText(protectLiteralShotReferences(shot.text, shot.inlineBlocks, true), true).content : ''
   const frameContent = frame === '@' && referenceName && referenceMode !== 'basic' ? `[${referenceName}]` : formatDetail(frame)
   const firstFrame = shot.firstFrameMode ? `${precisionTimingLabel(outputShotTiming(shot).firstFrame)}远景，${frameContent}` : ''
   return restoreLiteralShotReferences(formatPromptReferences([firstFrame, body].filter(Boolean).join('\n')))

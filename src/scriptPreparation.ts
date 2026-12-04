@@ -11,7 +11,7 @@ import {
 } from './defaults'
 import { normalizeSplitScriptText, splitBatchShotText } from './episodeScript'
 import { detectCharacters } from './prompt'
-import { characterAssetsFor, initializeSharedCharacters } from './sharedCharacters'
+import { initializeSharedCharacters } from './sharedCharacters'
 import { normalizeSceneAssets, preparedSceneAssets } from './sceneAssets'
 import { analyzeTimingRange, identifyShotDialogueBlocks, reconcileTimingSegments } from './timing'
 import type {
@@ -360,12 +360,14 @@ export function normalizePreparation(value: unknown): ScriptPreparation | null {
   return batch
 }
 
-export function createPreparation(state: AppState, episode: Episode): ScriptPreparation {
-  initializeSharedCharacters(state, episode)
+export function createPreparation(state: AppState, episode?: Episode, groupId = episode?.groupId ?? null): ScriptPreparation {
+  if (episode) initializeSharedCharacters(state, episode)
   const episodes = state.episodes
-    .filter((item) => (episode.groupId ? item.groupId === episode.groupId : item.id === episode.id))
+    .filter((item) => (groupId ? item.groupId === groupId : item.id === episode?.id))
     .sort((a, b) => scriptNumber(a.title.match(/\d+/)?.[0] ?? '') - scriptNumber(b.title.match(/\d+/)?.[0] ?? ''))
-  const characters: CharacterAsset[] = JSON.parse(JSON.stringify(characterAssetsFor(state, episode)))
+  const characters: CharacterAsset[] = JSON.parse(JSON.stringify(
+    state.episodeGroups.find(group => group.id === groupId)?.characters ?? episode?.characters ?? [],
+  ))
   const prepared: PreparedEpisode[] = episodes.map((ep) => ({
     id: createId('prepared-episode'),
     episodeId: ep.id,
@@ -387,7 +389,7 @@ export function createPreparation(state: AppState, episode: Episode): ScriptPrep
     characters,
     aliases: [],
     materialView: 'character',
-    selectedUnitId: prepared.find((ep) => ep.episodeId === episode.id)?.units[0]?.id ?? null,
+    selectedUnitId: prepared.find((ep) => ep.episodeId === episode?.id)?.units[0]?.id ?? null,
     selectedCharacterId: null,
   }
 }
@@ -639,7 +641,7 @@ export function preparationUnsplitShots(batch: ScriptPreparation) {
   )
 }
 
-export function preparationState(state: AppState, batch: ScriptPreparation, groupId: string | null, fallbackEpisodeId: string): AppState {
+export function preparationState(state: AppState, batch: ScriptPreparation, groupId: string | null, fallbackEpisodeId?: string): AppState {
   const pending = preparationPending(batch)
   if (pending.length)
     throw new Error(`请先为 ${pending[0].asset.name} 的单元 ${pending[0].episode.number}-${pending[0].unit.unitNumber} 分配服装`)

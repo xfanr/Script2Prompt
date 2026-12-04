@@ -399,8 +399,16 @@ html.dark .el-overlay {
   padding-bottom: 0;
 }
 
-.project-create-card .el-icon {
+.project-create-card > .el-icon {
   font-size: 24px;
+}
+
+.project-create-form {
+  cursor: default;
+}
+
+.project-create-form .el-input {
+  max-width: 280px;
 }
 
 .project-card-header {
@@ -1396,7 +1404,7 @@ html.dark .episode-panel {
   border-radius: var(--el-border-radius-base);
 }
 
-.shot-insert-search .el-button {
+.shot-insert-search .el-input__suffix .el-button {
   width: 22px;
   height: 22px;
   margin-inline-start: 4px;
@@ -2455,6 +2463,41 @@ html.dark .episode-panel {
 .shot-token-popover.el-popover {
   min-width: 0;
   border-radius: 12px;
+}
+
+.shot-reference-editor,
+.shot-reference-entry {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+
+.shot-reference-editor { gap: 8px; }
+.shot-reference-entry label { color: var(--el-text-color-primary); font-weight: 600; }
+.shot-reference-editor .shot-insert-options { margin-top: 0; }
+
+.shot-reference-entry .shot-insert-search {
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--el-border-radius-base);
+}
+
+.shot-reference-entry .shot-insert-search:focus-within {
+  border-color: var(--el-color-primary);
+}
+
+.shot-reference-entry .shot-insert-search .el-input__wrapper {
+  height: calc(var(--el-input-height) - 2px);
+  padding-inline-end: 10px;
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+  box-shadow: none;
+}
+
+.shot-reference-entry .el-input-group__append .el-button {
+  align-self: stretch;
+  width: 48px;
+  height: auto;
+  padding: 0;
 }
 
 .shot-token-options {

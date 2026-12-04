@@ -384,10 +384,10 @@ import { characterTypeEmoji, characterUnits as formalCharacterUnits, shotOutfitS
 import UiEmoji from './UiEmoji.vue'
 import { activeEnsembleAppearanceTemplate } from '../config'
 import { notify } from '../notification'
-import type { AppState, CharacterAsset, PreparedEpisode, PreparedUnit, SceneAsset, ScriptPreparation, Shot } from '../types'
+import type { AppState, CharacterAsset, Episode, PreparedEpisode, PreparedUnit, SceneAsset, ScriptPreparation, Shot } from '../types'
 
 const batch = defineModel<ScriptPreparation>({ required: true })
-const props = defineProps<{ state: AppState; groupId: string | null; groupTitle: string; appliedCharacters: CharacterAsset[]; saving: boolean }>()
+const props = defineProps<{ state: AppState; groupId: string | null; groupTitle: string; appliedEpisode?: Episode; appliedCharacters: CharacterAsset[]; saving: boolean }>()
 const emit = defineEmits<{
   close: []
   apply: []
@@ -680,14 +680,14 @@ function addOutfit(name: string) {
   const asset = selectedCharacter.value!
   const appearanceDescription = asset.isEnsemble ? activeEnsembleAppearanceTemplate(props.state.globalConfig).content.trim() || DEFAULT_ENSEMBLE_APPEARANCE_TEMPLATE : ''
   if (asset.outfits.length < 2) {
-    const owner = props.state.episodes.find(episode => episode.id === props.state.activeEpisodeId)!
+    const units = props.appliedEpisode ? formalCharacterUnits(props.state, props.appliedEpisode, asset) : []
     const updatedEpisodes = new Set(batch.value.episodes.filter(episode => episode.action !== 'skip').map(episode => episode.episodeId))
     const original = {
       ...outfitOptions(asset)[0],
       id: createId('outfit'),
       appearanceDescription: asset.isEnsemble ? asset.appearanceDescription.trim() || appearanceDescription : asset.appearanceDescription,
       appearanceDescriptionEnabled: asset.isEnsemble || asset.appearanceDescriptionEnabled,
-      units: formalCharacterUnits(props.state, owner, asset).filter(unit => !updatedEpisodes.has(unit.episodeId))
+      units: units.filter(unit => !updatedEpisodes.has(unit.episodeId))
         .map(({ episodeId, unitNumber }) => ({ episodeId, unitNumber })),
     }
     for (const { unit, usage } of characterUnits.value) {

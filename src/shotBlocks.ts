@@ -11,7 +11,7 @@ export function normalizeShotInlineBlocks(value: unknown, text: string): ShotInl
       const speechRate = block.speechRate === 'slow' || block.speechRate === 'fast' ? block.speechRate : 'medium'
       blocks.push({ kind: 'dialogue', from: block.from, to: block.to, speechRate })
     } else if (block.kind === 'reference' && /^\[[^\[\]\r\n]+\]$/.test(content)) {
-      blocks.push({ kind: 'reference', from: block.from, to: block.to })
+      blocks.push({ kind: 'reference', from: block.from, to: block.to, ...(block.showPrefix === false ? { showPrefix: false as const } : {}) })
     }
   }
   const ends = { dialogue: -1, reference: -1 }
@@ -31,12 +31,15 @@ export function shotReferenceRanges(text: string, blocks?: ShotInlineBlock[]) {
   })
 }
 
-export function protectLiteralShotReferences(text: string, blocks?: ShotInlineBlock[]) {
+export function protectLiteralShotReferences(text: string, blocks?: ShotInlineBlock[], forPrompt = false) {
   if (!blocks) return text
   const positions = new Set(shotReferenceRanges(text, blocks).map(reference => reference.from))
-  // Keep literal brackets out of the prompt formatter while preserving source offsets.
-  return text.replace(/\[([^\[\]\r\n]+)\]/g, (match, label: string, from: number) =>
-    positions.has(from) ? match : '\uE000' + label + '\uE001')
+  const hiddenPrefixes = forPrompt ? new Set(blocks.filter(block => block.kind === 'reference' && block.showPrefix === false).map(block => block.from)) : undefined
+  // Keep both bracket substitutions the same length so shot timing and linked text can reuse source offsets.
+  return text.replace(/\[([^\[\]\r\n]+)\]/g, (match, label: string, from: number) => {
+    if (!positions.has(from)) return '\uE000' + label + '\uE001'
+    return hiddenPrefixes?.has(from) ? '\uE002' + label + ']' : match
+  })
 }
 
 export function restoreLiteralShotReferences(text: string) {

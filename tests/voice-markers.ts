@@ -1,8 +1,9 @@
 import { normalizeGlobalConfig } from '../src/config'
 import { createCharacterAsset, createCharacterConfig, createShot } from '../src/defaults'
-import { composePrompt, composeShotDetail, findPhoneVoiceMatches, formatPhoneVoiceText, formatShotDetailText } from '../src/prompt'
+import { composePrompt, composeShotDetail, findPhoneVoiceMatches, formatPhoneVoiceText, formatShotDetailText, shotDetailSource } from '../src/prompt'
 import { generateShotTimeBlocks, normalizePrecisionTiming, outputShotTiming, precisionTimingLabel, precisionTimingRows } from '../src/precisionTiming'
 import { shotTextTokens } from '../src/shotTextTokens'
+import { normalizeShotInlineBlocks, protectLiteralShotReferences, shotReferenceRanges } from '../src/shotBlocks'
 import { analyzeTimingRange, identifyShotDialogueBlocks, normalizeTimingSegments, resolveTimingSegments } from '../src/timing'
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -295,6 +296,40 @@ export async function runVoiceMarkerTests() {
     const shot = createShot()
     shot.text = '[手表][林晚的包]\n[的包]，[林晚的]，[林晚的.png]，[ ]'
     assert(composeShotDetail(local, shot, profile.id) === '手表 [手表.png] 包 [林晚的包.png] \n的包 [的包.png] ，林晚的 [林晚的.png] ，林晚的.png [林晚的.png] ， [ ] ', 'ordinary or incomplete possessive names changed')
+  })
+  test('Reference prefix visibility survives normalization and stays specific to each occurrence', () => {
+    const local = structuredClone(config)
+    const profile = local.prompt.profiles[0]
+    profile.shotPrefix = ''
+    const shot = createShot()
+    const reference = '[林晚的包]'
+    shot.text = `放下${reference}，再打开${reference}。[普通方括号]`
+    shot.inlineBlocks = normalizeShotInlineBlocks(shotReferenceRanges(shot.text).slice(0, 2).map(({ from, to }, index) => ({
+      kind: 'reference', from, to, showPrefix: Boolean(index),
+    })), shot.text)
+    for (const mode of ['basic', 'detailed'] as const) {
+      const detail = composeShotDetail(local, shot, profile.id, undefined, [], undefined, mode)
+      assert(detail === '放下 [林晚的包.png] ，再打开包 [林晚的包.png] 。[普通方括号]', detail)
+      assert(composePrompt(local, shot, profile.id, 8, [], undefined, mode).endsWith(`三、分镜详情\n${detail}`), 'full and detail outputs differ')
+    }
+    assert(protectLiteralShotReferences(shot.text, shot.inlineBlocks).includes(reference), 'asset detection lost the original reference')
+    assert(shotReferenceRanges(shot.text, shot.inlineBlocks).length === 2, 'asset occurrence count changed')
+  })
+  test('Hidden reference prefixes stay hidden in first-frame suffixes, timed lines, and linked text', () => {
+    const local = structuredClone(config)
+    const profile = local.prompt.profiles[0]
+    profile.shotPrefix = ''
+    const shot = createShot()
+    shot.firstFrameMode = true
+    shot.text = '/*抬头。*/[林晚的首帧图]\n举起[林晚的包]。\n/*[林晚的注释]*/'
+    shot.inlineBlocks = shotReferenceRanges(shot.text).map(({ from, to }) => ({ kind: 'reference', from, to, showPrefix: false }))
+    shot.precisionTiming = generateShotTimeBlocks(shot)
+    const adjacent = '拿起[林晚的手表]。'
+    const [reference] = shotReferenceRanges(adjacent)
+    const linked = protectLiteralShotReferences(adjacent, [{ ...reference, kind: 'reference', showPrefix: false }], true)
+    const detail = composeShotDetail(local, shot, profile.id, undefined, [], undefined, 'detailed', `${shotDetailSource(shot)}\n${linked}`)
+    assert(detail.includes('抬头。 [林晚的首帧图.png] \n分镜2：2秒，举起 [林晚的包.png] 。'), detail)
+    assert(detail.endsWith('拿起 [林晚的手表.png] 。') && !detail.includes('注释'), detail)
   })
   test('First-frame manual references shorten while comments remain excluded', () => {
     const local = structuredClone(config)

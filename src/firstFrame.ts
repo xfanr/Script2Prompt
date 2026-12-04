@@ -8,7 +8,7 @@ export function attachFirstFrameLineReferences(text: string, blocks?: ShotInline
   if (!frame || frame.index !== text.search(/\S/u)) return text
 
   const end = frame.index + frame[0].length
-  const suffix = /^[^\S\r\n]*(?:(?:\[[^\[\]\r\n]+\]|[@＠])[^\S\r\n]*)+(?=\r?\n|$)/u.exec(text.slice(end))?.[0]
+  const suffix = /^[^\S\r\n]*(?:(?:[\[\uE002][^\[\]\uE002\r\n]+\]|[@＠])[^\S\r\n]*)+(?=\r?\n|$)/u.exec(text.slice(end))?.[0]
   if (!suffix) return text
   if (blocks && [...suffix.matchAll(/\[[^\[\]\r\n]+\]/gu)].some(match => !blocks.some(block =>
     block.kind === 'reference' && block.from === end + match.index && block.to === end + match.index + match[0].length))) return text

@@ -9,15 +9,15 @@
     virtual-triggering
     placement="bottom-start"
     :show-arrow="false"
-    :width="isDialogueEditor || activePrecision ? 300 : 224"
+    :width="activeToken || activePrecision || isDialogueEditor ? 300 : 224"
     popper-class="shot-token-popover"
     @show="focusPopover"
   >
-    <div ref="popoverContent" role="dialog" :aria-label="activePrecision ? precisionPanelTitle : isDialogueEditor ? (insertion ? '添加台词' : '编辑台词') : insertion ? '插入分镜内容' : '替换引用'"
+    <div ref="popoverContent" role="dialog" :aria-label="activePrecision ? precisionPanelTitle : isDialogueEditor ? (insertion ? '添加台词' : '编辑台词') : insertion ? '插入分镜内容' : '引用内容'"
       @keydown.esc.stop.prevent="closeToken(true)">
       <PrecisionTimingFields v-if="activePrecision" :key="activePrecision.row.lineStart + precisionPanelTitle" :row="activePrecision.row" :title="precisionPanelTitle"
         :action-editable="!activePrecision.recommendation || activePrecision.recommendation.actions.length > 0"
-        :removable="!insertion && !activePrecision.recommendation" :speech-rate-options="speechRateOptions"
+        :remove-label="!insertion && !activePrecision.recommendation ? '删除' : undefined" :speech-rate-options="speechRateOptions"
         @confirm="confirmPrecision" @cancel="closeToken(true)" @remove="removeTimeBlock(activePrecision.row.lineStart)" />
       <template v-else-if="insertion && !isDialogueEditor">
         <el-segmented v-model="insertTab" :options="insertTabs" size="small" block
@@ -53,19 +53,31 @@
         </div>
       </template>
       <PrecisionTimingFields v-else-if="isDialogueEditor" :key="activeToken?.token.from ?? 'new-dialogue'" :row="dialogueTimingDraft" title="台词内容" :content-id="dialogueInputId"
-        :action-editable="false" :removable="false" :confirm-disabled="Boolean(insertion && !dialogueEditText)" :speech-rate-options="speechRateOptions"
-        @confirm="confirmDialogue" @cancel="closeToken(true)">
+        :action-editable="false" :remove-label="activeToken ? '断开' : undefined" :confirm-disabled="Boolean(insertion && !dialogueEditText)" :speech-rate-options="speechRateOptions"
+        @confirm="confirmDialogue" @cancel="closeToken(true)" @remove="detachToken">
         <el-input :id="dialogueInputId" ref="dialogueInput" v-model="dialogueDraft" type="textarea" :rows="4" />
       </PrecisionTimingFields>
-      <div v-else-if="activeToken" class="shot-token-options" role="group" aria-label="选择素材">
-        <button type="button" @click="replaceToken(activeToken.token.label)" @keydown.down.prevent="focusNeighbor($event, 1)">
-          <span>取消引用</span>
-        </button>
-        <button v-for="option in options" :key="option.value" type="button" :aria-pressed="option.value === activeToken.token.text"
-          @click="replaceToken(option.value)" @keydown.up.prevent="focusNeighbor($event, -1)" @keydown.down.prevent="focusNeighbor($event, 1)">
-          <UiEmoji emoji="📌" />
-          <span>{{ option.label }}</span>
-        </button>
+      <div v-else-if="activeToken" class="shot-reference-editor">
+        <div class="shot-reference-entry">
+          <label :for="referenceInputId">引用内容</label>
+          <el-input :id="referenceInputId" ref="referenceInput" v-model="referenceQuery" class="shot-insert-search joined-primary-input" :prefix-icon="Search" clearable
+            placeholder="搜索素材" @input="referenceFilter = $event" @keydown.enter.stop.prevent="confirmReference"
+            @keydown.down.prevent="popoverContent?.querySelector<HTMLButtonElement>('.shot-token-options button')?.focus()">
+            <template #append>
+              <el-button size="small" :type="showReferencePrefix ? 'primary' : 'default'" :plain="showReferencePrefix" :aria-pressed="showReferencePrefix"
+                title="在分镜输出的引用前显示素材名称" @keydown.enter.stop
+                @click="showReferencePrefix = !showReferencePrefix">前缀</el-button>
+            </template>
+          </el-input>
+        </div>
+        <div v-if="matchingReferences.length" class="shot-token-options shot-insert-options" role="group" aria-label="选择素材">
+          <button v-for="name in matchingReferences" :key="name" type="button" :aria-pressed="name === referenceName"
+            @click="referenceQuery = name" @keydown.up.prevent="focusNeighbor($event, -1)" @keydown.down.prevent="focusNeighbor($event, 1)">
+            <UiEmoji emoji="📌" /><span>{{ name }}</span>
+          </button>
+        </div>
+        <ShotBlockActions remove-label="断开" :confirm-disabled="!referenceName"
+          @remove="detachToken" @cancel="closeToken(true)" @confirm="confirmReference" />
       </div>
     </div>
   </el-popover>
@@ -104,6 +116,7 @@ import { EditorState, Prec, StateField, Transaction } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, drawSelection, keymap, placeholder, type DecorationSet } from '@codemirror/view'
 import { defaultKeymap, history, historyField, historyKeymap, invertedEffects, isolateHistory, redoDepth, undoDepth } from '@codemirror/commands'
 import { AddIcon, ArrowDown, Search } from '../icons'
+import ShotBlockActions from './ShotBlockActions.vue'
 import { parseFirstFrameText } from '../firstFrame'
 import { draftShotTimeBlock, FIRST_FRAME_TIMING, precisionTimingLabel, precisionTimingRows, type PrecisionTimingRow } from '../precisionTiming'
 import { shotTextTokens, type ShotTextCharacter, type ShotTextMark, type ShotTextToken } from '../shotTextTokens'
@@ -133,6 +146,7 @@ const dialogueInput = ref<InputInstance>()
 const referenceInput = ref<InputInstance>()
 const insertAnchor = ref<HTMLElement>()
 const dialogueInputId = useId()
+const referenceInputId = useId()
 const popoverContent = ref<HTMLElement>()
 const dialogueDraft = ref('')
 const speechRateDraft = ref<DialogueSpeechRate>('medium')
@@ -163,13 +177,19 @@ const homeShotPresets = computed(() => props.shotPresets.filter(preset => preset
 const otherShotPresets = computed(() => props.shotPresets.filter(preset => !preset.showOnHome))
 const visibleShotPresets = computed(() => showMorePresets.value ? [...homeShotPresets.value, ...otherShotPresets.value] : homeShotPresets.value)
 const referenceQuery = ref('')
+const referenceFilter = ref('')
+const showReferencePrefix = ref(true)
 const referenceName = computed(() => {
   const name = referenceQuery.value.trim()
   return /[\[\]\r\n]/.test(name) ? '' : name
 })
-const matchingReferences = computed(() => props.referenceChoices().filter(name =>
-  name.toLocaleLowerCase().includes(referenceQuery.value.trim().toLocaleLowerCase())))
-const options = ref<{ value: string; label: string }[]>([])
+const matchingReferences = computed(() => {
+  const token = activeToken.value?.token
+  const choices = props.referenceChoices()
+  const available = token?.kind === 'reference' ? [...new Set([token.label, ...choices])] : choices
+  const query = token ? referenceFilter.value : referenceQuery.value
+  return available.filter(name => name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+})
 const editorText = computed(() => props.modelValue.replace(/\r\n?/g, '\n'))
 const timing = computed(() => resolveTimingSegments(editorText.value, props.timingCharacterNames, props.timingSegments, props.firstFrameMode, props.inlineBlocks))
 const firstFrameRange = computed(() => props.firstFrameMode ? parseFirstFrameText(editorText.value).range : null)
@@ -536,9 +556,10 @@ function openToken(token: ShotTextToken, anchor: HTMLElement) {
     const segment = timing.value.find(segment => segment.id === token.timingId)?.config
     speechRateDraft.value = segment?.kind === 'dialogue' ? segment.speechRate : 'medium'
   } else {
-    options.value = [...new Set([token.label, ...props.referenceChoices()])].map(label => ({
-      label, value: label === token.label ? token.text : '[' + label + ']',
-    }))
+    referenceQuery.value = token.label
+    referenceFilter.value = ''
+    showReferencePrefix.value = !editor!.state.field(inlineBlocks).some(block =>
+      block.kind === 'reference' && block.from === token.from && block.showPrefix === false)
   }
   void focusPopover()
 }
@@ -547,9 +568,8 @@ async function focusPopover() {
   await nextTick()
   if (activePrecision.value) popoverContent.value?.querySelector<HTMLElement>('input:not(:disabled), button')?.focus()
   else if (isDialogueEditor.value) dialogueInput.value?.focus()
-  else if (insertion.value && insertTab.value === 'materials') referenceInput.value?.focus()
+  else if (activeToken.value || (insertion.value && insertTab.value === 'materials')) referenceInput.value?.focus()
   else if (insertion.value) popoverContent.value?.querySelector<HTMLButtonElement>('.shot-insert-options button:not(:disabled)')?.focus()
-  else popoverContent.value?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus()
 }
 
 function focusNeighbor(event: KeyboardEvent, offset: -1 | 1) {
@@ -636,10 +656,13 @@ function confirmDialogue(_tenths: number, [speechRate]: DialogueSpeechRate[]) {
   replaceRange(range, text, { kind: 'dialogue', from: range.from, to: range.from + text.length, speechRate })
 }
 
-function replaceToken(text: string) {
+function detachToken() {
   const { token } = activeToken.value!
-  if (text !== token.text) replaceRange(token, text, text.startsWith('[') ? { kind: 'reference', from: token.from, to: token.from + text.length } : undefined)
-  else closeToken(true)
+  replaceRange(token, token.label)
+}
+
+function confirmReference() {
+  if (referenceName.value) insertReference(referenceName.value, activeToken.value!.token, showReferencePrefix.value)
 }
 
 function openInsertion(view: EditorView, from: number, to: number) {
@@ -676,10 +699,11 @@ function startDialogue() {
   void focusPopover()
 }
 
-function insertReference(name: string) {
-  const range = insertion.value!
+function insertReference(name: string, range: { from: number; to: number } = insertion.value!, showPrefix = true) {
   const text = '[' + name + ']'
-  replaceRange(range, text, { kind: 'reference', from: range.from, to: range.from + text.length })
+  const block: ShotInlineBlock = { kind: 'reference', from: range.from, to: range.from + text.length }
+  if (!showPrefix) block.showPrefix = false
+  replaceRange(range, text, block)
 }
 
 function replaceRange(range: { from: number; to: number }, text: string, block?: ShotInlineBlock) {

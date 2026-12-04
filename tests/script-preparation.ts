@@ -33,6 +33,29 @@ export async function runScriptPreparationTests() {
       results.push({ name, passed: false, error: String(error) })
     }
   }
+  await test('An empty project saves its draft and applies its first imported episode without a placeholder', async () => {
+    const state = createInitialState(config)
+    const otherEpisode = state.episodes[0]
+    const group = createEpisodeGroup(state.globalConfig.prompt.activeProfileId)
+    group.title = '雨夜'
+    state.episodeGroups.push(group)
+    const preparation = createPreparation(state, undefined, group.id)
+    assert(preparation.episodes.length === 0 && preparation.selectedUnitId === null, 'empty project picked up another episode')
+    const batch = analyzeScript('第3集\n3-1 夜 内 客厅\n人物：林晚\n林晚关上门。', state, group.id, preparation.characters)
+    group.preparation = batch
+
+    const repository = new LocalRepository(new MemoryStorage(), testDatabaseName())
+    await repository.save(state)
+    const restored = await repository.load(config)
+    const draft = restored.episodeGroups.find(item => item.id === group.id)?.preparation
+    assert(draft?.episodes[0]?.number === 3, 'empty project lost its saved draft')
+    assert(!restored.episodes.some(episode => episode.groupId === group.id), 'saving the draft created an episode')
+
+    const next = preparationState(restored, draft, group.id)
+    const episodes = next.episodes.filter(episode => episode.groupId === group.id)
+    assert(episodes.length === 1 && episodes[0].title === '第 03 集', 'apply created the wrong episodes')
+    assert(next.activeEpisodeId === episodes[0].id && next.episodes.some(episode => episode.id === otherEpisode.id), 'apply did not select the imported episode or changed another project')
+  })
   const biographySamples: [string, string[]][] = [
     ['1. 人物小传\n\n苏禾（女主）\\\n沈家二小姐，随母姓。\n\n沈曼曼（女主姐姐）\n沈家大小姐，护短。\n\n王娇（女反）\n寝室长，骄横跋扈。\n\n陆远（男主）\n苏禾的学长。\n\n林夏（女主舍友）\n家境贫寒。\n\n李科（帮凶）\n学生会会长。', ['苏禾', '沈曼曼', '王娇', '陆远', '林夏', '李科']],
     ['宋晚晴 26岁，重生后冷静清醒。\n\n赵哲 28岁，富二代。\n\n何琳琳26岁，宋晚晴闺蜜。\n\n叶知珊 48岁，何琳琳母亲。\n\n宋志扬 28岁，宋晚晴哥哥。\n\n宋父（宋建平） 50岁，偏心儿子。\n\n宋母（王秀兰） 48岁，刻薄势利。', ['宋晚晴', '赵哲', '何琳琳', '叶知珊', '宋志扬', '宋父', '宋母']],
