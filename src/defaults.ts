@@ -194,6 +194,15 @@ export function createEpisodeProductionData(pointCost = 0): EpisodeProductionDat
   }
 }
 
+export function stripLegacyShotConnections<T extends Shot>(shot: T): T {
+  const legacy = shot as Shot & { connectPrevious?: unknown; connectPreviousCount?: unknown; connectNext?: unknown; connectNextCount?: unknown }
+  delete legacy.connectPrevious
+  delete legacy.connectPreviousCount
+  delete legacy.connectNext
+  delete legacy.connectNextCount
+  return shot
+}
+
 export function createShot(unitNumber = 1): Shot {
   const normalizedUnitNumber = Number.isInteger(unitNumber) && unitNumber > 0 ? unitNumber : 1
 
@@ -205,10 +214,6 @@ export function createShot(unitNumber = 1): Shot {
     unitNumber: normalizedUnitNumber,
     referenceShotNumber: null,
     referenceEpisodeId: null,
-    connectPrevious: false,
-    connectPreviousCount: 0,
-    connectNext: false,
-    connectNextCount: 0,
     scenes: [createSceneConfig()],
     usePositionReference: false,
     useReverseAngle: false,

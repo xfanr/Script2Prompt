@@ -1,7 +1,6 @@
 import { activePromptProfile, cloneGlobalConfig, migrateLegacyGlobalConfig, normalizeGlobalConfig, normalizeReferenceMode } from './config'
-import { APP_VERSION, createEpisodeProductionData, createPromptReview, createSceneConfig, normalizeCharacterAssets, normalizeShotSceneSelection, promoteEpisodeToProject } from './defaults'
+import { APP_VERSION, createEpisodeProductionData, createPromptReview, createSceneConfig, normalizeCharacterAssets, normalizeShotSceneSelection, promoteEpisodeToProject, stripLegacyShotConnections } from './defaults'
 import { normalizeSceneAssets, remapSceneUnitNumbers } from './sceneAssets'
-import { normalizeStoredShotConnection } from './shotContext'
 import { linkedSourceShotIds, visibleShotCards } from './neighborUnits'
 import { initializeCharacterScopes, mapCharacterUnitReferences, pruneCharacterScopes } from './characterScopes'
 import { normalizeMaterialConfirmations } from './defaults'
@@ -136,21 +135,14 @@ export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalCon
       episode.productionData = normalizeEpisodeProductionData(episode.productionData)
       episode.scriptText = typeof episode.scriptText === 'string' ? episode.scriptText : ''
       episode.extractedDialogueText = typeof episode.extractedDialogueText === 'string' ? episode.extractedDialogueText : null
-      episode.shots?.forEach((shot, index, shots) => {
+      episode.shots?.forEach((shot) => {
+        stripLegacyShotConnections(shot)
         shot.text = typeof shot.text === 'string' ? shot.text.replace(/\r\n?/g, '\n') : ''
         shot.remark = typeof shot.remark === 'string' ? shot.remark : ''
         const hadStoredThirtySecondMode = typeof shot.thirtySecondMode === 'boolean'
         shot.thirtySecondMode = hadStoredThirtySecondMode ? shot.thirtySecondMode : true
         shot.unitNumber = normalizeShotUnitNumber(shot.unitNumber)
         shot.referenceEpisodeId = typeof shot.referenceEpisodeId === 'string' ? shot.referenceEpisodeId : null
-        Object.assign(shot, normalizeStoredShotConnection(
-          shot.connectPreviousCount,
-          shot.connectPrevious,
-          shot.connectNextCount,
-          shot.connectNext,
-          index > 0,
-          index < shots.length - 1,
-        ))
         shot.scenes = normalizeShotScenes(shot.scenes, episode.scenes)
         shot.usePositionReference = shot.usePositionReference === true
         shot.useReverseAngle = false

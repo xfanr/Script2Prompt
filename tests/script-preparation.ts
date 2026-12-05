@@ -33,6 +33,28 @@ export async function runScriptPreparationTests() {
       results.push({ name, passed: false, error: String(error) })
     }
   }
+  await test('Old saves discard shot context fields from episodes and preparation drafts', async () => {
+    const state = createInitialState(config)
+    const episode = state.episodes[0]
+    const group = state.episodeGroups[0]
+    const legacy = { connectPrevious: true, connectPreviousCount: 2, connectNext: true, connectNextCount: 1 }
+    episode.shots[0].text = '林晚关上门。'
+    Object.assign(episode.shots[0], legacy)
+    group.preparation = analyzeScript('第2集\n2-1 夜 内 客厅\n林晚拿起雨伞。', state, group.id, [])
+    Object.assign(group.preparation.episodes[0].units[0].shots[0], legacy)
+
+    const loaded = normalizeAppState(state, config)
+    const shot = loaded.episodes[0].shots[0]
+    const draft = loaded.episodeGroups[0].preparation!.episodes[0].units[0].shots[0]
+    assert(shot.text === '林晚关上门。' && draft.text === '林晚拿起雨伞。', 'normalization changed shot text')
+    assert(Object.keys(legacy).every(key => !(key in shot) && !(key in draft)), 'old connection fields survived loading')
+
+    const repository = new LocalRepository(new MemoryStorage(), testDatabaseName())
+    await repository.save(loaded)
+    const reopened = await repository.load(config)
+    const groupFile = JSON.stringify(buildDataFiles(reopened).get(`groups/${encodeURIComponent(group.id)}.json`))
+    assert(Object.keys(legacy).every(key => !groupFile.includes(`"${key}"`)), 'old connection fields were written again')
+  })
   await test('An empty project saves its draft and applies its first imported episode without a placeholder', async () => {
     const state = createInitialState(config)
     const otherEpisode = state.episodes[0]

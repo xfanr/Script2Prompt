@@ -34,14 +34,14 @@ export async function runIndexedDBTests() {
     storage.setItem(`${STORE_PREFIX}ui`, canonicalJson({ activeEpisodeId: state.activeEpisodeId }))
     storage.setItem(`${STORE_PREFIX}sync`, canonicalJson({ dav: { files: { 'settings.json': { etag: 'etag', title: 'Settings' } }, pendingDeletes: ['groups/old.json'], lastCompleteAt: '2026-10-01' } }))
     storage.setItem(STORAGE_KEY, JSON.stringify(state))
-    storage.setItem('theme-preference', 'dark')
+    storage.setItem('other-preference', 'compact')
     storage.setItem = () => { throw new DOMException('Full', 'QuotaExceededError') }
     const repository = new LocalRepository(storage, testDatabaseName())
     const loaded = await repository.load(config)
     const project = loaded.episodeGroups.find(group => group.id === loaded.episodes[0].groupId)!
     assert(project.characters?.[0].voiceDescription === 'Deep voice', 'voice description lost')
     assert(project.confirmedMaterialReferences[0] === 'Office.png' && loaded.activeEpisodeId === state.activeEpisodeId, 'project migration lost confirmation or episode identity')
-    assert(storage.length === 1 && storage.getItem('theme-preference') === 'dark', 'cleanup removed preferences or retained business copies')
+    assert(storage.length === 1 && storage.getItem('other-preference') === 'compact', 'cleanup removed preferences or retained business copies')
     const baseline = await repository.readSyncTarget('dav')
     assert(baseline.files['settings.json'].etag === 'etag' && baseline.pendingDeletes.length === 1, 'sync registry lost')
     await repository.close()

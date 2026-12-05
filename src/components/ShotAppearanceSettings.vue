@@ -1,22 +1,18 @@
 <template>
   <section class="shot-appearance-settings" aria-label="分镜详情着色">
-    <p class="config-field-help">选择浅色，自动生成深色。清空取色器可恢复该项默认颜色。</p>
     <table>
       <thead>
-        <tr><th scope="col">着色项目</th><th scope="col">浅色</th><th scope="col">深色预览</th></tr>
+        <tr><th scope="col">着色项目</th><th scope="col">颜色</th></tr>
       </thead>
       <tbody>
         <tr v-for="rule in shotColorRules" :key="rule.key">
           <th scope="row">{{ rule.label }}</th>
           <td>
             <div class="shot-appearance-picker">
-              <el-color-picker :model-value="colors.light[rule.key]" :predefine="predefinedColors" color-format="hex" size="small"
-                popper-class="shot-appearance-color-picker" :aria-label="`${rule.label}浅色`" @change="updateColor(rule, $event)" />
-              <span class="shot-color-sample" :style="sampleStyle(rule, 'light')"><UiEmoji v-if="'emoji' in rule" :emoji="rule.emoji" />{{ rule.sample }}</span>
+              <el-color-picker :model-value="overrides[rule.key] === undefined ? rule.defaultColor : overrides[rule.key]" :predefine="predefinedColors" color-format="hex" size="small"
+                popper-class="shot-appearance-color-picker" :aria-label="rule.label" @change="updateColor(rule, $event)" />
+              <span class="shot-color-sample" :style="sampleStyle(rule)"><UiEmoji v-if="'emoji' in rule" :emoji="rule.emoji" />{{ rule.sample }}</span>
             </div>
-          </td>
-          <td>
-            <span class="shot-color-sample" :style="sampleStyle(rule, 'dark')" :title="colors.dark[rule.key]"><UiEmoji v-if="'emoji' in rule" :emoji="rule.emoji" />{{ rule.sample }}</span>
           </td>
         </tr>
       </tbody>
@@ -40,16 +36,18 @@ const predefinedColors = ['primary', 'success', 'warning', 'danger', 'info'].fla
 
 function updateColor(rule: ColorRule, color: string | null) {
   const next = { ...overrides.value }
-  if (color && color.toLowerCase() !== rule.light) next[rule.key] = color.toLowerCase()
-  else delete next[rule.key]
+  const value = color?.toLowerCase() || null
+  if (value === rule.defaultColor) delete next[rule.key]
+  else next[rule.key] = value
   overrides.value = next
 }
 
-function sampleStyle(rule: ColorRule, theme: 'light' | 'dark') {
-  const palette = colors.value[theme]
+function sampleStyle(rule: ColorRule) {
+  const palette = colors.value
+  const color = palette[rule.key]
   return {
-    color: rule.kind === 'text' ? palette[rule.key] : palette['editor-text'],
-    backgroundColor: rule.kind === 'fill' ? palette[rule.key] : palette['editor-background'],
+    color: rule.key === 'selection' ? palette['selection-text'] : rule.kind === 'text' && color !== 'inherit' ? color : palette['editor-text'],
+    backgroundColor: rule.kind === 'fill' ? color : palette['editor-background'],
   }
 }
 </script>
@@ -58,10 +56,6 @@ function sampleStyle(rule: ColorRule, theme: 'light' | 'dark') {
 .shot-appearance-settings {
   max-width: 620px;
   margin: 0 auto;
-}
-
-.shot-appearance-settings .config-field-help {
-  margin: 0 0 12px;
 }
 
 .shot-appearance-settings table {

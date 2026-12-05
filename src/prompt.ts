@@ -128,7 +128,7 @@ export function mergeDetectedCharacters(
   return next
 }
 
-export function shotDetailSource(shot: Shot) {
+function shotDetailSource(shot: Shot) {
   const protectedText = protectLiteralShotReferences(shot.text, shot.inlineBlocks, true)
   const source = shot.firstFrameMode ? attachFirstFrameLineReferences(protectedText) : protectedText
   return shot.precisionTiming?.length ? addPrecisionTimingLabels(source, outputShotTiming(shot).rows) : source
@@ -142,7 +142,6 @@ export function composeShotDetail(
   characterAssets: CharacterAsset[] = [],
   referenceName?: string,
   referenceMode: ReferenceMode = globalConfig.prompt.referenceMode,
-  detailSource = shotDetailSource(shot),
 ) {
   const profile = activePromptProfile(globalConfig, promptProfileId)
   const names = referenceMode === 'basic'
@@ -158,7 +157,7 @@ export function composeShotDetail(
     const shortName = separator > 0 && stem.slice(0, separator).trim() ? stem.slice(separator + 1).trim() : ''
     return `${shortName || name}[${reference}]`
   }), names)
-  const parsed = parseFirstFrameText(formatDetail(detailSource))
+  const parsed = parseFirstFrameText(formatDetail(shotDetailSource(shot)))
   const detailText = shot.precisionTiming?.length ? parsed.detailText.replace(/\n(?:[^\S\n]*\n)+/gu, '\n') : parsed.detailText
   const body = joinPromptBlocks([profile.shotPrefix, detailText])
   const frame = shot.firstFrameMode ? parseFirstFrameText(protectLiteralShotReferences(shot.text, shot.inlineBlocks, true), true).content : ''
@@ -178,7 +177,6 @@ export function composePrompt(
   appearanceReferencePrefix = '',
   episodeId = '',
   unitCharacters: UnitCharacter[] = [],
-  detailSource?: string,
 ) {
   const profile = activePromptProfile(globalConfig, promptProfileId)
   const characterCount = shot.characters.filter((character) => character.name.trim()).length
@@ -196,7 +194,7 @@ export function composePrompt(
 
   return [
     ...sections.map(([title, content]) => `${title}\n${formatPromptReferences(content)}`),
-    `三、分镜详情\n${composeShotDetail(globalConfig, shot, promptProfileId, estimatedSeconds, characterAssets, referenceName, referenceMode, detailSource)}`,
+    `三、分镜详情\n${composeShotDetail(globalConfig, shot, promptProfileId, estimatedSeconds, characterAssets, referenceName, referenceMode)}`,
   ].join('\n\n')
 }
 

@@ -119,7 +119,6 @@
               <el-button class="header-points-button" :icon="PointBalanceIcon" text aria-label="积分记录" @click="openPointLedger">{{ remainingPointsLabel }}</el-button>
             </el-tooltip>
             <el-divider direction="vertical" />
-            <el-button class="theme-switch" :icon="isDarkMode ? Moon : Sunny" text circle :title="isDarkMode ? '切换浅色模式' : '切换深色模式'" :aria-label="isDarkMode ? '切换浅色模式' : '切换深色模式'" @click="setDarkMode(!isDarkMode)" />
             <el-button
               class="global-config-icon"
               :icon="Setting"
@@ -423,48 +422,23 @@
                       </el-tooltip>
                     </div>
                   </div>
-                  <div class="script-editor-layout">
-                    <div class="script-input-wrap">
-                      <div v-if="connectedPreviousText(shot, index)" class="script-context-line is-previous" aria-readonly="true">
-                        <span class="script-context-text">{{ connectedPreviousText(shot, index) }}</span>
-                      </div>
-                      <div class="script-textarea-stack">
-                        <ShotTextEditor
-                          ref="shotTextEditors"
-                          :history-key="shot"
-                          :model-value="shot.text"
-                          :characters="shotDisplay(shot).characters.value"
-                          :timing-segments="shot.timingSegments"
-                          :timing-character-names="timingCharacterNames(shot)"
-                          :first-frame-mode="shot.firstFrameMode"
-                          :inline-blocks="shot.inlineBlocks ?? emptyShotBlocks"
-                          :precision-timing="shot.precisionTiming"
-                          :shot-presets="state.globalConfig.shotPresets"
-                          :reference-choices="shotDisplay(shot).referenceChoices"
-                          @update-content="(text, blocks, durations, timings) => updateShotContent(shot, text, blocks, durations, timings)"
-                        />
-                      </div>
-                      <div v-if="connectedNextText(shot, index)" class="script-context-line is-next" aria-readonly="true">
-                        <span class="script-context-text">{{ connectedNextText(shot, index) }}</span>
-                      </div>
+                  <div class="script-input-wrap">
+                    <div class="script-textarea-stack">
+                      <ShotTextEditor
+                        ref="shotTextEditors"
+                        :history-key="shot"
+                        :model-value="shot.text"
+                        :characters="shotDisplay(shot).characters.value"
+                        :timing-segments="shot.timingSegments"
+                        :timing-character-names="timingCharacterNames(shot)"
+                        :first-frame-mode="shot.firstFrameMode"
+                        :inline-blocks="shot.inlineBlocks ?? emptyShotBlocks"
+                        :precision-timing="shot.precisionTiming"
+                        :shot-presets="state.globalConfig.shotPresets"
+                        :reference-choices="shotDisplay(shot).referenceChoices"
+                        @update-content="(text, blocks, durations, timings) => updateShotContent(shot, text, blocks, durations, timings)"
+                      />
                     </div>
-                    <el-slider
-                      class="shot-connection-slider"
-                      :model-value="shotConnectionValue(shot, index)"
-                      :min="-12"
-                      :max="12"
-                      :step="1"
-                      range
-                      vertical
-                      height="100%"
-                      :show-stops="false"
-                      :marks="shotConnectionMarks"
-                      size="small"
-                      :disabled="episode.shots.length === 1"
-                      :format-tooltip="formatShotConnectionTooltip"
-                      aria-label="承上启下截取标点数，上滑块承上，下滑块启下"
-                      @update:model-value="updateShotConnectionValue(shot, index, $event)"
-                    />
                   </div>
                 </section>
 
@@ -1371,6 +1345,7 @@ import {
   normalizeShotSceneSelection,
   promoteEpisodeToProject,
   sceneAssetKey,
+  stripLegacyShotConnections,
 } from './defaults'
 import {
   buildDetectedCharacters,
@@ -1383,16 +1358,13 @@ import {
   mergeDetectedCharacters,
   prepareManualReferenceName,
   sceneReferenceName,
-  shotDetailSource,
 } from './prompt'
-import { normalizeConnectionPunctuationCount, normalizeStoredShotConnection, takeLeadingPunctuationSegments, takeTrailingPunctuationSegments } from './shotContext'
 import { compactShotUnitNumbers, continuousEpisodes, formatShotNumber, formatShotReference, reconcileShotReferences, normalizeShotUnitNumber } from './shotNumber'
 import {
   analyzeTimingRange,
   identifyLegacyShotBlocks,
   identifyShotDialogueBlocks,
   reconcileTimingSegments,
-  sumTimingAnalyses,
   type TimingAnalysis,
 } from './timing'
 import type { AppState, CharacterConfig, CharacterUnit, Episode, EpisodeGroup, EpisodeProductionData, ExportPayload, GlobalConfig, PendingDetection, PromptReview, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot, ShotInlineBlock, ShotTimeBlock, ShotTimingSegment } from './types'
@@ -1622,10 +1594,8 @@ const projectScrollPositions: Record<ProjectSection, number> = { projects: 0, hi
 const lastGroupEpisodes = new Map<string, string>()
 const episodeSwitchDropdownRef = ref<DropdownInstance | null>(null)
 const episodeSwitchVisible = ref(false)
-const isDarkMode = ref(document.documentElement.classList.contains('dark'))
-const shotAppearance = computed(() => resolveShotColors(state.globalConfig.appearance.shotColors))
 const shotAppearanceVariables = computed(() => Object.fromEntries(
-  Object.entries(shotAppearance.value[isDarkMode.value ? 'dark' : 'light']).map(([key, color]) => [`--shot-color-${key}`, color]),
+  Object.entries(resolveShotColors(state.globalConfig.appearance.shotColors)).map(([key, color]) => [`--shot-color-${key}`, color]),
 ))
 const materialDialogMode = ref<MaterialDialogMode>('add')
 const preparationMaterialTargetIds = ref<string[] | null>(null)
@@ -1747,14 +1717,6 @@ const historyToday = ref(new Date())
 let historyDateTimer: number | undefined
 const reviewRateTexts = ['拉完了', 'NPC', '人上人', '顶级', '夯']
 const reviewNoteCascaderProps = { expandTrigger: 'hover' as const }
-const shotConnectionMarks = {
-  [-8]: '',
-  [-4]: '',
-  0: '',
-  4: '',
-  8: '',
-}
-
 async function copyMaterialReferenceName(name: string) {
   const materialName = name.replace(/\.[a-z\d]+$/i, '').replace(/[@.]$/u, '').trim()
   if (await copyText(materialName)) notify.success('已复制素材名')
@@ -2542,11 +2504,6 @@ function notifyWebDavTransferResults(operation: string, results: TransferResult[
   notify.warning(`${summary}；${details || '请重试'}`)
 }
 
-function setDarkMode(value: boolean) {
-  isDarkMode.value = value
-  document.documentElement.classList.toggle('dark', value)
-}
-
 function isArchivedEpisodeGroupId(id: string | null) {
   return Boolean(id && state.episodeGroups.some((group) => group.id === id && group.archived))
 }
@@ -3155,9 +3112,8 @@ async function syncEpisodeShots(episode: Episode, segments: BatchShotSegment[], 
     applyUnitSceneToEmptyShot(episode, shot, segment.unitNumber, sceneDrafts)
     return shot
   })
-  nextShots.forEach((shot, index) => {
-    const contextText = [takeTrailingPunctuationSegments(nextShots[index - 1]?.text ?? '', shot.connectPreviousCount), shot.text, takeLeadingPunctuationSegments(nextShots[index + 1]?.text ?? '', shot.connectNextCount)].filter(Boolean).join('\n')
-    const detected = detectCharacters(contextText, assets.map(asset => asset.name)).map(character => ({ ...character, includeVoice: character.includeVoice && !assets.find(asset => asset.name === character.name)?.isEnsemble }))
+  nextShots.forEach((shot) => {
+    const detected = detectCharacters(shot.text, assets.map(asset => asset.name)).map(character => ({ ...character, includeVoice: character.includeVoice && !assets.find(asset => asset.name === character.name)?.isEnsemble }))
     shot.characters = mergeDetectedCharacters(shot.characters, detected, true)
   })
   const unitMap = compactShotUnitNumbers(nextShots)
@@ -3172,7 +3128,6 @@ async function syncEpisodeShots(episode: Episode, segments: BatchShotSegment[], 
   episode.units = candidate.units
   episode.shots = nextShots
   episode.shots.forEach(syncShotTimingSegments)
-  normalizeEpisodeShotConnections(episode)
   return segments.length
 }
 
@@ -4002,8 +3957,6 @@ function hasModifiedShots(episode: Episode) {
     Boolean(shot.text.trim())
     || Boolean(shot.remark.trim())
     || !shot.thirtySecondMode
-    || shot.connectPreviousCount > 0
-    || shot.connectNextCount > 0
     || hasConfiguredScenes(shot)
     || shot.characters.length > 0
     || shot.timingSegments.some((segment) => (
@@ -4040,7 +3993,6 @@ function deleteShot(id: string) {
   remapSceneUnitNumbers(episode.scenes, unitMap)
   for (const asset of assetsFor(state, episode)) mapCharacterUnitReferences(asset, units => units.filter(unit => unit.episodeId !== episode.id || unitMap.has(unit.unitNumber))
     .map(unit => unit.episodeId === episode.id ? { ...unit, unitNumber: unitMap.get(unit.unitNumber)! } : unit))
-  normalizeEpisodeShotConnections(episode)
 }
 
 function removeMaterial(kind: MaterialKind, value: string, episode = activeEpisode.value) {
@@ -4311,39 +4263,12 @@ function updateShotContent(shot: Shot, text: string, blocks: ShotInlineBlock[], 
   syncShotTimingSegments(shot)
 }
 
-function sourceShotTimingAnalysis(shot: Shot, start = 0, end = shot.text.length) {
-  return analyzeTimingRange(shot.text, timingCharacterNames(shot), shot.timingSegments, start, end, shot.firstFrameMode, shot.inlineBlocks ?? [])
-}
-
 function shotTimingAnalysis(shot: Shot) {
   return shotDisplay(shot).timing.value
 }
 
 function calculateShotTimingAnalysis(shot: Shot): TimingAnalysis & { settingSeconds: number | null } {
-  const episode = episodeForShot(shot)
-  const index = shotIndex(shot)
-  const connected: TimingAnalysis[] = []
-
-  if (episode && index > 0 && shot.connectPreviousCount > 0) {
-    const previous = episode.shots[index - 1]
-    const fragment = previousShotTail(index, shot.connectPreviousCount, episode)
-    const start = previous.text.lastIndexOf(fragment)
-    if (fragment && start >= 0) {
-      connected.push(sourceShotTimingAnalysis(previous, start, start + fragment.length))
-    }
-  }
-
-  if (episode && index >= 0 && index < episode.shots.length - 1 && shot.connectNextCount > 0) {
-    const next = episode.shots[index + 1]
-    const fragment = nextShotHead(index, shot.connectNextCount, episode)
-    const start = next.text.indexOf(fragment)
-    if (fragment && start >= 0) {
-      connected.push(sourceShotTimingAnalysis(next, start, start + fragment.length))
-    }
-  }
-
-  const context = sumTimingAnalyses(connected)
-  const recommended = sumTimingAnalyses([sourceShotTimingAnalysis(shot), context])
+  const recommended = analyzeTimingRange(shot.text, timingCharacterNames(shot), shot.timingSegments, 0, shot.text.length, shot.firstFrameMode, shot.inlineBlocks ?? [])
   const firstFrame = shot.firstFrameMode ? FIRST_FRAME_SECONDS : 0
   const durations = precisionTimingRows(shot)
   const hasFirstFrameBlock = shot.firstFrameMode && shot.precisionTiming?.some(block => block.lineStart === null)
@@ -4413,13 +4338,13 @@ function isDurationOutsideRange(seconds: number, hasText: boolean, thirtySecondM
 
 function shotDurationState(shot: Shot) {
   const timing = shotTimingAnalysis(shot)
-  return isDurationOutsideRange(timing.settingSeconds ?? timing.totalSeconds, Boolean(effectiveShotText(shot)), shot.thirtySecondMode)
+  return isDurationOutsideRange(timing.settingSeconds ?? timing.totalSeconds, Boolean(shot.text.trim()), shot.thirtySecondMode)
 }
 
 function promptPreviewWarnings(shot: Shot) {
   const warnings: string[] = []
   const configuredCharacters = shot.characters.filter((character) => character.name.trim())
-  const text = effectiveShotText(shot)
+  const text = shot.text.trim()
 
   if (!configuredCharacters.length) {
     warnings.push('未配置角色')
@@ -4552,110 +4477,6 @@ function shotIndex(shot: Shot) {
   return episodeForShot(shot).shots.findIndex((item) => item.id === shot.id) ?? -1
 }
 
-function previousShotTail(index: number, count = 1, episode = activeEpisode.value!) {
-  const previous = episode.shots[index - 1]
-  return takeTrailingPunctuationSegments(previous?.text ?? '', count)
-}
-
-function nextShotHead(index: number, count = 1, episode = activeEpisode.value!) {
-  const next = episode.shots[index + 1]
-  return takeLeadingPunctuationSegments(next?.text ?? '', count)
-}
-
-function connectedPreviousText(shot: Shot, index: number) {
-  return previousShotTail(index, shot.connectPreviousCount, episodeForShot(shot))
-}
-
-function connectedNextText(shot: Shot, index: number) {
-  return nextShotHead(index, shot.connectNextCount, episodeForShot(shot))
-}
-
-function shotConnectionValue(shot: Shot, index: number) {
-  const connection = normalizeStoredShotConnection(
-    shot.connectPreviousCount,
-    shot.connectPrevious,
-    shot.connectNextCount,
-    shot.connectNext,
-    index > 0,
-    index < episodeForShot(shot).shots.length - 1,
-  )
-
-  return [
-    connection.connectNext ? -connection.connectNextCount : 0,
-    connection.connectPrevious ? connection.connectPreviousCount : 0,
-  ]
-}
-
-function updateShotConnectionValue(shot: Shot, index: number, value: unknown) {
-  if (!Array.isArray(value) || value.length < 2) {
-    return
-  }
-
-  const nextValue = Number(value[0])
-  const previousValue = Number(value[1])
-  const lastIndex = episodeForShot(shot).shots.length - 1
-  const connectPreviousCount = index > 0 && Number.isFinite(previousValue) && previousValue > 0
-    ? normalizeConnectionPunctuationCount(previousValue)
-    : 0
-  const connectNextCount = index < lastIndex && Number.isFinite(nextValue) && nextValue < 0
-    ? normalizeConnectionPunctuationCount(Math.abs(nextValue))
-    : 0
-  Object.assign(shot, {
-    connectPrevious: connectPreviousCount > 0,
-    connectPreviousCount,
-    connectNext: connectNextCount > 0,
-    connectNextCount,
-  })
-}
-
-function formatShotConnectionTooltip(value: number) {
-  if (value < 0) {
-    return `启下 ${Math.abs(value)}`
-  }
-
-  if (value > 0) {
-    return `承上 ${value}`
-  }
-
-  return '不衔接'
-}
-
-function normalizeEpisodeShotConnections(episode: Episode) {
-  const lastIndex = episode.shots.length - 1
-  episode.shots.forEach((shot, index) => {
-    Object.assign(shot, normalizeStoredShotConnection(
-      shot.connectPreviousCount,
-      shot.connectPrevious,
-      shot.connectNextCount,
-      shot.connectNext,
-      index > 0,
-      index < lastIndex,
-    ))
-  })
-}
-
-function effectiveShotText(shot: Shot, forPrompt = false) {
-  const index = shotIndex(shot)
-  const episode = episodeForShot(shot)
-  let previous = index > -1 ? previousShotTail(index, shot.connectPreviousCount, episode) : ''
-  let next = index > -1 ? nextShotHead(index, shot.connectNextCount, episode) : ''
-  let text = shot.text
-  if (forPrompt) {
-    text = shotDetailSource(shot)
-    if (previous) {
-      const source = episode.shots[index - 1]
-      const start = source.text.lastIndexOf(previous)
-      previous = protectLiteralShotReferences(source.text, source.inlineBlocks, true).slice(start, start + previous.length)
-    }
-    if (next) {
-      const source = episode.shots[index + 1]
-      const start = source.text.indexOf(next)
-      next = protectLiteralShotReferences(source.text, source.inlineBlocks, true).slice(start, start + next.length)
-    }
-  }
-  return [previous, text.trim(), next].filter(Boolean).join('\n').trim()
-}
-
 async function detectShotCharacters(shot: Shot, options: { silent?: boolean; showConflict?: boolean } = {}) {
   const episode = episodeForShot(shot)
   const showConflict = options.showConflict ?? true
@@ -4664,7 +4485,7 @@ async function detectShotCharacters(shot: Shot, options: { silent?: boolean; sho
     return false
   }
 
-  const detected = detectCharacters(effectiveShotText(shot), assetsFor(state, episode).map((character) => character.name))
+  const detected = detectCharacters(shot.text, assetsFor(state, episode).map((character) => character.name))
     .map((character) => ({ ...character, includeVoice: character.includeVoice && !isEnsembleCharacter(character.name, episode) }))
   shot.autoSyncNotice = null
 
@@ -5109,10 +4930,9 @@ function buildShotPrompt(shot: Shot, detailOnly: boolean) {
   const referenceName = formatShotReference(episodeForShot(shot), shotIndex(shot), state.episodes)
   const referenceMode = group?.referenceMode ?? state.globalConfig.prompt.referenceMode
   const appearanceReferencePrefix = `${parseEpisodeNumber(episodeForShot(shot).title)}-${normalizeShotUnitNumber(shot.unitNumber)}`
-  const detailSource = effectiveShotText(shot, true)
   return detailOnly
-    ? composeShotDetail(...args, characters, referenceName, referenceMode, detailSource)
-    : composePrompt(...args, characters, referenceName, referenceMode, appearanceReferencePrefix, episodeForShot(shot).id, unitCharactersFor(episodeForShot(shot), shot), detailSource)
+    ? composeShotDetail(...args, characters, referenceName, referenceMode)
+    : composePrompt(...args, characters, referenceName, referenceMode, appearanceReferencePrefix, episodeForShot(shot).id, unitCharactersFor(episodeForShot(shot), shot))
 }
 
 function unitCharactersFor(episode: Episode, shot: Shot) {
@@ -5711,10 +5531,6 @@ function episodeComparableSignature(episode: Episode, contactPerson: string, spl
       unitNumber: normalizeShotUnitNumber(shot.unitNumber),
       referenceShotNumber: shot.referenceShotNumber,
       referenceEpisodeNumber: shot.referenceEpisodeId ? parseEpisodeNumber(episodes.find(item => item.id === shot.referenceEpisodeId)!.title) : null,
-      connectPrevious: shot.connectPrevious,
-      connectPreviousCount: shot.connectPreviousCount,
-      connectNext: shot.connectNext,
-      connectNextCount: shot.connectNextCount,
       scenes: shot.scenes.map((scene) => ({
         name: scene.name,
         time: scene.time,
@@ -5846,16 +5662,7 @@ function normalizeImportedEpisode(episode: Episode, groupIdMap = new Map<string,
   const scenes = normalizeSceneAssets(episode.scenes)
   const shots = Array.isArray(episode.shots) ? episode.shots : []
   const groupId = typeof episode.groupId === 'string' ? groupIdMap.get(episode.groupId) ?? null : null
-  const normalizedShots = shots.map((shot, index) => {
-    const connection = normalizeStoredShotConnection(
-      shot.connectPreviousCount,
-      shot.connectPrevious,
-      shot.connectNextCount,
-      shot.connectNext,
-      index > 0,
-      index < shots.length - 1,
-    )
-
+  const normalizedShots = shots.map((shot) => {
     const text = typeof shot.text === 'string' ? shot.text.replace(/\r\n?/g, '\n') : ''
     const characters = Array.isArray(shot.characters)
       ? shot.characters.map((character) => ({ ...character, id: createId('character') }))
@@ -5872,10 +5679,9 @@ function normalizeImportedEpisode(episode: Episode, groupIdMap = new Map<string,
       inlineBlocks,
     )
 
-    return {
+    return stripLegacyShotConnections({
       ...createShot(),
       ...shot,
-      ...connection,
       id: createId('shot'),
       text,
       remark: typeof shot.remark === 'string' ? shot.remark : '',
@@ -5895,7 +5701,7 @@ function normalizeImportedEpisode(episode: Episode, groupIdMap = new Map<string,
       timingSegments,
       inlineBlocks,
       precisionTiming: normalizePrecisionTiming(shot.precisionTiming, { text, inlineBlocks, firstFrameMode: Boolean(shot.firstFrameMode) }),
-    }
+    })
   })
   if (!episode.units?.length) remapSceneUnitNumbers(scenes, compactShotUnitNumbers(normalizedShots))
 

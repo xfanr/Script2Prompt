@@ -8,6 +8,7 @@ import {
   DEFAULT_OUTFIT_NAME,
   normalizeOutfitName,
   sceneAssetKey,
+  stripLegacyShotConnections,
 } from './defaults'
 import { normalizeSplitScriptText, splitBatchShotText } from './episodeScript'
 import { detectCharacters } from './prompt'
@@ -351,6 +352,7 @@ export function normalizePreparation(value: unknown): ScriptPreparation | null {
     ep.issues ??= []
     if (ep.scenes !== undefined) ep.scenes = normalizeSceneAssets(ep.scenes)
     ep.units.forEach((u) => {
+      u.shots.forEach(stripLegacyShotConnections)
       u.issues ??= []
       if (typeof u.initialNumber !== 'string' || !/^\d+-\d+$/.test(u.initialNumber)) u.initialNumber = `${ep.number}-${u.unitNumber}`
       u.initialDefaultScene = normalizeInitialScene(u.initialDefaultScene)

@@ -387,16 +387,3 @@ export function analyzeTimingRange(
     + analysis.asyncActionSeconds
   return analysis
 }
-
-export function sumTimingAnalyses(analyses: TimingAnalysis[]): TimingAnalysis {
-  const total = analyses.reduce((result, analysis) => ({
-    totalCharacters: result.totalCharacters + analysis.totalCharacters,
-    dialogueCharacters: result.dialogueCharacters + analysis.dialogueCharacters,
-    dialogueArticulationSeconds: result.dialogueArticulationSeconds + analysis.dialogueArticulationSeconds,
-    punctuationSeconds: result.punctuationSeconds + analysis.punctuationSeconds,
-    asyncActionSeconds: result.asyncActionSeconds + analysis.asyncActionSeconds,
-    synchronousActionCount: result.synchronousActionCount + analysis.synchronousActionCount,
-    totalSeconds: result.totalSeconds + analysis.totalSeconds,
-  }), createEmptyTimingAnalysis())
-  return total
-}

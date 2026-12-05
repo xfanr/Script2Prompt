@@ -87,8 +87,7 @@ assert.equal(parseFirstFrameText(shot.text, true).range, null)
 assert.equal(composeShotDetail(config, shot), '分镜1：0.5秒，远景，@\n开门。\n雨伞 [雨伞.png] \n走出去。')
 shot.text = '  /*本条首帧*/\n开门。'
 assert.equal(parseFirstFrameText(shot.text).content, '本条首帧')
-assert.equal(composeShotDetail(config, shot, undefined, undefined, [], undefined, 'detailed', '上条结尾。\n' + shot.text),
-  '分镜1：0.5秒，远景，本条首帧\n上条结尾。\n  \n开门。')
+assert.equal(composeShotDetail(config, shot), '分镜1：0.5秒，远景，本条首帧\n开门。')
 shot.firstFrameMode = false
 shot.text = '（（旧括号内容））\n【单层括号】\n【【未闭合'
 assert(composeShotDetail(config, shot).includes('（（旧括号内容））'))

@@ -235,10 +235,6 @@ export interface Shot {
   unitNumber: number
   referenceShotNumber: number | null
   referenceEpisodeId: string | null
-  connectPrevious: boolean
-  connectPreviousCount: number
-  connectNext: boolean
-  connectNextCount: number
   scenes: SceneConfig[]
   usePositionReference: boolean
   useReverseAngle: boolean

@@ -122,25 +122,28 @@ export async function runTests() {
   const upload = (dav: MockDav, f: Awaited<ReturnType<typeof fixture>>, overrides: Partial<UploadOptions> = {}) =>
     uploadDataFiles(dav.client(), buildDataFiles(f.state), options(f.repository, f.state, overrides))
 
-  await test('Shot colors persist through settings files and old downloads preserve local colors', () => {
+  await test('Custom and cleared shot colors survive settings downloads', () => {
     const state = createInitialState(config)
-    const savedConfig = { ...config, appearance: { shotColors: { dialogue: '#FFECCE', selection: 'invalid' } } }
+    const savedConfig = { ...config, appearance: { shotColors: { dialogue: '#FFECCE', 'manual-reference': null, 'note-text': null, selection: null, context: '#ebedf0', 'voice-marker': 'invalid' } } }
     state.globalConfig = normalizeGlobalConfig(savedConfig)!
-    assert(canonicalJson(state.globalConfig.appearance.shotColors) === '{"dialogue":"#ffecce"}', 'saved colors were not normalized')
-    const palette = resolveShotColors(state.globalConfig.appearance.shotColors)
-    assert(palette.light.dialogue === '#ffecce' && palette.dark.dialogue === '#2c1800', 'custom dark color did not use the default shade offset')
+    const colors = state.globalConfig.appearance.shotColors
+    assert(canonicalJson(colors) === '{"dialogue":"#ffecce","manual-reference":null,"note-text":null,"selection":null}', 'saved colors were not normalized')
+    const palette = resolveShotColors(colors)
+    assert(palette.dialogue === '#ffecce' && palette['editor-text'] === '#303133', 'default or custom color changed')
+    assert(palette['manual-reference'] === 'transparent' && palette['note-text'] === 'inherit', 'cleared fill or text still has a color override')
+    assert(palette.selection === 'Highlight' && palette['selection-text'] === 'HighlightText', 'cleared selection did not use system colors')
 
     const files = buildDataFiles(state)
     const settings = files.get('settings.json')!
     assert(settings.kind === 'settings', 'settings file missing')
     files.set('settings.json', parseDataFile(JSON.stringify(settings), 'settings.json'))
     const reloaded = mergeDownloadedFiles(createInitialState(config), files)
-    assert(reloaded.globalConfig.appearance.shotColors.dialogue === palette.light.dialogue, 'download discarded a custom color')
+    assert(canonicalJson(reloaded.globalConfig.appearance.shotColors) === canonicalJson(colors), 'download discarded saved colors')
 
     const { appearance: _appearance, ...legacyConfig } = settings.globalConfig
     const legacy = parseDataFile(JSON.stringify({ ...settings, globalConfig: legacyConfig }), 'settings.json')
     const merged = mergeDownloadedFiles(reloaded, new Map([['settings.json', legacy]]))
-    assert(merged.globalConfig.appearance.shotColors.dialogue === palette.light.dialogue, 'old settings overwrote the local color')
+    assert(canonicalJson(merged.globalConfig.appearance.shotColors) === canonicalJson(colors), 'old settings overwrote the local colors')
   })
   await test('Shot presets survive settings downloads and legacy settings preserve local presets', () => {
     const state = createInitialState(config)

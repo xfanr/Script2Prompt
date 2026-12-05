@@ -1,6 +1,6 @@
 import { normalizeGlobalConfig } from '../src/config'
 import { createCharacterAsset, createCharacterConfig, createShot } from '../src/defaults'
-import { composePrompt, composeShotDetail, findPhoneVoiceMatches, formatPhoneVoiceText, formatShotDetailText, shotDetailSource } from '../src/prompt'
+import { composePrompt, composeShotDetail, findPhoneVoiceMatches, formatPhoneVoiceText, formatShotDetailText } from '../src/prompt'
 import { generateShotTimeBlocks, normalizePrecisionTiming, outputShotTiming, precisionTimingLabel, precisionTimingRows } from '../src/precisionTiming'
 import { shotTextTokens } from '../src/shotTextTokens'
 import { normalizeShotInlineBlocks, protectLiteralShotReferences, shotReferenceRanges } from '../src/shotBlocks'
@@ -315,7 +315,7 @@ export async function runVoiceMarkerTests() {
     assert(protectLiteralShotReferences(shot.text, shot.inlineBlocks).includes(reference), 'asset detection lost the original reference')
     assert(shotReferenceRanges(shot.text, shot.inlineBlocks).length === 2, 'asset occurrence count changed')
   })
-  test('Hidden reference prefixes stay hidden in first-frame suffixes, timed lines, and linked text', () => {
+  test('Hidden reference prefixes stay hidden in first-frame suffixes and timed lines', () => {
     const local = structuredClone(config)
     const profile = local.prompt.profiles[0]
     profile.shotPrefix = ''
@@ -324,12 +324,9 @@ export async function runVoiceMarkerTests() {
     shot.text = '/*抬头。*/[林晚的首帧图]\n举起[林晚的包]。\n/*[林晚的注释]*/'
     shot.inlineBlocks = shotReferenceRanges(shot.text).map(({ from, to }) => ({ kind: 'reference', from, to, showPrefix: false }))
     shot.precisionTiming = generateShotTimeBlocks(shot)
-    const adjacent = '拿起[林晚的手表]。'
-    const [reference] = shotReferenceRanges(adjacent)
-    const linked = protectLiteralShotReferences(adjacent, [{ ...reference, kind: 'reference', showPrefix: false }], true)
-    const detail = composeShotDetail(local, shot, profile.id, undefined, [], undefined, 'detailed', `${shotDetailSource(shot)}\n${linked}`)
+    const detail = composeShotDetail(local, shot, profile.id)
     assert(detail.includes('抬头。 [林晚的首帧图.png] \n分镜2：2秒，举起 [林晚的包.png] 。'), detail)
-    assert(detail.endsWith('拿起 [林晚的手表.png] 。') && !detail.includes('注释'), detail)
+    assert(!detail.includes('注释'), detail)
   })
   test('First-frame manual references shorten while comments remain excluded', () => {
     const local = structuredClone(config)

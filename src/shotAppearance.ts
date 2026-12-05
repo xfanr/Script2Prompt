@@ -1,83 +1,42 @@
 export const shotColorRules = [
-  { key: 'editor-background', label: '编辑器底色', sample: '林晚走进客厅。', kind: 'fill', light: '#fafcff', dark: '#191919' },
-  { key: 'editor-text', label: '正文字色', sample: '林晚走进客厅。', kind: 'text', light: '#303133', dark: '#e5eaf3' },
-  { key: 'dialogue', label: '台词底色', sample: '我已经到了。', emoji: '💬', kind: 'fill', light: '#ebf3fe', dark: '#181f2b' },
-  { key: 'manual-reference', label: '道具引用底色', sample: '雨伞', emoji: '📌', kind: 'fill', light: '#fdf6ec', dark: '#292218' },
-  { key: 'character-with-voice', label: '角色名（音色开启）', sample: '林晚', kind: 'fill', light: '#9dc1fb', dark: '#274c86' },
-  { key: 'character-without-voice', label: '角色名（音色关闭、群像）', sample: '宾客', kind: 'fill', light: '#c8c9cc', dark: '#525457' },
-  { key: 'voice-marker', label: 'OS / VO', sample: 'VO', kind: 'fill', light: '#f8e3c5', dark: '#533f20' },
-  { key: 'phone-voice-marker', label: '手机 VO', sample: '手机VO（焦急）', kind: 'fill', light: '#f8e3c5', dark: '#533f20' },
-  { key: 'parentheses-text', label: '括号字色', sample: '（看向门外）', kind: 'text', light: '#606266', dark: '#cfd3dc' },
-  { key: 'note-text', label: '注释字色', sample: '/* 拍摄备注 */', kind: 'text', light: '#909399', dark: '#a3a6ad' },
-  { key: 'selection', label: '鼠标拖选底色', sample: '选中的文字', kind: 'fill', light: '#d8e6fd', dark: '#1c2a41' },
-  { key: 'context', label: '分镜衔接底色', sample: '上一条分镜正文', kind: 'fill', light: '#ebedf0', dark: '#39393a' },
+  { key: 'editor-background', label: '编辑器底色', sample: '林晚走进客厅。', kind: 'fill', defaultColor: '#fafcff' },
+  { key: 'editor-text', label: '正文字色', sample: '林晚走进客厅。', kind: 'text', defaultColor: '#303133' },
+  { key: 'dialogue', label: '台词底色', sample: '我已经到了。', emoji: '💬', kind: 'fill', defaultColor: '#ebf3fe' },
+  { key: 'manual-reference', label: '道具引用底色', sample: '雨伞', emoji: '📌', kind: 'fill', defaultColor: '#fdf6ec' },
+  { key: 'character-with-voice', label: '角色名（音色开启）', sample: '林晚', kind: 'fill', defaultColor: '#9dc1fb' },
+  { key: 'character-without-voice', label: '角色名（音色关闭、群像）', sample: '宾客', kind: 'fill', defaultColor: '#c8c9cc' },
+  { key: 'voice-marker', label: 'OS / VO', sample: 'VO', kind: 'fill', defaultColor: '#f8e3c5' },
+  { key: 'phone-voice-marker', label: '手机 VO', sample: '手机VO（焦急）', kind: 'fill', defaultColor: '#f8e3c5' },
+  { key: 'parentheses-text', label: '括号字色', sample: '（看向门外）', kind: 'text', defaultColor: '#606266' },
+  { key: 'note-text', label: '注释字色', sample: '/* 拍摄备注 */', kind: 'text', defaultColor: '#909399' },
+  { key: 'selection', label: '鼠标拖选底色', sample: '选中的文字', kind: 'fill', defaultColor: '#d8e6fd' },
 ] as const
 
 export type ShotColorKey = typeof shotColorRules[number]['key']
-export type ShotColors = Partial<Record<ShotColorKey, string>>
-type Palette = Record<ShotColorKey, string>
-type RGB = [number, number, number]
+export type ShotColors = Partial<Record<ShotColorKey, string | null>>
 
 export function normalizeShotColors(value: unknown): ShotColors {
   if (!value || typeof value !== 'object') return {}
   const saved = value as Record<string, unknown>
   const colors: ShotColors = {}
-  for (const { key, light } of shotColorRules) {
+  for (const { key, defaultColor } of shotColorRules) {
     const color = saved[key]
-    if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) continue
-    if (color.toLowerCase() !== light) colors[key] = color.toLowerCase()
+    if (color === null) colors[key] = null
+    else if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) && color.toLowerCase() !== defaultColor) {
+      colors[key] = color.toLowerCase()
+    }
   }
   return colors
 }
 
-function rgb(hex: string): RGB {
-  const value = Number.parseInt(hex.slice(1), 16)
-  return [value >> 16, (value >> 8) & 255, value & 255]
-}
-
-function hex(channels: number[]) {
-  return '#' + channels.map(channel => Math.round(Math.max(0, Math.min(255, channel))).toString(16).padStart(2, '0')).join('')
-}
-
-function luminance(color: string) {
-  const [r, g, b] = rgb(color).map(channel => {
-    const value = channel / 255
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-  })
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-
-function ensureDarkContrast(color: string, against: string, kind: 'fill' | 'text') {
-  const other = luminance(against) + 0.05
-  const channels = rgb(color)
-  const endpoint = kind === 'fill' ? 0 : 255
-  for (let step = 0; step <= 20; step++) {
-    const adjusted = hex(channels.map(channel => channel + (endpoint - channel) * step / 20))
-    const own = luminance(adjusted) + 0.05
-    const ratio = kind === 'fill' ? other / own : own / other
-    if (ratio >= 4.5) return adjusted
+export function resolveShotColors(overrides: ShotColors) {
+  const colors = Object.fromEntries(shotColorRules.map(({ key, kind, defaultColor }) => {
+    const color = overrides[key]
+    return [key, color === null ? (kind === 'text' ? 'inherit' : 'transparent') : color ?? defaultColor]
+  })) as Record<ShotColorKey, string>
+  return {
+    ...colors,
+    selection: overrides.selection === null ? 'Highlight' : colors.selection,
+    'selection-text': overrides.selection === null ? 'HighlightText' : colors['editor-text'],
   }
-  return endpoint === 0 ? '#000000' : '#ffffff'
-}
-
-export function resolveShotColors(overrides: ShotColors): { light: Palette; dark: Palette } {
-  const light = Object.fromEntries(shotColorRules.map(rule => [rule.key, overrides[rule.key] ?? rule.light])) as Palette
-  const dark = Object.fromEntries(shotColorRules.map(rule => {
-    if (!overrides[rule.key]) return [rule.key, rule.dark]
-    const lightBase = rgb(rule.light)
-    const darkBase = rgb(rule.dark)
-    return [rule.key, hex(rgb(light[rule.key]).map((channel, index) => channel + darkBase[index] - lightBase[index]))]
-  })) as Palette
-
-  // Keep the existing theme pairs. For edits, make the calculated dark colors readable.
-  if (overrides['editor-text']) dark['editor-text'] = ensureDarkContrast(dark['editor-text'], '#525457', 'text')
-  for (const key of ['parentheses-text', 'note-text'] as const) {
-    if (overrides[key]) dark[key] = ensureDarkContrast(dark[key], dark['editor-background'], 'text')
-  }
-  for (const { key, kind } of shotColorRules) {
-    if (overrides[key] && kind === 'fill') {
-      dark[key] = ensureDarkContrast(dark[key], dark['editor-text'], 'fill')
-    }
-  }
-  return { light, dark }
 }
