@@ -5,7 +5,7 @@
       <h3 :id="`${cameraMenuId}-title`" class="shot-timing-title">镜头设置</h3>
       <div class="shot-timing-row shot-timing-secondary">
         <span>镜头预设</span>
-        <el-popover role="dialog" trigger="click" placement="right-start" :reference-el="menuAnchor"
+        <el-popover v-model:visible="cameraMenuVisible" role="dialog" trigger="click" placement="right-start" :reference-el="menuAnchor"
           :width="420" :popper-style="{ maxWidth: 'calc(100vw - 24px)' }" :offset="8" :append-to="menuHost"
           :popper-options="presetEditor ? { strategy: 'fixed' } : undefined" :show-arrow="false">
           <template #reference>
@@ -33,7 +33,9 @@
         <el-input :id="`${cameraMenuId}-description`" v-model="cameraDraft.text" type="textarea" :rows="2" resize="none"
           size="small" class="shot-camera-description" @change="value => setCameraField('text', value)" />
       </div>
-      <div v-if="cameraPresets.length" class="shot-camera-shortcuts" role="group" aria-label="镜头快捷组合">
+      <div class="shot-camera-shortcuts" role="group" aria-label="镜头快捷组合">
+        <el-button size="small" text bg :disabled="!row.camera && !cameraDraft.text"
+          @click="emit('camera-change')">清空</el-button>
         <el-button v-for="preset in cameraPresets" :key="preset.id" size="small" text bg
           @click="emit('camera-change', Object.keys(preset.camera).length ? { ...preset.camera } : undefined)">{{ preset.name }}</el-button>
       </div>
@@ -190,6 +192,7 @@ const segments = ref<ResolvedTimingSegment[]>([])
 const menuHost = ref<HTMLElement>()
 const menuAnchor = computed(() => menuHost.value?.closest<HTMLElement>('.shot-timing-popover') ?? menuHost.value)
 const cameraMenuId = useId()
+const cameraMenuVisible = ref(true)
 const cameraDraft = ref<ShotCameraSettings>({})
 const cameraPrefix = computed(() => shotCameraParts({ ...props.row.camera, text: undefined }).join('，'))
 watch(() => props.row.camera, camera => {

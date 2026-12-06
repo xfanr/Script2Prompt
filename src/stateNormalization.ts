@@ -5,10 +5,7 @@ import { linkedSourceShotIds, visibleShotCards } from './neighborUnits'
 import { initializeCharacterScopes, mapCharacterUnitReferences, pruneCharacterScopes } from './characterScopes'
 import { normalizeMaterialConfirmations } from './defaults'
 import { compactShotUnitNumbers, reconcileShotReferences, normalizeShotUnitNumber } from './shotNumber'
-import { identifyLegacyShotBlocks, reconcileTimingSegments } from './timing'
-import { normalizeShotInlineBlocks } from './shotBlocks'
-import { normalizeShotTimeSettings } from './precisionTiming'
-import { migrateBracketComments, migrateLegacyFirstFrame } from './firstFrame'
+import { normalizeShotDetails } from './shotVersions'
 import { normalizePointInvoices } from './pointLedger'
 import { normalizeGroupResults } from './groupResults'
 import { normalizeSplitScriptText } from './episodeScript'
@@ -144,18 +141,12 @@ export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalCon
       episode.extractedDialogueText = typeof episode.extractedDialogueText === 'string' ? episode.extractedDialogueText : null
       episode.shots?.forEach((shot) => {
         stripLegacyShotConnections(shot)
-        shot.text = typeof shot.text === 'string' ? shot.text.replace(/\r\n?/g, '\n') : ''
-        if (legacyEpisodeComments) shot.text = migrateBracketComments(shot.text)
         shot.remark = typeof shot.remark === 'string' ? shot.remark : ''
-        const hadStoredThirtySecondMode = typeof shot.thirtySecondMode === 'boolean'
-        shot.thirtySecondMode = hadStoredThirtySecondMode ? shot.thirtySecondMode : true
         shot.unitNumber = normalizeShotUnitNumber(shot.unitNumber)
         shot.referenceEpisodeId = typeof shot.referenceEpisodeId === 'string' ? shot.referenceEpisodeId : null
         shot.scenes = normalizeShotScenes(shot.scenes, episode.scenes)
         shot.usePositionReference = shot.usePositionReference === true
         shot.useReverseAngle = false
-        const hadStoredFirstFrameMode = typeof shot.firstFrameMode === 'boolean'
-        shot.firstFrameMode = hadStoredFirstFrameMode ? shot.firstFrameMode : false
         shot.characters ??= []
         shot.characters.forEach((character) => {
           character.characterId = typeof character.characterId === 'string' ? character.characterId : null
@@ -169,17 +160,7 @@ export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalCon
           ...(parsed.episodeGroups.find(group => group.id === episode.groupId)?.characters ?? episode.characters).map(character => character.name),
           ...shot.characters.map(character => character.name),
         ]
-        shot.inlineBlocks = shot.inlineBlocks === undefined
-          ? identifyLegacyShotBlocks(shot.text, timingNames, shot.timingSegments)
-          : normalizeShotInlineBlocks(shot.inlineBlocks, shot.text)
-        Object.assign(shot, normalizeShotTimeSettings(shot, shot.precisionTiming))
-        migrateLegacyFirstFrame(shot)
-        shot.timingSegments = reconcileTimingSegments(
-          shot.text,
-          timingNames,
-          shot.timingSegments,
-          shot.inlineBlocks,
-        )
+        normalizeShotDetails(shot, timingNames, legacyEpisodeComments)
         shot.review = normalizePromptReview(shot.review)
       })
       const unitMap = Array.isArray(episode.units) && episode.units.length

@@ -326,7 +326,7 @@
                     @dblclick.stop.prevent="copyShotNumber(shot)"
                   >
                     <span class="shot-order">{{ order }}</span>
-                    <span class="shot-number">{{ formatShotNumber(episode, index) }}{{ linkedCurrentShotIds.has(shot.id) ? '（衔接中）' : '' }}</span>
+                    <span class="shot-number">{{ formatShotNumber(episode, index) }}{{ shotDetailSuffix(shot) }}{{ linkedCurrentShotIds.has(shot.id) ? '（衔接中）' : '' }}</span>
                   </span>
                 </div>
                 <div v-if="isShotMounted(shot.id)" class="shot-tools">
@@ -374,11 +374,12 @@
                       />
                       <div class="script-title-actions">
                         <el-button class="title-copy-button" :icon="Search" text type="primary" title="识别角色" aria-label="识别角色" @click="detectShotCharacters(shot)" />
+                        <el-button class="title-copy-button" :icon="AddIcon" text type="primary" title="添加版本" aria-label="添加版本" @click="addShotVersion(shot, $event)" />
                         <el-button
                           type="primary"
                           text
                           :bg="shot.firstFrameMode"
-                          :title="`${shot.firstFrameMode ? '关闭首帧' : '开启首帧'}；右键应用到本集全部分镜`"
+                          :title="`${shot.firstFrameMode ? '关闭首帧' : '开启首帧'}；右键应用到本集每条分镜的当前版本`"
                           :aria-label="shot.firstFrameMode ? '关闭首帧' : '开启首帧'"
                           @click="shot.firstFrameMode = !shot.firstFrameMode"
                           @contextmenu.prevent.stop="toggleEpisodeFirstFrameModeFromShot(shot)"
@@ -399,7 +400,7 @@
                           :type="shot.text.trim() && shotDisplay(shot).timing.value.totalTenths < 40 ? 'danger' : 'default'"
                           text
                           :aria-label="`切换分镜模式，当前 ${shot.thirtySecondMode ? 'SD2.5' : 'SD2.0'}`"
-                          title="点击切换模式；右键应用到本集全部分镜"
+                          title="点击切换模式；右键应用到本集每条分镜的当前版本"
                           @contextmenu.prevent.stop="toggleEpisodeThirtySecondModeFromShot(shot)"
                         >
                           {{ (shotDisplay(shot).timing.value.requestedTenths / 10).toFixed(1) }}S
@@ -416,7 +417,8 @@
                   <div class="script-input-wrap">
                     <div class="script-textarea-stack">
                       <ShotTextEditor
-                        :history-key="shot"
+                        :key="activeShotVersion(shot).id"
+                        :history-key="activeShotVersion(shot)"
                         :model-value="shot.text"
                         :characters="shotDisplay(shot).characters.value"
                         :timing-segments="shot.timingSegments"
@@ -433,6 +435,29 @@
                         @update-content="(text, blocks, durations, timings) => updateShotContent(shot, text, blocks, durations, timings)"
                       />
                     </div>
+                  </div>
+                  <div v-if="shot.detailVersions.length > 1" class="shot-version-controls" role="group" aria-label="分镜详情版本" @dblclick.stop>
+                    <el-button v-for="(version, versionIndex) in shot.detailVersions" :key="version.id"
+                      class="shot-version-button" size="small" plain :type="version.detail === null ? 'primary' : 'default'"
+                      :aria-pressed="version.detail === null" :aria-label="`版本 ${shotVersionLetter(versionIndex)}`"
+                      @click="switchShotVersion(shot, version)">{{ shotVersionLetter(versionIndex) }}</el-button>
+                    <el-dropdown trigger="click" placement="bottom-start" max-height="320px" @command="requestShotVersionDeletion(shot, $event)">
+                      <el-button class="shot-version-button shot-version-delete" size="small" text :icon="Delete"
+                        aria-label="删除版本" title="删除版本" />
+                      <template #dropdown>
+                        <el-dropdown-menu aria-label="选择要删除的版本">
+                          <el-dropdown-item v-for="(version, versionIndex) in shot.detailVersions" :key="version.id" :command="version.id">
+                            版本 {{ shotVersionLetter(versionIndex) }}
+                          </el-dropdown-item>
+                        </el-dropdown-menu>
+                      </template>
+                    </el-dropdown>
+                    <el-popconfirm v-if="pendingShotVersionDeletion?.shotId === shot.id" virtual-triggering
+                      :reference-el="pendingShotVersionDeletion.anchor" :trigger="[]" :visible="true"
+                      :title="`确认删除版本 ${pendingShotVersionDeletion.label}？`" placement="bottom-start"
+                      confirm-button-text="删除" confirm-button-type="danger" cancel-button-text="取消"
+                      @update:visible="(visible: boolean) => { if (!visible) pendingShotVersionDeletion = null }"
+                      @confirm="confirmShotVersionDeletion(shot)" />
                   </div>
                 </section>
 
@@ -1329,6 +1354,7 @@ import {
   createSceneAsset,
   createSceneConfig,
   createShot,
+  createShotDetail,
   DEFAULT_OUTFIT_NAME,
   LEGACY_EPISODE_PROJECT_PREFIX,
   normalizeCharacterAssets,
@@ -1354,19 +1380,19 @@ import {
 import { compactShotUnitNumbers, continuousEpisodes, formatShotNumber, formatShotReference, reconcileShotReferences, normalizeShotUnitNumber } from './shotNumber'
 import {
   analyzeTimingRange,
-  identifyLegacyShotBlocks,
   reconcileTimingSegments,
   resolveTimingSegments,
   type TimingAnalysis,
 } from './timing'
-import type { AppState, CharacterConfig, CharacterUnit, Episode, EpisodeGroup, EpisodeProductionData, ExportPayload, GlobalConfig, PendingDetection, PromptReview, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot, ShotInlineBlock, ShotTimeBlock, ShotTimingSegment } from './types'
-import { normalizeShotInlineBlocks, protectLiteralShotReferences, shotReferenceRanges } from './shotBlocks'
-import { normalizeShotTimeSettings, outputShotTiming, type ShotTiming } from './precisionTiming'
+import type { AppState, CharacterConfig, CharacterUnit, Episode, EpisodeGroup, EpisodeProductionData, ExportPayload, GlobalConfig, PendingDetection, PromptReview, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot, ShotDetailVersion, ShotInlineBlock, ShotTimeBlock, ShotTimingSegment } from './types'
+import { protectLiteralShotReferences, shotReferenceRanges } from './shotBlocks'
+import { outputShotTiming, type ShotTiming } from './precisionTiming'
+import { activeShotVersion, normalizeShotDetails, primaryShotDetail, selectShotVersion, shotDetails, shotVersionLetter } from './shotVersions'
 import { normalizeSceneAssets, preparedSceneAssets, remapSceneUnitNumbers, renameSceneSelection, saveSceneAsset } from './sceneAssets'
 import { characterAssetsFor as assetsFor, initializeSharedCharacters, characterAppearance, characterTypeEmoji, characterUnits, missingEnsembleAppearance, shotOutfitSelection, validateCharacterOutfits } from './sharedCharacters'
 import { compareCharacterAssets, episodeCharacterUnits, extendCharacterScopes, initializeCharacterScopes, mapCharacterUnitReferences, pruneCharacterScopes, referencedCharacterNames } from './characterScopes'
 import { formatPromptReferences } from './prompt'
-import { migrateBracketComments, migrateLegacyFirstFrame, parseShotComments } from './firstFrame'
+import { firstFrameBodyStart, parseShotComments } from './firstFrame'
 import { DeleteCharacterIcon, HomeBackIcon, GoStart, GoEnd, OutfitDescriptionIcon, PointBalanceIcon } from './icons'
 import { ProjectFolder, ProjectFolderFilled, ArchiveFolder, HistoryFolder, HistoryFolderFilled, MoreOneIcon } from './icons'
 import MaterialCard from './components/MaterialCard.vue'
@@ -1678,6 +1704,7 @@ const focusedShotId = ref('')
 const emptyShotBlocks: ShotInlineBlock[] = []
 const shotDisplays = new WeakMap<Shot, ReturnType<typeof createShotDisplay>>()
 const shotTimingWatchers = new Map<Shot, () => void>()
+const pendingShotVersionDeletion = shallowRef<{ shotId: string; versionId: string; label: string; anchor: HTMLElement } | null>(null)
 let updatingShotContent: Shot | undefined
 const dataDialogVisible = ref(false)
 const reviewDialogVisible = ref(false)
@@ -1725,12 +1752,15 @@ function materialReferencesForShot(shot: Shot) {
   let references = shotMaterialReferences.get(shot)
   if (!references) {
     references = computed<string[]>(previous => {
-      const { detailText, timingText } = parseShotComments(protectLiteralShotReferences(shot.text, shot.inlineBlocks))
-      const next = bracketMaterialReferences(detailText)
-      if (shot.firstFrameMode && !timingText.slice(0, shotDisplay(shot).timing.value.bodyStart).trim()) {
-        const scene = firstFrameSceneReference(shot)
-        if (scene) next.unshift(scene)
-      }
+      const next = [...new Set(shotDetails(shot).flatMap(detail => {
+        const { detailText, timingText } = parseShotComments(protectLiteralShotReferences(detail.text, detail.inlineBlocks))
+        const names = bracketMaterialReferences(detailText)
+        if (detail.firstFrameMode && !timingText.slice(0, firstFrameBodyStart(timingText, detail.precisionTiming)).trim()) {
+          const scene = firstFrameSceneReference(shot)
+          if (scene) names.unshift(scene)
+        }
+        return names
+      }))]
       return previous?.length === next.length && next.every((name, index) => name === previous[index]) ? previous : next
     })
     shotMaterialReferences.set(shot, references)
@@ -1808,7 +1838,7 @@ function collectEpisodeMaterials(episode: Episode, includeUnusedDescriptions: bo
         addReference(usage, occurrence, mode === 'basic' ? `${name}@` : formatPromptReferenceName(`${name}.`))
       }
     })
-    for (const segment of shot.timingSegments) {
+    for (const segment of shotDetails(shot).flatMap(detail => detail.timingSegments)) {
       if (segment.kind !== 'dialogue' || !segment.voiceCharacterId) continue
       const asset = assets.find(({ id, isEnsemble }) => id === segment.voiceCharacterId && !isEnsemble)
       if (asset) addReference(characters.get(asset.name.trim())!, occurrence, `${asset.name.trim()}.mp3`)
@@ -3086,20 +3116,24 @@ async function syncEpisodeShots(episode: Episode, segments: BatchShotSegment[], 
   const nextShots = segments.map((segment, index) => {
     const previous = episode.shots[index]
     const shot = previous ? JSON.parse(JSON.stringify(previous)) as Shot : createShot(segment.unitNumber)
-    shot.text = segment.text
-    if (previous?.text !== shot.text) shot.precisionTiming = undefined
-    if (previous?.text !== shot.text || shot.inlineBlocks === undefined) {
-      shot.inlineBlocks = []
+    const detail = primaryShotDetail(shot)
+    if (detail.text !== segment.text) {
+      detail.precisionTiming = undefined
+      detail.inlineBlocks = []
     }
+    detail.inlineBlocks ??= []
+    detail.text = segment.text
     shot.remark = segment.remark
-    shot.thirtySecondMode = true
+    detail.thirtySecondMode = true
     shot.unitNumber = segment.unitNumber
     applyUnitSceneToEmptyShot(episode, shot, segment.unitNumber, sceneDrafts)
     return shot
   })
   nextShots.forEach((shot) => {
-    const detected = detectCharacters(shot.text, assets.map(asset => asset.name)).map(character => ({ ...character, includeVoice: character.includeVoice && !assets.find(asset => asset.name === character.name)?.isEnsemble }))
+    const detail = primaryShotDetail(shot)
+    const detected = detectCharacters(detail.text, assets.map(asset => asset.name)).map(character => ({ ...character, includeVoice: character.includeVoice && !assets.find(asset => asset.name === character.name)?.isEnsemble }))
     shot.characters = mergeDetectedCharacters(shot.characters, detected, true)
+    detail.timingSegments = reconcileTimingSegments(detail.text, [...assets.map(asset => asset.name), ...shot.characters.map(character => character.name)], detail.timingSegments, detail.inlineBlocks)
   })
   const unitMap = compactShotUnitNumbers(nextShots)
   for (const asset of assets) mapCharacterUnitReferences(asset, units => units.filter(unit => unit.episodeId !== episode.id || unitMap.has(unit.unitNumber))
@@ -3939,7 +3973,8 @@ function rememberFocusedShot(event: FocusEvent) {
 
 function hasModifiedShots(episode: Episode) {
   return episode.shots.some((shot) => (
-    Boolean(shot.text.trim())
+    shot.detailVersions.length > 1
+    || Boolean(shot.text.trim())
     || Boolean(shot.remark.trim())
     || !shot.thirtySecondMode
     || hasConfiguredScenes(shot)
@@ -4234,6 +4269,54 @@ function timingCharacterNames(shot: Shot) {
   return shotDisplay(shot).timingNames.value
 }
 
+function shotDetailSuffix(shot: Shot) {
+  if (shot.detailVersions.length === 1) return ''
+  return shotVersionLetter(shot.detailVersions.indexOf(activeShotVersion(shot)))
+}
+
+function switchShotVersion(shot: Shot, version: ShotDetailVersion) {
+  if (version.detail === null) return
+  // The text and its offsets belong to the same version and must switch together.
+  updatingShotContent = shot
+  selectShotVersion(shot, version)
+  updatingShotContent = undefined
+  shot.pendingDetection = null
+  syncShotTimingSegments(shot)
+}
+
+async function addShotVersion(shot: Shot, event: MouseEvent) {
+  const row = (event.currentTarget as HTMLElement).closest('.shot-row')
+  shot.detailVersions.push({ id: createId('shot-detail'), detail: createShotDetail() })
+  switchShotVersion(shot, shot.detailVersions.at(-1)!)
+  await nextTick()
+  row?.querySelector<HTMLElement>('.script-cell .cm-content')?.focus({ preventScroll: true })
+}
+
+function requestShotVersionDeletion(shot: Shot, versionId: string) {
+  const index = shot.detailVersions.findIndex(version => version.id === versionId)
+  const version = shot.detailVersions[index]
+  if (!(version.detail ?? shot).text.trim()) {
+    pendingShotVersionDeletion.value = null
+    deleteShotVersion(shot, versionId)
+    return
+  }
+  const anchor = document.getElementById(shotRowElementId(shot.id))!.querySelector<HTMLElement>('.shot-version-delete')!
+  pendingShotVersionDeletion.value = { shotId: shot.id, versionId, label: shotVersionLetter(index), anchor }
+}
+
+function confirmShotVersionDeletion(shot: Shot) {
+  const { versionId } = pendingShotVersionDeletion.value!
+  pendingShotVersionDeletion.value = null
+  deleteShotVersion(shot, versionId)
+}
+
+function deleteShotVersion(shot: Shot, versionId: string) {
+  const index = shot.detailVersions.findIndex(version => version.id === versionId)
+  if (index < 0 || shot.detailVersions.length < 2) return
+  if (shot.detailVersions[index].detail === null) switchShotVersion(shot, shot.detailVersions[index + 1] ?? shot.detailVersions[index - 1])
+  shot.detailVersions.splice(index, 1)
+}
+
 function syncShotTimingSegments(shot: Shot) {
   const reconciled = reconcileTimingSegments(shot.text, timingCharacterNames(shot), shot.timingSegments, shot.inlineBlocks ?? [])
   if (JSON.stringify(reconciled) !== JSON.stringify(shot.timingSegments)) {
@@ -4327,9 +4410,9 @@ function shotReferenceChoices(episode: Episode) {
   ])
   const choices = new Set<string>()
   for (const item of episodes) {
-    for (const shot of item.shots) {
-      for (const reference of shotReferenceRanges(shot.text, shot.inlineBlocks)) {
-        const name = prepareManualReferenceName(reference.label, shot.text.slice(0, reference.from))
+    for (const shot of item.shots) for (const detail of shotDetails(shot)) {
+      for (const reference of shotReferenceRanges(detail.text, detail.inlineBlocks)) {
+        const name = prepareManualReferenceName(reference.label, detail.text.slice(0, reference.from))
         if (/\.mp3$/i.test(formatPromptReferenceName(name)) || configuredAssets.has(name.replace(/\.[a-z\d]+$/i, ''))) continue
         choices.add(reference.label)
       }
@@ -4375,7 +4458,7 @@ function toggleEpisodeFirstFrameModeFromShot(shot: Shot) {
   episodeForShot(shot).shots.forEach((item) => {
     item.firstFrameMode = enabled
   })
-  notify.success(`已${enabled ? '开启' : '关闭'}本集全部首帧`)
+  notify.success(`已${enabled ? '开启' : '关闭'}本集各分镜当前版本的首帧`)
 }
 
 function toggleEpisodeThirtySecondModeFromShot(shot: Shot) {
@@ -4383,7 +4466,7 @@ function toggleEpisodeThirtySecondModeFromShot(shot: Shot) {
   episodeForShot(shot).shots.forEach((item) => {
     item.thirtySecondMode = enabled
   })
-  notify.success(`已将本集全部分镜切换为 ${enabled ? 'SD2.5' : 'SD2.0'}`)
+  notify.success(`已将本集各分镜的当前版本切换为 ${enabled ? 'SD2.5' : 'SD2.0'}`)
 }
 
 function shotIndex(shot: Shot) {
@@ -4905,7 +4988,7 @@ function handleShotNumberShortcut(event: KeyboardEvent) {
 function shotCopyLabel(shot: Shot) {
   const episode = episodeForShot(shot)
   const index = episode?.shots.findIndex((item) => item.id === shot.id) ?? -1
-  return episode && index >= 0 ? formatShotNumber(episode, index) : '当前'
+  return episode && index >= 0 ? formatShotNumber(episode, index) + shotDetailSuffix(shot) : '当前'
 }
 
 async function copyShotNumber(shot: Shot) {
@@ -5436,9 +5519,7 @@ function episodeComparableSignature(episode: Episode, contactPerson: string, spl
     units: episode.units.map(unit => ({ unitNumber: unit.unitNumber, initialNumber: unit.initialNumber, sourceHeading: unit.sourceHeading, scriptText: unit.scriptText, scenes: unit.scenes, defaultSceneKey: unit.defaultSceneKey, characters: unit.characters.map(c => ({ name: assets.find(asset => asset.id === c.characterId)?.name ?? '', voiceOnly: c.voiceOnly, outfit: c.outfitId === 'original' ? 'original' : assets.flatMap(asset => asset.outfits).find(outfit => outfit.id === c.outfitId)?.note ?? null })) })),
     preparation: episode.preparation,
     shots: episode.shots.map((shot) => ({
-      text: shot.text,
       remark: shot.remark,
-      thirtySecondMode: shot.thirtySecondMode,
       unitNumber: normalizeShotUnitNumber(shot.unitNumber),
       referenceShotNumber: shot.referenceShotNumber,
       referenceEpisodeNumber: shot.referenceEpisodeId ? parseEpisodeNumber(episodes.find(item => item.id === shot.referenceEpisodeId)!.title) : null,
@@ -5450,7 +5531,6 @@ function episodeComparableSignature(episode: Episode, contactPerson: string, spl
       })),
       usePositionReference: shot.usePositionReference,
       useReverseAngle: shot.useReverseAngle,
-      firstFrameMode: shot.firstFrameMode,
       characters: shot.characters.map((character) => ({
         name: character.name,
         outfit: character.outfitId === 'original' ? 'original' : assets.flatMap(asset => asset.outfits).find(outfit => outfit.id === character.outfitId)?.note ?? null,
@@ -5459,26 +5539,31 @@ function episodeComparableSignature(episode: Episode, contactPerson: string, spl
         includeAppearance: character.includeAppearance,
         statusText: character.statusText ?? '',
       })),
-      timingSegments: shot.timingSegments.map((segment) => segment.kind === 'dialogue'
-        ? {
-            kind: segment.kind,
-            sourceText: segment.sourceText,
-            speechRate: segment.speechRate,
-            showSpeechRate: segment.showSpeechRate,
-            toneText: segment.toneText,
-            tonePresets: segment.tonePresets,
-            voiceCharacter: assets.find(asset => asset.id === segment.voiceCharacterId)?.name,
-            durationTenths: segment.durationTenths,
-          }
-        : {
-            kind: segment.kind,
-            sourceText: segment.sourceText,
-            shotCount: segment.shotCount,
-            secondsPerShot: segment.secondsPerShot,
-          }),
-      inlineBlocks: shot.inlineBlocks,
-      precisionTiming: shot.precisionTiming,
-      timingDisplay: shot.timingDisplay ?? 'ordinary',
+      details: shotDetails(shot).map((detail) => ({
+        text: detail.text,
+        thirtySecondMode: detail.thirtySecondMode,
+        firstFrameMode: detail.firstFrameMode,
+        timingSegments: detail.timingSegments.map((segment) => segment.kind === 'dialogue'
+          ? {
+              kind: segment.kind,
+              sourceText: segment.sourceText,
+              speechRate: segment.speechRate,
+              showSpeechRate: segment.showSpeechRate,
+              toneText: segment.toneText,
+              tonePresets: segment.tonePresets,
+              voiceCharacter: assets.find(asset => asset.id === segment.voiceCharacterId)?.name,
+              durationTenths: segment.durationTenths,
+            }
+          : {
+              kind: segment.kind,
+              sourceText: segment.sourceText,
+              shotCount: segment.shotCount,
+              secondsPerShot: segment.secondsPerShot,
+            }),
+        inlineBlocks: detail.inlineBlocks,
+        precisionTiming: detail.precisionTiming,
+        timingDisplay: detail.timingDisplay ?? 'ordinary',
+      })),
       status: shot.status,
       review: normalizePromptReview(shot.review),
     })),
@@ -5580,29 +5665,22 @@ function normalizeImportedEpisode(episode: Episode, groupIdMap: Map<string, stri
   const shots = Array.isArray(episode.shots) ? episode.shots : []
   const groupId = typeof episode.groupId === 'string' ? groupIdMap.get(episode.groupId) ?? null : null
   const normalizedShots = shots.map((shot) => {
-    const source = typeof shot.text === 'string' ? shot.text.replace(/\r\n?/g, '\n') : ''
-    const text = legacyComments ? migrateBracketComments(source) : source
     const characters = Array.isArray(shot.characters)
       ? shot.characters.map((character) => ({ ...character, id: createId('character') }))
       : []
     const timingNames = [...normalizeCharacterAssets(episode.characters).map(character => character.name), ...characters.map(character => character.name)]
-    const inlineBlocks = shot.inlineBlocks === undefined
-      ? identifyLegacyShotBlocks(text, timingNames, shot.timingSegments)
-      : normalizeShotInlineBlocks(shot.inlineBlocks, text)
 
     const normalized = stripLegacyShotConnections({
       ...createShot(),
       ...shot,
       id: createId('shot'),
-      text,
+      detailVersions: shot.detailVersions,
       remark: typeof shot.remark === 'string' ? shot.remark : '',
-      thirtySecondMode: typeof shot.thirtySecondMode === 'boolean' ? shot.thirtySecondMode : true,
       unitNumber: normalizeShotUnitNumber(shot.unitNumber),
       referenceShotNumber: shot.referenceShotNumber ?? null,
       referenceEpisodeId: typeof shot.referenceEpisodeId === 'string' ? shot.referenceEpisodeId : null,
       usePositionReference: shot.usePositionReference === true,
       useReverseAngle: false,
-      firstFrameMode: Boolean(shot.firstFrameMode),
       firstFrameLayout: shot.firstFrameLayout,
       pendingDetection: null,
       autoSyncNotice: null,
@@ -5610,11 +5688,8 @@ function normalizeImportedEpisode(episode: Episode, groupIdMap: Map<string, stri
       review: normalizePromptReview(shot.review),
       scenes: normalizeImportedShotScenes(shot.scenes, scenes),
       characters,
-      inlineBlocks,
-      ...normalizeShotTimeSettings({ text, inlineBlocks, firstFrameMode: Boolean(shot.firstFrameMode), timingDisplay: shot.timingDisplay }, shot.precisionTiming),
     })
-    migrateLegacyFirstFrame(normalized)
-    normalized.timingSegments = reconcileTimingSegments(normalized.text, timingNames, shot.timingSegments, normalized.inlineBlocks)
+    normalizeShotDetails(normalized, timingNames, legacyComments)
     return normalized
   })
   if (!episode.units?.length) remapSceneUnitNumbers(scenes, compactShotUnitNumbers(normalizedShots))

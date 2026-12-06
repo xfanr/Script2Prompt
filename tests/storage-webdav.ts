@@ -1,5 +1,5 @@
 import { buildDataFiles, canonicalJson, groupFilePath, mergeDownloadedFiles, parseDataFile } from '../src/dataFiles'
-import { APP_VERSION, createEpisode, createEpisodeGroup, createInitialState, SLASH_COMMENT_VERSION, STORAGE_KEY } from '../src/defaults'
+import { APP_VERSION, createEpisode, createEpisodeGroup, createInitialState, createShotDetail, SLASH_COMMENT_VERSION, STORAGE_KEY } from '../src/defaults'
 import { cloneGlobalConfig, mergeGlobalConfigs, normalizeGlobalConfig } from '../src/config'
 import { LocalRepository, STORE_PREFIX, readSyncTarget, updateSyncTarget } from '../src/storage'
 import { WebDavClient, parseWebDavListing, type WebDavSettings } from '../src/webdav'
@@ -8,6 +8,7 @@ import type { AppState, GlobalConfig } from '../src/types'
 import { normalizeAppState } from '../src/stateNormalization'
 import { normalizeGroupResults, pendingGroupResults } from '../src/groupResults'
 import { resolveShotColors } from '../src/shotAppearance'
+import { selectShotVersion, shotDetails } from '../src/shotVersions'
 import { databaseRecords, recordingDatabase, testDatabaseName } from './indexeddb-helper'
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -209,6 +210,30 @@ export async function runTests() {
       assert(result.inlineBlocks?.[0]?.from === result.text.indexOf('[杯子]'), 'first-frame material moved to the wrong offset')
       assert(result.precisionTiming?.[0]?.hidden && result.precisionTiming[1]?.lineStart === result.text.indexOf('下一镜')
         && result.precisionTiming[1]?.tenths === 30, 'saved body timing changed during migration')
+    }
+  })
+  await test('Shot detail versions survive legacy migration, local saves, and WebDAV files', async () => {
+    const { state, repository } = await fixture()
+    const episode = state.episodes[0]
+    const shot = episode.shots[0]
+    shot.text = '保留这个旧分镜。'
+    const legacy = clone(state)
+    Reflect.deleteProperty(legacy.episodes[0].shots[0], 'detailVersions')
+    const migrated = normalizeAppState(legacy, config).episodes[0].shots[0]
+    assert(migrated.detailVersions.length === 1 && migrated.text === shot.text, 'old detail was not preserved as the single version')
+
+    const alternate = { id: 'alternate', detail: { ...createShotDetail(), text: '备用镜头。', thirtySecondMode: false } }
+    shot.detailVersions.push(alternate)
+    selectShotVersion(shot, alternate)
+    shot.timingDisplay = 'precise'
+    shot.precisionTiming = [{ lineStart: 0, tenths: 38, camera: { scale: '近景' } }]
+    await repository.save(state)
+    const files = new Map([...buildDataFiles(state)].map(([path, file]) => [path, parseDataFile(JSON.stringify(file), path)]))
+    for (const restored of [await repository.load(config), mergeDownloadedFiles(state, files)]) {
+      const result = restored.episodes.find(item => item.id === episode.id)!.shots[0]
+      assert(result.detailVersions[1].id === alternate.id && result.detailVersions[1].detail === null, 'active version was not restored')
+      assert(shotDetails(result).map(detail => detail.text).join('|') === '保留这个旧分镜。|备用镜头。', 'version texts were mixed')
+      assert(!result.thirtySecondMode && result.timingDisplay === 'precise' && result.precisionTiming?.[0]?.camera?.scale === '近景', 'independent settings were lost')
     }
   })
   await test('Old bracket comments migrate while current project and preset text keeps literal brackets', () => {

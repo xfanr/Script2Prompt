@@ -259,25 +259,35 @@ export interface ShotTimeBlock {
   camera?: ShotCameraSettings
 }
 
-export interface Shot {
+export interface ShotDetail {
+  text: string
+  thirtySecondMode: boolean
+  firstFrameMode: boolean
+  firstFrameLayout?: 'line'
+  timingSegments: ShotTimingSegment[]
+  inlineBlocks?: ShotInlineBlock[]
+  timingDisplay?: 'ordinary' | 'precise'
+  precisionTiming?: ShotTimeBlock[]
+}
+
+export interface ShotDetailVersion {
+  id: string
+  /** The selected version uses the detail fields on the shot itself. */
+  detail: ShotDetail | null
+}
+
+export interface Shot extends ShotDetail {
   unitId?: string | null
   id: string
-  text: string
+  detailVersions: ShotDetailVersion[]
   remark: string
-  thirtySecondMode: boolean
   unitNumber: number
   referenceShotNumber: number | null
   referenceEpisodeId: string | null
   scenes: SceneConfig[]
   usePositionReference: boolean
   useReverseAngle: boolean
-  firstFrameMode: boolean
-  firstFrameLayout?: 'line'
   characters: CharacterConfig[]
-  timingSegments: ShotTimingSegment[]
-  inlineBlocks?: ShotInlineBlock[]
-  timingDisplay?: 'ordinary' | 'precise'
-  precisionTiming?: ShotTimeBlock[]
   status: CompletionStatus
   review: PromptReview
   pendingDetection: PendingDetection | null

@@ -17,6 +17,7 @@ import { migrateBracketComments, migrateLegacyFirstFrame } from './firstFrame'
 import { initializeSharedCharacters } from './sharedCharacters'
 import { normalizeSceneAssets, preparedSceneAssets } from './sceneAssets'
 import { analyzeTimingRange, reconcileTimingSegments } from './timing'
+import { activeShotVersion, primaryShotDetail, selectShotVersion, shotDetailFields, shotDetails } from './shotVersions'
 import type {
   AppState,
   CharacterAsset,
@@ -275,7 +276,7 @@ export function legacyEpisodeUnits(episode: Episode, assets: CharacterAsset[]): 
       initialNumber: `${Number(episode.title.match(/\d+/)?.[0] ?? 1)}-${unitNumber}`,
       sourceHeading: '',
       scriptText: shots
-        .map((shot) => shot.text)
+        .map(shot => primaryShotDetail(shot).text)
         .filter(Boolean)
         .join('\n'),
       scenes,
@@ -287,7 +288,7 @@ export function legacyEpisodeUnits(episode: Episode, assets: CharacterAsset[]): 
 }
 
 export function normalizeEpisodeUnits(value: unknown, episode: Episode, assets: CharacterAsset[]): EpisodeUnit[] {
-  if (!Array.isArray(value) || (!value.length && episode.shots.some((shot) => shot.text.trim()))) return legacyEpisodeUnits(episode, assets)
+  if (!Array.isArray(value) || (!value.length && episode.shots.some(shot => primaryShotDetail(shot).text.trim()))) return legacyEpisodeUnits(episode, assets)
   return value
     .filter((unit) => unit && typeof unit.id === 'string' && Number.isInteger(unit.unitNumber))
     .map((unit) => ({
@@ -356,6 +357,7 @@ export function normalizePreparation(value: unknown, legacyComments = false): Sc
     ep.units.forEach((u) => {
       for (const shot of u.shots) {
         stripLegacyShotConnections(shot)
+        shot.detailVersions ??= [{ id: shot.id, detail: null }]
         if (legacyComments && typeof shot.text === 'string') shot.text = migrateBracketComments(shot.text)
         if (shot.precisionTiming || shot.timingDisplay) Object.assign(shot, normalizeShotTimeSettings(shot, shot.precisionTiming))
         migrateLegacyFirstFrame(shot)
@@ -386,9 +388,11 @@ export function createPreparation(state: AppState, episode?: Episode, groupId = 
     existing: true,
     issues: [],
     scenes: JSON.parse(JSON.stringify(ep.scenes)),
-    units: (ep.units.length || !ep.shots.some(shot => shot.text.trim()) ? ep.units : legacyEpisodeUnits(ep, characters)).map((unit) => ({
+    units: (ep.units.length || !ep.shots.some(shot => primaryShotDetail(shot).text.trim()) ? ep.units : legacyEpisodeUnits(ep, characters)).map((unit) => ({
       ...JSON.parse(JSON.stringify(unit)),
-      shots: JSON.parse(JSON.stringify(ep.shots.filter((shot) => shot.unitNumber === unit.unitNumber))),
+      shots: JSON.parse(JSON.stringify(ep.shots.filter(shot => shot.unitNumber === unit.unitNumber).map(shot => ({
+        ...shot, ...shotDetailFields(primaryShotDetail(shot)), detailVersions: [{ id: shot.detailVersions[0].id, detail: null }],
+      })))),
       issues: [],
     })),
   }))
@@ -481,7 +485,7 @@ export function analyzeScript(
     }
   const episodes: PreparedEpisode[] = chunks.map((chunk) => {
     const existing = state.episodes.find((ep) => ep.groupId === groupId && Number(ep.title.match(/\d+/)?.[0]) === chunk.number)
-    const occupied = Boolean(existing && (existing.scriptText.trim() || existing.shots.some((shot) => shot.text.trim())))
+    const occupied = Boolean(existing && (existing.scriptText.trim() || existing.shots.some(shot => shotDetails(shot).some(detail => detail.text.trim()))))
     const prepared: PreparedEpisode = {
       id: createId('prepared-episode'),
       episodeId: existing?.id ?? createId('episode'),
@@ -690,10 +694,14 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
           index
         ]
         const previous = sourceShots.get(draft.id) ?? (positional && !draftIds.has(positional.id) ? positional : undefined)
+        const base: Shot = previous ? JSON.parse(JSON.stringify(previous)) : createShot(unit.unitNumber)
+        const selectedVersion = activeShotVersion(base)
+        selectShotVersion(base, base.detailVersions[0])
         const shot: Shot = {
-          ...(previous ? JSON.parse(JSON.stringify(previous)) : createShot(unit.unitNumber)),
+          ...base,
           ...JSON.parse(JSON.stringify(draft)),
           id: previous?.id ?? draft.id,
+          detailVersions: previous ? base.detailVersions : draft.detailVersions,
           unitId: unit.id,
           unitNumber: unit.unitNumber,
         }
@@ -739,14 +747,15 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
           }
         })
         const timingNames = [...nameMap.keys(), ...shot.characters.map(c => c.name)]
-        if (previous?.text !== shot.text) shot.precisionTiming = undefined
-        shot.inlineBlocks = previous?.text === shot.text ? previous.inlineBlocks ?? [] : []
+        if (!previous || base.text !== shot.text) shot.precisionTiming = undefined
+        shot.inlineBlocks = previous && base.text === shot.text ? base.inlineBlocks ?? [] : []
         shot.timingSegments = reconcileTimingSegments(
           shot.text,
           timingNames,
           shot.timingSegments,
           shot.inlineBlocks,
         )
+        if (previous) selectShotVersion(shot, selectedVersion)
         return shot
       }),
     )
@@ -809,7 +818,7 @@ export function rebindUnitCharacters(units: EpisodeUnit[], shots: Shot[], source
       if (character.outfitId) character.outfitId = selection(asset, character.outfitId)
       character.characterId = target.find((item) => item.name === asset.name)!.id
     }
-    for (const segment of shot.timingSegments) {
+    for (const segment of shotDetails(shot).flatMap(detail => detail.timingSegments)) {
       if (segment.kind !== 'dialogue' || !segment.voiceCharacterId) continue
       const asset = source.find((item) => item.id === segment.voiceCharacterId)
       if (asset) segment.voiceCharacterId = target.find((item) => item.name === asset.name && !item.isEnsemble)?.id

@@ -590,8 +590,9 @@ function focusNeighbor(event: Event, offset: -1 | 1) {
 }
 
 function closeToken(focus = false) {
-  if (activePrecision.value && document.activeElement instanceof HTMLInputElement && popoverContent.value?.contains(document.activeElement)) {
-    document.activeElement.blur()
+  const field = document.activeElement
+  if (activePrecision.value && (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && popoverContent.value?.contains(field)) {
+    field.blur()
   }
   activeToken.value = undefined
   activePrecision.value = undefined

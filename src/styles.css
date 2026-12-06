@@ -839,13 +839,7 @@ h3,
 }
 
 .el-notification.app-notification {
-  inset-inline: 0;
-  margin-inline: auto;
   max-width: calc(100% - 32px);
-}
-
-.app-notification.el-notification-fade-enter-from {
-  transform: translateY(-12px);
 }
 
 .el-notification__content {
@@ -2084,6 +2078,24 @@ h3,
   flex: 0 0 auto;
   align-items: center;
   gap: 8px;
+}
+
+.shot-version-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  min-width: 0;
+  margin-top: 8px;
+}
+
+.shot-version-button.el-button {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
 }
 
 

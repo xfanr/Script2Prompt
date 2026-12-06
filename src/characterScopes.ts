@@ -1,5 +1,6 @@
 import type { AppState, CharacterAsset, CharacterUnit, Episode } from './types'
 import { shotReferenceRanges } from './shotBlocks'
+import { shotDetails } from './shotVersions'
 
 export function episodeCharacterUnits(episode: Episode): CharacterUnit[] {
   return [...new Set([...(episode.units ?? []).map(unit => unit.unitNumber), ...episode.shots.map(shot => shot.unitNumber)])].sort((a, b) => a - b)
@@ -12,7 +13,8 @@ export function initializeCharacterScopes(state: AppState, episode: Episode, ass
   const episodes = state.episodes.filter(item => episode.groupId ? item.groupId === episode.groupId : item.id === episode.id)
   for (const asset of pending) {
     const used = episodes.filter(item => item.shots.some(shot => shot.characters.some(character => character.characterId === asset.id || character.name === asset.name)
-      || shotReferenceRanges(shot.text, shot.inlineBlocks).some(({ label }) => label.replace(/\.[a-z\d]+$/i, '').replace(/\.+$/u, '').trim() === asset.name)))
+      || shotDetails(shot).some(detail => shotReferenceRanges(detail.text, detail.inlineBlocks)
+        .some(({ label }) => label.replace(/\.[a-z\d]+$/i, '').replace(/\.+$/u, '').trim() === asset.name))))
     if (used.length) asset.availableUnits = used.flatMap(episodeCharacterUnits)
     else if (includeUnused) asset.availableUnits = episodeCharacterUnits(episode)
   }
@@ -26,8 +28,10 @@ export function referencedCharacterNames(episode: Pick<Episode, 'shots'>): Set<s
   const names = new Set<string>()
   for (const shot of episode.shots) {
     shot.characters.forEach(character => names.add(character.name.trim()))
-    for (const { label } of shotReferenceRanges(shot.text, shot.inlineBlocks)) {
-      names.add(label.replace(/\.[a-z\d]+$/i, '').replace(/\.+$/u, '').trim())
+    for (const detail of shotDetails(shot)) {
+      for (const { label } of shotReferenceRanges(detail.text, detail.inlineBlocks)) {
+        names.add(label.replace(/\.[a-z\d]+$/i, '').replace(/\.+$/u, '').trim())
+      }
     }
   }
   return names

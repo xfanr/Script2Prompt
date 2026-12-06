@@ -7,6 +7,7 @@ import {
   createInitialState,
   createSceneAsset,
   createShot,
+  createShotDetail,
 } from '../src/defaults'
 import { analyzeScript, createPreparation, initialUnitScene, normalizeEpisodeUnits, normalizePreparation, parseCharacterBiographies, preparationPending, preparationState, preparationUnsplitShots, scriptTime, setPreparedUnitScript, stripScriptMetadata } from '../src/scriptPreparation'
 import { organizeScriptText } from '../src/episodeScript'
@@ -14,6 +15,7 @@ import { extractDialogueText } from '../src/dialogue'
 import { normalizeAppState } from '../src/stateNormalization'
 import { buildDataFiles, assembleDataFiles, parseDataFile } from '../src/dataFiles'
 import { composePrompt } from '../src/prompt'
+import { primaryShotDetail, selectShotVersion } from '../src/shotVersions'
 import { LocalRepository } from '../src/storage'
 import { testDatabaseName } from './indexeddb-helper'
 import { MemoryStorage } from './point-ledger'
@@ -443,6 +445,28 @@ export async function runScriptPreparationTests() {
       'review moved to the new unit',
     )
     assert(shots[1].review.note === '', 'new unit inherited the following unit review')
+  })
+  await test('Applying a prepared script edits the primary detail and preserves the selected alternate', () => {
+    const { state, group, role } = setup()
+    const initial = analyzeScript(source, state, group.id, [role])
+    for (const ep of initial.episodes)
+      for (const unit of ep.units) for (const c of unit.characters) if (c.characterId === role.id) c.outfitId = 'original'
+    const formal = preparationState(state, initial, group.id, state.episodes[0].id)
+    const episode = formal.episodes[0]
+    const shot = episode.shots[0]
+    const mainText = shot.text
+    const alternate = { id: 'alternate', detail: { ...createShotDetail(), text: '这个版本正在使用。' } }
+    shot.detailVersions.push(alternate)
+    selectShotVersion(shot, alternate)
+    shot.precisionTiming = [{ lineStart: 0, tenths: 34, camera: { scale: '特写' } }]
+
+    const batch = createPreparation(formal, episode)
+    const draft = batch.episodes[0].units[0].shots[0]
+    assert(draft.text === mainText && !draft.precisionTiming && draft.detailVersions.length === 1, 'the active alternate leaked into the prepared draft')
+    draft.text = '更新第一版。'
+    const result = preparationState(formal, batch, group.id, episode.id).episodes[0].shots[0]
+    assert(primaryShotDetail(result).text === draft.text, 'the primary version was not updated')
+    assert(result.text === '这个版本正在使用。' && result.precisionTiming?.[0]?.camera?.scale === '特写' && result.detailVersions[1].detail === null, 'reapplying replaced the selected alternate')
   })
   await test('Renaming a draft role preserves configured shots by role ID and enters the selected episode', () => {
     const { state, group, role } = setup(),
