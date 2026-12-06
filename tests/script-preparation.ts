@@ -209,8 +209,9 @@ export async function runScriptPreparationTests() {
     const body = stripScriptMetadata(episode.scriptText)
     assert(body === '第1集\n林晚：人物：只是台词。\n司机：来了。', 'scene headings or cast lists leaked into the dialogue source')
     assert(extractDialogueText(body) === '人物\n只是台词\n来了', 'metadata leaked into extracted dialogue or spoken words changed')
-    const dialogues = episode.shots.flatMap(shot => shot.inlineBlocks?.filter(block => block.kind === 'dialogue').map(block => shot.text.slice(block.from, block.to)) ?? [])
-    assert(dialogues.join('/') === '人物：只是台词。/来了。', 'applying imported script did not save dialogue blocks')
+    const dialogues = episode.shots.flatMap(shot => shot.timingSegments.filter(segment => segment.kind === 'dialogue').map(segment => segment.sourceText))
+    assert(dialogues.join('/') === '人物：只是台词。/来了。', 'applying imported script did not retain dialogue timing')
+    assert(episode.shots.every(shot => !shot.inlineBlocks?.some(block => block.kind === 'dialogue')), 'applying imported script created dialogue widgets')
   })
   await test('Applying script preparation preserves explicit scene scopes and legacy scenes', () => {
     const { state, group } = setup()

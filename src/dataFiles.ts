@@ -1,5 +1,5 @@
 import { activePromptProfile, cloneGlobalConfig, normalizeGlobalConfig } from './config'
-import { APP_VERSION, LEGACY_EPISODE_PROJECT_PREFIX } from './defaults'
+import { APP_VERSION, LEGACY_EPISODE_PROJECT_PREFIX, SLASH_COMMENT_VERSION } from './defaults'
 import { normalizeAppState } from './stateNormalization'
 import { normalizePointInvoices } from './pointLedger'
 import type { AppState, Episode, EpisodeGroup, GlobalConfig, PointInvoice } from './types'
@@ -107,6 +107,7 @@ export function assembleDataFiles(files: Map<string, DataFile>, ui: Pick<AppStat
   const groups: EpisodeGroup[] = []
   const episodes: Episode[] = []
   const ids = new Set<string>()
+  const legacyCommentFiles = { settings: settings.appVersion < SLASH_COMMENT_VERSION, groups: new Set<string>(), episodes: new Set<string>() }
   for (const file of files.values()) {
     if (file.kind !== 'group') continue
     if (file.group) {
@@ -115,6 +116,7 @@ export function assembleDataFiles(files: Map<string, DataFile>, ui: Pick<AppStat
         ?? settings.globalConfig.prompt.profiles[promptProfileSlot]
         ?? activePromptProfile(settings.globalConfig)
       groups.push({ ...group, promptProfileId: profile.id })
+      if (file.appVersion < SLASH_COMMENT_VERSION) legacyCommentFiles.groups.add(group.id)
     }
     for (const episode of file.episodes) {
       // A migrated project can coexist with the legacy file until the next successful upload.
@@ -122,9 +124,10 @@ export function assembleDataFiles(files: Map<string, DataFile>, ui: Pick<AppStat
       if (ids.has(episode.id)) throw new Error(`单集同时出现在多个分组：${episode.title}（${episode.id}）`)
       ids.add(episode.id)
       episodes.push(episode)
+      if (file.appVersion < SLASH_COMMENT_VERSION) legacyCommentFiles.episodes.add(episode.id)
     }
   }
-  return normalizeAppState({ ...ui, version: APP_VERSION, globalConfig: settings.globalConfig, pointInvoices: settings.pointInvoices, episodeGroups: groups, episodes }, settings.globalConfig)
+  return normalizeAppState({ ...ui, version: APP_VERSION, globalConfig: settings.globalConfig, pointInvoices: settings.pointInvoices, episodeGroups: groups, episodes }, settings.globalConfig, legacyCommentFiles)
 }
 
 export function mergeDownloadedFiles(local: AppState, downloaded: Map<string, DataFile>) {
@@ -137,8 +140,11 @@ export function mergeDownloadedFiles(local: AppState, downloaded: Map<string, Da
         globalConfig.dataCollection.contactPersonOptions = local.globalConfig.dataCollection.contactPersonOptions.map((option) => ({ ...option }))
       }
       globalConfig.appearance ??= { shotColors: { ...local.globalConfig.appearance.shotColors } }
+      // An old remote file without presets borrows presets already using the local syntax.
+      const appVersion = globalConfig.shotPresets === undefined ? APP_VERSION : file.appVersion
       globalConfig.shotPresets ??= local.globalConfig.shotPresets.map(preset => ({ ...preset }))
-      files.set(path, { ...file, globalConfig })
+      globalConfig.shotCameraPresets ??= local.globalConfig.shotCameraPresets
+      files.set(path, { ...file, appVersion, globalConfig })
     } else {
       files.set(path, file)
     }

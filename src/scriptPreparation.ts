@@ -12,9 +12,11 @@ import {
 } from './defaults'
 import { normalizeSplitScriptText, splitBatchShotText } from './episodeScript'
 import { detectCharacters } from './prompt'
+import { normalizeShotTimeSettings } from './precisionTiming'
+import { migrateBracketComments, migrateLegacyFirstFrame } from './firstFrame'
 import { initializeSharedCharacters } from './sharedCharacters'
 import { normalizeSceneAssets, preparedSceneAssets } from './sceneAssets'
-import { analyzeTimingRange, identifyShotDialogueBlocks, reconcileTimingSegments } from './timing'
+import { analyzeTimingRange, reconcileTimingSegments } from './timing'
 import type {
   AppState,
   CharacterAsset,
@@ -319,7 +321,7 @@ export function normalizeEpisodeUnits(value: unknown, episode: Episode, assets: 
     }))
 }
 
-export function normalizePreparation(value: unknown): ScriptPreparation | null {
+export function normalizePreparation(value: unknown, legacyComments = false): ScriptPreparation | null {
   if (!value || typeof value !== 'object') return null
   const batch = value as ScriptPreparation
   if (
@@ -352,7 +354,12 @@ export function normalizePreparation(value: unknown): ScriptPreparation | null {
     ep.issues ??= []
     if (ep.scenes !== undefined) ep.scenes = normalizeSceneAssets(ep.scenes)
     ep.units.forEach((u) => {
-      u.shots.forEach(stripLegacyShotConnections)
+      for (const shot of u.shots) {
+        stripLegacyShotConnections(shot)
+        if (legacyComments && typeof shot.text === 'string') shot.text = migrateBracketComments(shot.text)
+        if (shot.precisionTiming || shot.timingDisplay) Object.assign(shot, normalizeShotTimeSettings(shot, shot.precisionTiming))
+        migrateLegacyFirstFrame(shot)
+      }
       u.issues ??= []
       if (typeof u.initialNumber !== 'string' || !/^\d+-\d+$/.test(u.initialNumber)) u.initialNumber = `${ep.number}-${u.unitNumber}`
       u.initialDefaultScene = normalizeInitialScene(u.initialDefaultScene)
@@ -733,14 +740,11 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
         })
         const timingNames = [...nameMap.keys(), ...shot.characters.map(c => c.name)]
         if (previous?.text !== shot.text) shot.precisionTiming = undefined
-        shot.inlineBlocks = previous?.text === shot.text && previous.inlineBlocks
-          ? previous.inlineBlocks
-          : identifyShotDialogueBlocks(shot.text, timingNames, shot.timingSegments, shot.firstFrameMode)
+        shot.inlineBlocks = previous?.text === shot.text ? previous.inlineBlocks ?? [] : []
         shot.timingSegments = reconcileTimingSegments(
           shot.text,
           timingNames,
           shot.timingSegments,
-          shot.firstFrameMode,
           shot.inlineBlocks,
         )
         return shot
@@ -798,13 +802,19 @@ export function rebindUnitCharacters(units: EpisodeUnit[], shots: Shot[], source
       usage.outfitId = selection(asset, usage.outfitId)
       usage.characterId = target.find((item) => item.name === asset.name)!.id
     }
-  for (const shot of shots)
+  for (const shot of shots) {
     for (const character of shot.characters) {
       const asset = source.find((asset) => asset.id === character.characterId || asset.name === character.name)
       if (!asset) continue
       if (character.outfitId) character.outfitId = selection(asset, character.outfitId)
       character.characterId = target.find((item) => item.name === asset.name)!.id
     }
+    for (const segment of shot.timingSegments) {
+      if (segment.kind !== 'dialogue' || !segment.voiceCharacterId) continue
+      const asset = source.find((item) => item.id === segment.voiceCharacterId)
+      if (asset) segment.voiceCharacterId = target.find((item) => item.name === asset.name && !item.isEnsemble)?.id
+    }
+  }
 }
 
 export function remapPreparation(batch: ScriptPreparation | null, episodeIds: Map<string, string>, episodes: Episode[]) {

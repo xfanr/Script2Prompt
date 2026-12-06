@@ -1,9 +1,9 @@
 import { characterAppearance } from './sharedCharacters'
 import { createCharacterConfig } from './defaults'
 import { activePromptProfile } from './config'
-import { attachFirstFrameLineReferences, parseFirstFrameText } from './firstFrame'
+import { parseShotComments } from './firstFrame'
 import { protectLiteralShotReferences, restoreLiteralShotReferences } from './shotBlocks'
-import { addPrecisionTimingLabels, outputShotTiming, precisionTimingLabel } from './precisionTiming'
+import { annotateShotTiming, FIRST_FRAME_TIMING, outputShotTiming, precisionTimingLabel, type ShotTiming } from './precisionTiming'
 import type {
   CharacterConfig,
   CharacterAsset,
@@ -22,6 +22,7 @@ type CharacterMatchCandidate = {
 
 const PHONE_VOICE_PATTERN = /手机vo(?:（([^（）()\r\n]*)）|\(([^（）()\r\n]*)\)|(?![（(]))/giu
 const VOICE_RENDER_PATTERN = /(?<![a-z\d_])(手机VO|OS|VO)(?:（([^（）()\r\n]*)）|\(([^（）()\r\n]*)\)|(?![（(])(?=$|[\s\p{P}\p{S}]))/giu
+const VOICE_NOTE = /^(?:音色参考\s*(\[[^\[\]]+\]|@)|使用\s*(\[[^\[\]]+\]|@)\s*的音色)$/u
 
 export function findPhoneVoiceMatches(text: string) {
   return Array.from(text.matchAll(PHONE_VOICE_PATTERN))
@@ -42,13 +43,22 @@ function formatVoiceMarkers(text: string, phoneOnly = false, characterNames: str
     if (phoneOnly && normalizedMarker !== '手机VO') return match
     const prefix = text.slice(text.lastIndexOf('\n', offset - 1) + 1, offset).trimEnd()
     const speaker = candidates.find((candidate) => prefix.endsWith(candidate.matchName))
-    const voiceReference = speaker ? `音色参考 [${speaker.name}.] ` : '音色参考@'
-    const content = (chineseContent ?? englishContent ?? '').trim().replace(/音色参考@/g, voiceReference)
-    const additions = normalizedMarker === 'OS' ? ['嘴巴紧闭', voiceReference] : [voiceReference]
-    const parts = [content, ...additions.filter((addition) => addition === voiceReference ? !content.includes('音色参考') : !content.includes(addition))].filter(Boolean)
     const label = normalizedMarker === '手机VO' ? '手机传来的VO' : normalizedMarker
-    return `${label}（${parts.join('，')}）`
+    return `${label}（${voiceInstructions(normalizedMarker, speaker?.name, '', '', chineseContent ?? englishContent ?? '')}）`
   })
+}
+
+function voiceInstructions(marker: string, name: string | undefined, speed: string, tone: string, note: string) {
+  let reference = name ? `[${name}.mp3]` : '@'
+  const tones = note.split('，').map(part => part.trim()).filter(part => {
+    const voice = VOICE_NOTE.exec(part)
+    if (voice && !name) {
+      const source = voice[1] ?? voice[2]
+      reference = source === '@' ? source : `[${formatPromptReferenceName(source.slice(1, -1).trim(), true)}]`
+    }
+    return part && part !== '嘴巴紧闭' && !voice
+  })
+  return [...new Set([`使用${reference}的音色`, speed, ...tones, tone, marker === 'OS' ? '嘴巴紧闭' : ''].filter(Boolean))].join('，')
 }
 
 export function countNonPunctuationCharacters(text: string) {
@@ -128,12 +138,6 @@ export function mergeDetectedCharacters(
   return next
 }
 
-function shotDetailSource(shot: Shot) {
-  const protectedText = protectLiteralShotReferences(shot.text, shot.inlineBlocks, true)
-  const source = shot.firstFrameMode ? attachFirstFrameLineReferences(protectedText) : protectedText
-  return shot.precisionTiming?.length ? addPrecisionTimingLabels(source, outputShotTiming(shot).rows) : source
-}
-
 export function composeShotDetail(
   globalConfig: GlobalConfig,
   shot: Shot,
@@ -142,6 +146,7 @@ export function composeShotDetail(
   characterAssets: CharacterAsset[] = [],
   referenceName?: string,
   referenceMode: ReferenceMode = globalConfig.prompt.referenceMode,
+  timing?: ShotTiming,
 ) {
   const profile = activePromptProfile(globalConfig, promptProfileId)
   const names = referenceMode === 'basic'
@@ -157,13 +162,28 @@ export function composeShotDetail(
     const shortName = separator > 0 && stem.slice(0, separator).trim() ? stem.slice(separator + 1).trim() : ''
     return `${shortName || name}[${reference}]`
   }), names)
-  const parsed = parseFirstFrameText(formatDetail(shotDetailSource(shot)))
-  const detailText = shot.precisionTiming?.length ? parsed.detailText.replace(/\n(?:[^\S\n]*\n)+/gu, '\n') : parsed.detailText
+  const protectedText = protectLiteralShotReferences(shot.text, shot.inlineBlocks, true)
+  const precise = shot.timingDisplay === 'precise'
+  const { rows, bodyStart } = timing ?? outputShotTiming(shot)
+  const { ranges } = parseShotComments(protectedText)
+  const crossingComment = ranges.find(range => range.start < bodyStart && bodyStart < range.end)
+  const voiceCandidates = buildCharacterMatchCandidates(names)
+  const { text, labels } = annotateShotTiming(protectedText, rows, precise, (cue, selected, speed, tone) => {
+    const asset = selected && characterAssets.find(character => character.id === selected && !character.isEnsemble)
+    const speaker = voiceCandidates.find(candidate => candidate.matchName === cue.speaker)
+    return voiceInstructions(cue.marker, (asset || speaker)?.name, speed, tone, cue.notes)
+  }, crossingComment?.end ?? bodyStart)
+  const parsed = parseShotComments(formatDetail(text))
+  const detailText = precise ? parsed.detailText.replace(/\n(?:[^\S\n]*\n)+/gu, '\n') : parsed.detailText
   const body = joinPromptBlocks([profile.shotPrefix, detailText])
-  const frame = shot.firstFrameMode ? parseFirstFrameText(protectLiteralShotReferences(shot.text, shot.inlineBlocks, true), true).content : ''
-  const frameContent = frame === '@' && referenceName && referenceMode !== 'basic' ? `[${referenceName}]` : formatDetail(frame)
-  const firstFrame = shot.firstFrameMode ? `${precisionTimingLabel(outputShotTiming(shot).firstFrame)}远景，${frameContent}` : ''
+  const frame = shot.firstFrameMode ? parseShotComments(protectedText.slice(0, crossingComment?.start ?? bodyStart)).detailText.trim() : ''
+  const frameContent = frame ? formatDetail(frame) : `[${firstFrameSceneReference(shot) ?? '场景.png'}]`
+  const firstFramePrefix = precise
+    ? precisionTimingLabel({ ...FIRST_FRAME_TIMING, camera: { scale: '远景' } })
+    : `持续${FIRST_FRAME_TIMING.tenths / 10}秒，远景，`
+  const firstFrame = shot.firstFrameMode ? firstFramePrefix + frameContent : ''
   return restoreLiteralShotReferences(formatPromptReferences([firstFrame, body].filter(Boolean).join('\n')))
+    .replace(/\uE003(\d+)\uE004/g, (placeholder, index) => labels[Number(index)] ?? placeholder)
 }
 
 export function composePrompt(
@@ -177,6 +197,7 @@ export function composePrompt(
   appearanceReferencePrefix = '',
   episodeId = '',
   unitCharacters: UnitCharacter[] = [],
+  timing?: ShotTiming,
 ) {
   const profile = activePromptProfile(globalConfig, promptProfileId)
   const characterCount = shot.characters.filter((character) => character.name.trim()).length
@@ -194,7 +215,7 @@ export function composePrompt(
 
   return [
     ...sections.map(([title, content]) => `${title}\n${formatPromptReferences(content)}`),
-    `三、分镜详情\n${composeShotDetail(globalConfig, shot, promptProfileId, estimatedSeconds, characterAssets, referenceName, referenceMode)}`,
+    `三、分镜详情\n${composeShotDetail(globalConfig, shot, promptProfileId, estimatedSeconds, characterAssets, referenceName, referenceMode, timing)}`,
   ].join('\n\n')
 }
 
@@ -207,6 +228,11 @@ function composeSceneRoleSection(shot: Shot, characterAssets: CharacterAsset[], 
 
 export function sceneReferenceName(scene: Pick<SceneAsset, 'name' | 'time'>) {
   return `${scene.time}·${scene.name.trim()}`
+}
+
+export function firstFrameSceneReference(shot: Pick<Shot, 'scenes'>) {
+  const scene = shot.scenes.find(item => item.name.trim())
+  return scene ? formatPromptReferenceName(sceneReferenceName(scene)) : undefined
 }
 
 export function composeSceneSettings(shot: Shot, referenceName?: string, referenceMode: ReferenceMode = 'detailed') {

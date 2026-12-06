@@ -1,5 +1,5 @@
 import { activePromptProfile, cloneGlobalConfig, migrateLegacyGlobalConfig, normalizeGlobalConfig, normalizeReferenceMode } from './config'
-import { APP_VERSION, createEpisodeProductionData, createPromptReview, createSceneConfig, normalizeCharacterAssets, normalizeShotSceneSelection, promoteEpisodeToProject, stripLegacyShotConnections } from './defaults'
+import { APP_VERSION, createEpisodeProductionData, createPromptReview, createSceneConfig, normalizeCharacterAssets, normalizeShotSceneSelection, promoteEpisodeToProject, SLASH_COMMENT_VERSION, stripLegacyShotConnections } from './defaults'
 import { normalizeSceneAssets, remapSceneUnitNumbers } from './sceneAssets'
 import { linkedSourceShotIds, visibleShotCards } from './neighborUnits'
 import { initializeCharacterScopes, mapCharacterUnitReferences, pruneCharacterScopes } from './characterScopes'
@@ -7,7 +7,8 @@ import { normalizeMaterialConfirmations } from './defaults'
 import { compactShotUnitNumbers, reconcileShotReferences, normalizeShotUnitNumber } from './shotNumber'
 import { identifyLegacyShotBlocks, reconcileTimingSegments } from './timing'
 import { normalizeShotInlineBlocks } from './shotBlocks'
-import { normalizePrecisionTiming } from './precisionTiming'
+import { normalizeShotTimeSettings } from './precisionTiming'
+import { migrateBracketComments, migrateLegacyFirstFrame } from './firstFrame'
 import { normalizePointInvoices } from './pointLedger'
 import { normalizeGroupResults } from './groupResults'
 import { normalizeSplitScriptText } from './episodeScript'
@@ -79,7 +80,11 @@ function normalizeEpisodeProductionData(data: unknown): EpisodeProductionData {
   }
 }
 
-export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalConfig): AppState {
+export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalConfig, legacyCommentFiles?: {
+  settings: boolean
+  groups: ReadonlySet<string>
+  episodes: ReadonlySet<string>
+}): AppState {
     const parsed = JSON.parse(JSON.stringify(value)) as AppState
     const storedVersion = parsed?.version
 
@@ -96,16 +101,17 @@ export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalCon
       ? parsed.singleExpandedShotId
       : null
     delete legacyGlobalConfig.autoCollapseCompletedShots
+    const legacyComments = storedVersion < SLASH_COMMENT_VERSION
     const normalizedGlobalConfig = storedVersion < 3
       ? migrateLegacyGlobalConfig(parsed.globalConfig, storedVersion, defaultGlobalConfig)
-      : normalizeGlobalConfig(parsed.globalConfig)
+      : normalizeGlobalConfig(parsed.globalConfig, legacyComments || legacyCommentFiles?.settings)
 
     parsed.globalConfig = normalizedGlobalConfig ?? cloneGlobalConfig(defaultGlobalConfig)
     parsed.version = APP_VERSION
     parsed.pointInvoices = normalizePointInvoices(parsed.pointInvoices)
     parsed.episodeGroups ??= []
     parsed.episodeGroups.forEach((group) => {
-      group.preparation = normalizePreparation(group.preparation)
+      group.preparation = normalizePreparation(group.preparation, legacyComments || legacyCommentFiles?.groups.has(group.id))
       group.confirmedMaterialReferences = normalizeMaterialConfirmations(group.confirmedMaterialReferences)
       group.characters = group.characters == null ? null : normalizeCharacterAssets(group.characters)
       group.starred ??= false
@@ -121,7 +127,8 @@ export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalCon
     const groupIds = new Set(parsed.episodeGroups.map((group) => group.id))
 
     parsed.episodes.forEach((episode) => {
-      episode.preparation = normalizePreparation(episode.preparation)
+      const legacyEpisodeComments = legacyComments || legacyCommentFiles?.episodes.has(episode.id)
+      episode.preparation = normalizePreparation(episode.preparation, legacyEpisodeComments)
       episode.showPreviousEpisodeUnit = episode.showPreviousEpisodeUnit === true
       episode.showNextEpisodeUnit = episode.showNextEpisodeUnit === true
       episode.confirmedMaterialReferences = normalizeMaterialConfirmations(episode.confirmedMaterialReferences)
@@ -138,6 +145,7 @@ export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalCon
       episode.shots?.forEach((shot) => {
         stripLegacyShotConnections(shot)
         shot.text = typeof shot.text === 'string' ? shot.text.replace(/\r\n?/g, '\n') : ''
+        if (legacyEpisodeComments) shot.text = migrateBracketComments(shot.text)
         shot.remark = typeof shot.remark === 'string' ? shot.remark : ''
         const hadStoredThirtySecondMode = typeof shot.thirtySecondMode === 'boolean'
         shot.thirtySecondMode = hadStoredThirtySecondMode ? shot.thirtySecondMode : true
@@ -162,14 +170,14 @@ export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalCon
           ...shot.characters.map(character => character.name),
         ]
         shot.inlineBlocks = shot.inlineBlocks === undefined
-          ? identifyLegacyShotBlocks(shot.text, timingNames, shot.timingSegments, shot.firstFrameMode)
+          ? identifyLegacyShotBlocks(shot.text, timingNames, shot.timingSegments)
           : normalizeShotInlineBlocks(shot.inlineBlocks, shot.text)
-        shot.precisionTiming = normalizePrecisionTiming(shot.precisionTiming, shot)
+        Object.assign(shot, normalizeShotTimeSettings(shot, shot.precisionTiming))
+        migrateLegacyFirstFrame(shot)
         shot.timingSegments = reconcileTimingSegments(
           shot.text,
           timingNames,
           shot.timingSegments,
-          shot.firstFrameMode,
           shot.inlineBlocks,
         )
         shot.review = normalizePromptReview(shot.review)

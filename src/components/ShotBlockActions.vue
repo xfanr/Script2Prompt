@@ -1,19 +1,17 @@
 <template>
-  <div class="shot-block-actions">
-    <el-button v-if="removeLabel" class="shot-block-remove" size="small" type="danger" text round
+  <footer class="shot-block-actions" @mousedown.prevent>
+    <el-button v-if="removeLabel" size="small" type="danger" text
       @click="emit('remove')">{{ removeLabel }}</el-button>
-    <el-button size="small" text round @click="emit('cancel')">取消</el-button>
-    <el-button size="small" type="primary" round :disabled="confirmDisabled" @click="emit('confirm')">确认</el-button>
-  </div>
+    <el-button size="small" type="danger" @click="emit('abandon')">放弃</el-button>
+  </footer>
 </template>
 
 <script setup lang="ts">
-defineProps<{ removeLabel?: string; confirmDisabled?: boolean }>()
-const emit = defineEmits<{ confirm: []; cancel: []; remove: [] }>()
+defineProps<{ removeLabel?: string }>()
+const emit = defineEmits<{ abandon: []; remove: [] }>()
 </script>
 
 <style scoped>
-.shot-block-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.shot-block-actions .el-button { margin: 0; }
-.shot-block-actions .shot-block-remove { margin-inline-end: auto; }
+.shot-block-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); }
+.shot-block-actions .el-button { min-width: 56px; height: 28px; margin: 0; padding-inline: 8px; font-size: 12px; }
 </style>

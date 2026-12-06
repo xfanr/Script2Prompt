@@ -1,7 +1,8 @@
 import type { AppState, CharacterAsset, CharacterConfig, ContactPersonOption, DialogueReplacementRule, Episode, EpisodeGroup, EpisodeProductionData, GlobalConfig, PromptConfig, PromptReview, ReviewNotePrefixOption, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot } from './types'
 
 export const STORAGE_KEY = 'script2prompt.appState.v1'
-export const APP_VERSION = 12
+export const SLASH_COMMENT_VERSION = 13
+export const APP_VERSION = SLASH_COMMENT_VERSION
 export const DEFAULT_OUTFIT_NAME = '原始'
 export const DEFAULT_ENSEMBLE_APPEARANCE_TEMPLATE = '一组外貌、发型和服装各不相同的角色，保持个体差异，避免重复面孔。'
 
@@ -218,6 +219,7 @@ export function createShot(unitNumber = 1): Shot {
     usePositionReference: false,
     useReverseAngle: false,
     firstFrameMode: false,
+    firstFrameLayout: 'line',
     characters: [],
     timingSegments: [],
     status: 'incomplete',

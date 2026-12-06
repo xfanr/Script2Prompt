@@ -1,8 +1,6 @@
-import { parseFirstFrameText } from './firstFrame'
+import { parseShotComments } from './firstFrame'
 import { findPhoneVoiceMatches, normalizeCharacterNameForMatch } from './prompt'
-import type { ResolvedTimingSegment } from './timing'
 import type { CharacterConfig } from './types'
-import type { UiEmojiName } from './uiEmoji'
 import { shotReferenceRanges } from './shotBlocks'
 import type { ShotInlineBlock } from './types'
 
@@ -12,23 +10,21 @@ export interface ShotTextMark {
   from: number
   to: number
   className: string
-  timingId?: string
 }
 
-export interface ShotTextToken extends ShotTextMark {
-  kind: 'dialogue' | 'reference'
-  text: string
+export interface ShotTextToken {
+  from: number
+  to: number
   label: string
-  emoji: UiEmojiName
 }
 
-export function shotTextTokens(text: string, timing: ResolvedTimingSegment[], characters: ShotTextCharacter[], blocks?: ShotInlineBlock[]) {
+export function shotTextTokens(text: string, characters: ShotTextCharacter[], blocks?: ShotInlineBlock[]) {
   const marks: ShotTextMark[] = []
   const tokens: ShotTextToken[] = []
   const excluded: { from: number; to: number }[] = []
   const overlaps = (from: number, to: number) => excluded.some(range => from < range.to && to > range.from)
 
-  for (const { start: from, end: to } of parseFirstFrameText(text).ranges) {
+  for (const { start: from, end: to } of parseShotComments(text).ranges) {
     excluded.push({ from, to })
     marks.push({ from, to, className: 'script-note' })
   }
@@ -45,20 +41,9 @@ export function shotTextTokens(text: string, timing: ResolvedTimingSegment[], ch
     }
   }
 
-  for (const segment of timing) {
-    const { start: from, end: to, id: timingId } = segment
-    if (segment.kind === 'dialogue') {
-      const content = text.slice(from, to)
-      tokens.push({ from, to, timingId, kind: 'dialogue', className: 'timing-segment is-dialogue', text: content, label: content, emoji: '💬' })
-      excluded.push({ from, to })
-    } else {
-      marks.push({ from, to, timingId, className: 'timing-segment is-action' })
-    }
-  }
-
   for (const { from, to, label } of shotReferenceRanges(text, blocks)) {
     if (overlaps(from, to)) continue
-    tokens.push({ from, to, kind: 'reference', className: 'manual-reference', text: text.slice(from, to), label, emoji: '📌' })
+    tokens.push({ from, to, label })
     excluded.push({ from, to })
   }
 

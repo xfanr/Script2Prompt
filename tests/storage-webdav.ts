@@ -1,5 +1,5 @@
 import { buildDataFiles, canonicalJson, groupFilePath, mergeDownloadedFiles, parseDataFile } from '../src/dataFiles'
-import { createEpisode, createEpisodeGroup, createInitialState, STORAGE_KEY } from '../src/defaults'
+import { APP_VERSION, createEpisode, createEpisodeGroup, createInitialState, SLASH_COMMENT_VERSION, STORAGE_KEY } from '../src/defaults'
 import { cloneGlobalConfig, mergeGlobalConfigs, normalizeGlobalConfig } from '../src/config'
 import { LocalRepository, STORE_PREFIX, readSyncTarget, updateSyncTarget } from '../src/storage'
 import { WebDavClient, parseWebDavListing, type WebDavSettings } from '../src/webdav'
@@ -124,12 +124,12 @@ export async function runTests() {
 
   await test('Custom and cleared shot colors survive settings downloads', () => {
     const state = createInitialState(config)
-    const savedConfig = { ...config, appearance: { shotColors: { dialogue: '#FFECCE', 'manual-reference': null, 'note-text': null, selection: null, context: '#ebedf0', 'voice-marker': 'invalid' } } }
+    const savedConfig = { ...config, appearance: { shotColors: { dialogue: '#FFECCE', 'character-with-voice': '#DBECFE', 'manual-reference': null, 'note-text': null, selection: null, context: '#ebedf0', 'voice-marker': 'invalid' } } }
     state.globalConfig = normalizeGlobalConfig(savedConfig)!
     const colors = state.globalConfig.appearance.shotColors
-    assert(canonicalJson(colors) === '{"dialogue":"#ffecce","manual-reference":null,"note-text":null,"selection":null}', 'saved colors were not normalized')
+    assert(canonicalJson(colors) === '{"character-with-voice":"#dbecfe","manual-reference":null,"note-text":null,"selection":null}', 'saved colors were not normalized')
     const palette = resolveShotColors(colors)
-    assert(palette.dialogue === '#ffecce' && palette['editor-text'] === '#303133', 'default or custom color changed')
+    assert(palette['character-with-voice'] === '#dbecfe' && palette['editor-text'] === '#303133', 'default or custom color changed')
     assert(palette['manual-reference'] === 'transparent' && palette['note-text'] === 'inherit', 'cleared fill or text still has a color override')
     assert(palette.selection === 'Highlight' && palette['selection-text'] === 'HighlightText', 'cleared selection did not use system colors')
 
@@ -148,8 +148,11 @@ export async function runTests() {
   await test('Shot presets survive settings downloads and legacy settings preserve local presets', () => {
     const state = createInitialState(config)
     state.globalConfig.shotPresets = [
-      { id: 'wide', title: '全景', content: ' 全景。\n镜头缓慢推进。', showOnHome: true },
-      { id: 'close', title: '特写', content: '切至手部特写。 ', showOnHome: false },
+      { id: 'wide', title: '全景', content: ' 全景。\n镜头缓慢推进。',
+        precisionTiming: [{ lineStart: 0, camera: { scale: '全景', movement: '缓慢推进' } }, { lineStart: 5, hidden: true }],
+        timingSegments: [{ id: 'advance', kind: 'action', sourceText: '镜头缓慢推进。', shotCount: 1, secondsPerShot: 3.7 }],
+      },
+      { id: 'close', title: '特写', content: '切至手部特写。 ' },
     ]
     const settings = buildDataFiles(state).get('settings.json')!
     assert(settings.kind === 'settings', 'settings file missing')
@@ -159,9 +162,79 @@ export async function runTests() {
       return mergeDownloadedFiles(local, new Map([['settings.json', file]])).globalConfig.shotPresets
     }
 
-    assert(canonicalJson(restore(settings.globalConfig, createInitialState(config))) === canonicalJson(shotPresets), 'download changed preset order, text or visibility')
+    assert(canonicalJson(restore(settings.globalConfig, createInitialState(config))) === canonicalJson(shotPresets), 'download changed preset order or content')
+    const withVisibility = { ...settings.globalConfig, shotPresets: shotPresets.map((preset, index) => ({ ...preset, showOnHome: index === 0 })) }
+    assert(canonicalJson(restore(withVisibility, state)) === canonicalJson(shotPresets), 'legacy visibility removed a preset or survived normalization')
     assert(canonicalJson(restore(legacyConfig, state)) === canonicalJson(shotPresets), 'old settings overwrote local presets')
     assert(restore({ ...settings.globalConfig, shotPresets: [] }, state).length === 0, 'explicit empty list did not clear presets')
+    const jsonBackup = JSON.parse(JSON.stringify({ globalConfigSnapshot: state.globalConfig }))
+    assert(canonicalJson(normalizeGlobalConfig(jsonBackup.globalConfigSnapshot)?.shotPresets) === canonicalJson(shotPresets), 'single-file backup lost timing or camera settings')
+  })
+  await test('Camera presets retain defaults, saved order and intentional deletion across storage formats', () => {
+    const state = createInitialState(config)
+    state.globalConfig.shotCameraPresets = [
+      { id: 'custom', name: '自定义', camera: { scale: '中近景', text: '跟随人物。' } },
+      { id: 'reset', name: '清空镜头', camera: {} },
+    ]
+    const settings = buildDataFiles(state).get('settings.json')!
+    assert(settings.kind === 'settings', 'settings file missing')
+    const { shotCameraPresets, ...legacy } = settings.globalConfig
+    const download = (globalConfig: typeof legacy & { shotCameraPresets?: typeof shotCameraPresets }, local: AppState) => {
+      const file = parseDataFile(JSON.stringify({ ...settings, globalConfig }), 'settings.json')
+      return mergeDownloadedFiles(local, new Map([['settings.json', file]])).globalConfig.shotCameraPresets
+    }
+
+    assert(normalizeGlobalConfig(legacy)?.shotCameraPresets.map(preset => preset.name).join() === '对话过肩,跟随入场,压迫逼近,隔物窥视,拉远收尾', 'old settings lost the built-in shortcuts')
+    assert(canonicalJson(download(settings.globalConfig, createInitialState(config))) === canonicalJson(shotCameraPresets), 'download changed camera settings or order')
+    assert(canonicalJson(download(legacy, state)) === canonicalJson(shotCameraPresets), 'old settings overwrote local camera presets')
+    assert(download({ ...settings.globalConfig, shotCameraPresets: [] }, state).length === 0, 'an empty list restored removed defaults')
+  })
+  await test('Legacy first frames migrate from both a local snapshot and a downloaded project exactly once', () => {
+    const state = createInitialState(config)
+    state.version = SLASH_COMMENT_VERSION - 1
+    const episode = state.episodes[0]
+    const shot = episode.shots[0]
+    shot.firstFrameMode = true
+    shot.firstFrameLayout = undefined
+    shot.text = '【【首帧\n抬手。】】[杯子]\n下一镜。'
+    const from = shot.text.indexOf('[杯子]')
+    shot.inlineBlocks = [{ kind: 'reference', from, to: from + '[杯子]'.length }]
+    shot.precisionTiming = [{ lineStart: shot.text.indexOf('下一镜'), tenths: 30 }]
+    const restored = normalizeAppState(JSON.parse(JSON.stringify(state)), config)
+    const downloaded = new Map([...buildDataFiles(state)].map(([path, file]) => [path, parseDataFile(JSON.stringify({ ...file, appVersion: state.version }), path)]))
+    const synced = mergeDownloadedFiles(state, downloaded)
+    for (const snapshot of [restored, synced, normalizeAppState(synced, config)]) {
+      const result = snapshot.episodes[0].shots[0]
+      assert(result.text === '首帧\n抬手。[杯子]\n下一镜。' && result.firstFrameLayout === 'line', 'legacy description was lost or migrated twice')
+      assert(result.inlineBlocks?.[0]?.from === result.text.indexOf('[杯子]'), 'first-frame material moved to the wrong offset')
+      assert(result.precisionTiming?.[0]?.hidden && result.precisionTiming[1]?.lineStart === result.text.indexOf('下一镜')
+        && result.precisionTiming[1]?.tenths === 30, 'saved body timing changed during migration')
+    }
+  })
+  await test('Old bracket comments migrate while current project and preset text keeps literal brackets', () => {
+    const old = createInitialState(config)
+    old.version = SLASH_COMMENT_VERSION - 1
+    const shot = old.episodes[0].shots[0]
+    shot.text = '【【旧注释\n备注】】[杯子]\n/*【【原有注释】】*/'
+    const from = shot.text.indexOf('[杯子]')
+    shot.inlineBlocks = [{ kind: 'reference', from, to: from + '[杯子]'.length }]
+    old.globalConfig.shotPresets = [{ id: 'old-clip', title: '旧片段', content: '【【片段注释】】正文' }]
+    const local = createInitialState(config)
+    local.episodes[0].shots[0].text = '【【作为正文】】'
+    local.globalConfig.shotPresets = [{ id: 'new-clip', title: '新片段', content: '【【普通文字】】' }]
+    const downloaded = new Map([...buildDataFiles(old)].map(([path, file]) => [path, parseDataFile(JSON.stringify({ ...file, appVersion: old.version }), path)]))
+    for (const restored of [normalizeAppState(old, config), mergeDownloadedFiles(local, downloaded)]) {
+      const result = restored.episodes.find(episode => episode.id === old.episodes[0].id)!.shots[0]
+      assert(result.text === '/*旧注释\n备注*/[杯子]\n/*【【原有注释】】*/' && result.inlineBlocks?.[0].from === from, 'bracket migration changed the nested text or reference offsets')
+      assert(restored.globalConfig.shotPresets[0].content === '/*片段注释*/正文', 'old preset comments were not migrated')
+    }
+    const remoteSettings = downloaded.get('settings.json')!
+    assert(remoteSettings.kind === 'settings', 'settings file missing')
+    const { shotPresets: _presets, ...legacySettings } = remoteSettings.globalConfig
+    downloaded.set('settings.json', parseDataFile(JSON.stringify({ ...remoteSettings, globalConfig: legacySettings }), 'settings.json'))
+    const mixed = mergeDownloadedFiles(local, downloaded)
+    assert(mixed.episodes.find(episode => episode.id === local.episodes[0].id)?.shots[0].text === '【【作为正文】】', 'a current project was treated as legacy')
+    assert(mixed.globalConfig.shotPresets[0].content === '【【普通文字】】', 'local preset text was treated as legacy')
   })
   await test('Profile lists retain any positive count, custom names, order and active ID', () => {
     for (const count of [1, 7, 40]) {
@@ -228,7 +301,7 @@ export async function runTests() {
       delete (group as Partial<typeof group>).fullName
     })
     const migrated = normalizeAppState(old, config)
-    assert(migrated.version === 12, 'version not migrated')
+    assert(migrated.version === APP_VERSION, 'version not migrated')
     assert(migrated.episodeGroups.every((group) => canonicalJson(group.results) === canonicalJson({ playCount: 0, commission: 0, received: false })), 'legacy defaults incorrect')
     assert(migrated.episodeGroups.every((group) => group.fullName === ''), 'legacy full name incorrect')
     assert(canonicalJson(normalizeGroupResults({ playCount: 12.34, commission: 8.9, received: true })) === canonicalJson({ playCount: 12, commission: 9, received: true }), 'numeric precision incorrect')

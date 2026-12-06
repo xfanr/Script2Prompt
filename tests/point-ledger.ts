@@ -1,5 +1,5 @@
 import { normalizeGlobalConfig } from '../src/config'
-import { createEpisode, createInitialState } from '../src/defaults'
+import { APP_VERSION, createEpisode, createInitialState } from '../src/defaults'
 import { assembleDataFiles, buildDataFiles, canonicalJson, parseDataFile } from '../src/dataFiles'
 import { canSelectPointEpisode, createPointInvoice, createPointUsage, effectiveProductionData, formatPointInvoiceExport, invoicePointPrice, mergePointInvoices, normalizePointInvoices, remapPointInvoices } from '../src/pointLedger'
 import { copyText } from '../src/clipboard'
@@ -88,7 +88,7 @@ export async function runPointLedgerTests() {
     old.version = 9
     delete old.pointInvoices
     const loaded = normalizeAppState(old, config)
-    assert(loaded.version === 12 && !loaded.pointInvoices.length, 'legacy migration')
+    assert(loaded.version === APP_VERSION && !loaded.pointInvoices.length, 'legacy migration')
     assert(loaded.episodes[0].productionData.productionDate === '2025-01-01', 'legacy date changed')
     const files = buildDataFiles(state)
     const settings = files.get('settings.json')!

@@ -4,8 +4,17 @@ export type CompletionStatus = 'incomplete' | 'complete'
 export type ShotViewMode = 'expanded' | 'single-expanded'
 export type SceneTime = '白天' | '深夜'
 export type SceneSpace = '室内' | '室外' | '无'
-export type DialogueSpeechRate = 'slow' | 'medium' | 'fast'
-export type ActionTimingMode = 'sync' | 'async'
+export const DIALOGUE_SPEECH_RATES = { 'very-slow': 4, slow: 5, medium: 6, fast: 7, 'very-fast': 8 } as const
+export type DialogueSpeechRate = keyof typeof DIALOGUE_SPEECH_RATES
+export const DIALOGUE_SPEECH_RATE_LABELS: Record<DialogueSpeechRate, string> = {
+  'very-slow': '极慢', slow: '缓慢', medium: '正常', fast: '快速', 'very-fast': '极快',
+}
+export const DIALOGUE_TONE_GROUPS = [
+  { label: '情绪体验', options: ['开心', '兴奋', '惊讶', '尴尬', '担忧', '紧张', '失望', '挫败', '内疚', '厌恶', '害怕', '悲伤', '愤怒', '惊慌', '痛苦', '绝望'] },
+  { label: '身心状态', options: ['自信', '好奇', '若有所思', '困惑', '无聊', '疲惫', '虚弱'] },
+  { label: '语气态度', options: ['安抚', '同情', '严肃', '命令式', '急切', '恳求', '冷漠', '讽刺'] },
+] as const
+export type DialogueTonePreset = typeof DIALOGUE_TONE_GROUPS[number]['options'][number]
 export type ReferenceMode = 'basic' | 'detailed'
 
 export interface DurationRange {
@@ -72,7 +81,8 @@ export interface ShotPreset {
   id: string
   title: string
   content: string
-  showOnHome: boolean
+  precisionTiming?: ShotTimeBlock[]
+  timingSegments?: ShotTimingSegment[]
 }
 
 export interface GlobalConfig {
@@ -81,6 +91,7 @@ export interface GlobalConfig {
   dialogueExtraction: DialogueExtractionConfig
   appearance: { shotColors: ShotColors }
   shotPresets: ShotPreset[]
+  shotCameraPresets: ShotCameraPreset[]
 }
 
 export interface SceneConfig {
@@ -203,13 +214,17 @@ export interface DialogueTimingSegment {
   kind: 'dialogue'
   sourceText: string
   speechRate: DialogueSpeechRate
+  showSpeechRate?: false
+  toneText?: string
+  tonePresets?: DialogueTonePreset[]
+  voiceCharacterId?: string
+  durationTenths?: number
 }
 
 export interface ActionTimingSegment {
   id: string
   kind: 'action'
   sourceText: string
-  mode: ActionTimingMode
   shotCount: number
   secondsPerShot: number
 }
@@ -217,13 +232,31 @@ export interface ActionTimingSegment {
 export type ShotTimingSegment = DialogueTimingSegment | ActionTimingSegment
 
 export type ShotInlineBlock = { from: number; to: number } & (
-  { kind: 'dialogue'; speechRate: DialogueSpeechRate } | { kind: 'reference'; showPrefix?: false }
+  { kind: 'dialogue'; speechRate: DialogueSpeechRate } | { kind: 'reference'; showPrefix?: false } | { kind: 'preset-timing' }
 )
 
+export const SHOT_CAMERA_GROUPS = [
+  { key: 'scale', label: '景别', options: ['特写', '近景', '中景', '全景', '远景'] },
+  { key: 'composition', label: '构图', options: ['单人构图', '双人同框', '多人同框', '过肩镜头', '前后错位', '前景遮挡', '窥探视角'] },
+  { key: 'angle', label: '角度', options: ['低角度仰拍', '仰拍', '正面', '侧面', '背面', '俯拍', '鸟瞰'] },
+  { key: 'movement', label: '运镜', options: ['镜头静止', '跟随拍摄', '焦点转移', '快速摇摄', '镜头左移', '镜头右移', '镜头上移', '镜头下移', '缓慢推进', '缓慢拉远', '急速推进', '急速拉远', '低角度环绕', '盘旋抬升'] },
+] as const
+
+export type ShotCameraField = typeof SHOT_CAMERA_GROUPS[number]['key']
+export type ShotCameraSettings = Partial<Record<ShotCameraField | 'text', string>>
+
+export interface ShotCameraPreset {
+  id: string
+  name: string
+  camera: ShotCameraSettings
+}
+
 export interface ShotTimeBlock {
-  /** Null anchors the time block to the first frame. */
-  lineStart: number | null
-  tenths: number
+  lineStart: number
+  hidden?: true
+  /** Extra action time carried over from a legacy time block. */
+  tenths?: number
+  camera?: ShotCameraSettings
 }
 
 export interface Shot {
@@ -239,9 +272,11 @@ export interface Shot {
   usePositionReference: boolean
   useReverseAngle: boolean
   firstFrameMode: boolean
+  firstFrameLayout?: 'line'
   characters: CharacterConfig[]
   timingSegments: ShotTimingSegment[]
   inlineBlocks?: ShotInlineBlock[]
+  timingDisplay?: 'ordinary' | 'precise'
   precisionTiming?: ShotTimeBlock[]
   status: CompletionStatus
   review: PromptReview

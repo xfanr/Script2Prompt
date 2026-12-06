@@ -19,20 +19,9 @@
         <div class="global-config-scroll-pane">
           <el-form v-if="selectedProfile" class="global-config-form" label-position="top">
             <el-form-item>
-              <el-select
-                ref="profileSelectRef"
-                v-model="selectedProfileId"
-                class="prompt-profile-select"
-                aria-label="提示词方案"
-              >
-                <template #prefix><span class="group-summary-select-prefix prompt-profile-select-prefix">提示词方案</span></template>
-                <template #header>
-                  <button type="button" class="prompt-profile-select-header" @click.stop="openProfileManager('prompt')">
-                    <el-icon><CategoryManagementIcon /></el-icon>方案管理
-                  </button>
-                </template>
-                <el-option v-for="profile in draft.prompt.profiles" :key="profile.id" class="single-choice-option" :disabled="profile.id === selectedProfileId" :label="profile.name" :value="profile.id" />
-              </el-select>
+              <SchemeSelect v-model="selectedProfileId" label="方案" item-label="方案" :items="draft.prompt.profiles"
+                @add="addManagedScheme('prompt', $event)" @rename="(id, name) => renameManagedScheme(draft.prompt.profiles, id, name)"
+                @remove="removeManagedScheme('prompt', $event)" @move="(id, direction) => moveManagedScheme(draft.prompt.profiles, id, direction)" />
             </el-form-item>
             <el-form-item label="基础设定前缀">
               <el-input v-model="selectedProfile.basePrefix" class="global-config-textarea" type="textarea" :rows="7" resize="vertical" />
@@ -50,62 +39,58 @@
             <el-form-item label="分镜详情前缀">
               <el-input v-model="selectedProfile.shotPrefix" />
             </el-form-item>
+          </el-form>
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="预设" name="presets" lazy>
+        <div class="global-config-scroll-pane">
+          <el-form class="global-config-form" label-position="top">
+            <el-form-item>
+              <SchemeSelect v-model="selectedShotPresetId" label="预设片段" item-label="预设" :items="shotPresetOptions" allow-empty
+                @add="addShotPreset" @rename="renameShotPreset" @remove="removeShotPreset"
+                @move="(id, direction) => moveManagedScheme(draft.shotPresets, id, direction)" />
+            </el-form-item>
+            <template v-if="selectedShotPreset && shotPresetTiming">
+              <el-form-item label="预设片段">
+                <div class="preset-editor-shell">
+                  <ShotTextEditor :key="selectedShotPreset.id" :history-key="selectedShotPreset" :model-value="selectedShotPreset.content"
+                    :characters="[]" :timing-character-names="[]" :voices="[]" :inline-blocks="[]" :first-frame-mode="false"
+                    :timing-segments="selectedShotPreset.timingSegments ?? []" :precision-timing="selectedShotPreset.precisionTiming"
+                    :timing="shotPresetTiming" timing-display="precise" :shot-presets="[]" :camera-presets="draft.shotCameraPresets"
+                    preset-editor @update-content="updateShotPresetContent" />
+                </div>
+              </el-form-item>
+            </template>
             <el-divider />
             <el-form-item>
-              <el-select ref="templateSelectRef" v-model="draft.prompt.activeEnsembleAppearanceTemplateId" class="prompt-profile-select" aria-label="群像模板">
-                <template #prefix><span class="group-summary-select-prefix prompt-profile-select-prefix">群像模板</span></template>
-                <template #header>
-                  <button type="button" class="prompt-profile-select-header" @click.stop="openProfileManager('ensemble')">
-                    <el-icon><CategoryManagementIcon /></el-icon>模板管理
-                  </button>
-                </template>
-                <el-option v-for="template in draft.prompt.ensembleAppearanceTemplates" :key="template.id" class="single-choice-option" :disabled="template.id === draft.prompt.activeEnsembleAppearanceTemplateId" :label="template.name" :value="template.id" />
-              </el-select>
+              <SchemeSelect v-model="selectedCameraPresetId" label="预设镜头" item-label="预设" :items="draft.shotCameraPresets" allow-empty
+                @add="addCameraPreset" @rename="(id, name) => renameManagedScheme(draft.shotCameraPresets, id, name)"
+                @remove="removeCameraPreset" @move="(id, direction) => moveManagedScheme(draft.shotCameraPresets, id, direction)" />
+            </el-form-item>
+            <template v-if="selectedCameraPreset">
+              <div class="camera-preset-fields">
+                <el-form-item v-for="group in SHOT_CAMERA_GROUPS" :key="group.key" :label="group.label">
+                  <el-select v-model="selectedCameraPreset.camera[group.key]" filterable allow-create default-first-option clearable
+                    :value-on-clear="''" placeholder="不设置">
+                    <el-option v-for="option in group.options" :key="option" :label="option" :value="option" />
+                  </el-select>
+                </el-form-item>
+              </div>
+              <el-form-item label="镜头说明">
+                <el-input v-model="selectedCameraPreset.camera.text" type="textarea" :rows="3" resize="vertical" />
+              </el-form-item>
+            </template>
+            <el-divider />
+            <el-form-item>
+              <SchemeSelect v-model="draft.prompt.activeEnsembleAppearanceTemplateId" label="群像模板" item-label="模板"
+                :items="draft.prompt.ensembleAppearanceTemplates" @add="addManagedScheme('ensemble', $event)"
+                @rename="(id, name) => renameManagedScheme(draft.prompt.ensembleAppearanceTemplates, id, name)" @remove="removeManagedScheme('ensemble', $event)"
+                @move="(id, direction) => moveManagedScheme(draft.prompt.ensembleAppearanceTemplates, id, direction)" />
             </el-form-item>
             <el-form-item label="群像描述模板">
               <el-input v-model="selectedTemplate.content" type="textarea" :rows="3" resize="vertical" />
             </el-form-item>
-          </el-form>
-
-        </div>
-      </el-tab-pane>
-
-      <el-tab-pane label="预设镜头" name="shot-presets" lazy>
-        <div class="global-config-scroll-pane">
-          <el-form class="global-config-form" label-position="top">
-            <div class="dialogue-rule-config">
-              <div class="dialogue-rule-heading">
-                <span>预设镜头</span>
-                <div class="dialogue-rule-actions">
-                  <el-button :icon="Plus" text type="primary" @click="addShotPreset">添加预设镜头</el-button>
-                  <el-dropdown trigger="click" placement="bottom-end" max-height="320px"
-                    :disabled="!draft.shotPresets.length" @command="removeShotPreset">
-                    <el-button :icon="Delete" text type="danger" title="删除预设镜头" aria-label="删除预设镜头" :disabled="!draft.shotPresets.length" />
-                    <template #dropdown>
-                      <el-dropdown-menu>
-                        <el-dropdown-item v-for="preset in draft.shotPresets" :key="preset.id" :command="preset.id">
-                          {{ preset.title.trim() || '未命名预设' }}
-                        </el-dropdown-item>
-                      </el-dropdown-menu>
-                    </template>
-                  </el-dropdown>
-                </div>
-              </div>
-              <div v-if="!draft.shotPresets.length" class="empty-note">暂无预设镜头</div>
-              <div v-else class="dialogue-rule-list">
-                <div v-for="preset in draft.shotPresets" :key="preset.id" class="shot-preset-form">
-                  <div class="shot-preset-title-field">
-                    <el-form-item label="标题">
-                      <el-input v-model="preset.title" placeholder="输入预设标题" />
-                    </el-form-item>
-                    <el-checkbox v-model="preset.showOnHome">展示在首页</el-checkbox>
-                  </div>
-                  <el-form-item label="预设片段">
-                    <el-input v-model="preset.content" type="textarea" :rows="3" resize="vertical" placeholder="输入要插入分镜正文的文字" />
-                  </el-form-item>
-                </div>
-              </div>
-            </div>
           </el-form>
         </div>
       </el-tab-pane>
@@ -249,33 +234,25 @@
       </template>
     </template>
   </el-dialog>
-  <SchemeManagerDrawer
-    v-model="profileManagerVisible"
-    :title="managerKind === 'prompt' ? '方案管理' : '模板管理'"
-    :item-label="managerKind === 'prompt' ? '方案' : '模板'"
-    :items="managedSchemes"
-    @add="addManagedScheme"
-    @remove="removeManagedScheme"
-    @rename="renameManagedScheme"
-    @select="selectManagedScheme"
-    @reorder="reorderManagedSchemes"
-  />
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
-import { ElMessageBox, type SelectInstance } from 'element-plus'
-import { CategoryManagementIcon, Delete, Plus, Sort } from '../icons'
-import SchemeManagerDrawer from './SchemeManagerDrawer.vue'
+import { ElMessageBox } from 'element-plus'
+import { Delete, Plus, Sort } from '../icons'
+import SchemeSelect from './SchemeSelect.vue'
 import ShotAppearanceSettings from './ShotAppearanceSettings.vue'
+import ShotTextEditor from './ShotTextEditor.vue'
 import { activeEnsembleAppearanceTemplate, cloneGlobalConfig, loadRuntimeDefaultConfig, normalizeGlobalConfig } from '../config'
 import { createContactPersonOption, createDialogueReplacementRule, createId, createReviewNotePrefixOption } from '../defaults'
-import type { GlobalConfig } from '../types'
+import { outputShotTiming } from '../precisionTiming'
+import { reconcileTimingSegments } from '../timing'
+import { SHOT_CAMERA_GROUPS, type GlobalConfig, type ShotInlineBlock, type ShotTimeBlock, type ShotTimingSegment } from '../types'
 import { notify } from '../notification'
 import { normalizeWebDavSettings, type WebDavAction, type WebDavSettings } from '../webdav'
 
-type GlobalConfigTab = 'prompt' | 'shot-presets' | 'data' | 'dialogue' | 'appearance' | 'webdav'
+type GlobalConfigTab = 'prompt' | 'presets' | 'data' | 'dialogue' | 'appearance' | 'webdav'
 type SchemeKind = 'prompt' | 'ensemble'
 
 const props = defineProps<{
@@ -297,7 +274,7 @@ const emit = defineEmits<{
 const activeTab = ref<GlobalConfigTab>('prompt')
 const configTabs: { value: GlobalConfigTab; label: string }[] = [
   { value: 'prompt', label: '提示词' },
-  { value: 'shot-presets', label: '预设镜头' },
+  { value: 'presets', label: '预设' },
   { value: 'data', label: '数据收集' },
   { value: 'dialogue', label: '提取台词' },
   { value: 'appearance', label: '外观' },
@@ -305,10 +282,8 @@ const configTabs: { value: GlobalConfigTab; label: string }[] = [
 ]
 const draft = ref<GlobalConfig>(cloneGlobalConfig(props.config))
 const selectedProfileId = ref(props.config.prompt.activeProfileId)
-const profileSelectRef = ref<SelectInstance | null>(null)
-const templateSelectRef = ref<SelectInstance | null>(null)
-const profileManagerVisible = ref(false)
-const managerKind = ref<SchemeKind>('prompt')
+const selectedShotPresetId = ref(props.config.shotPresets[0]?.id ?? '')
+const selectedCameraPresetId = ref(props.config.shotCameraPresets[0]?.id ?? '')
 const initialSignature = ref('')
 const webDavDraft = ref<WebDavSettings>({ ...props.webDavSettings })
 const initialWebDavSignature = ref('')
@@ -316,7 +291,17 @@ const isResetting = ref(false)
 
 const selectedProfile = computed(() => draft.value.prompt.profiles.find((profile) => profile.id === selectedProfileId.value) ?? null)
 const selectedTemplate = computed(() => activeEnsembleAppearanceTemplate(draft.value))
-const managedSchemes = computed(() => managerKind.value === 'prompt' ? draft.value.prompt.profiles : draft.value.prompt.ensembleAppearanceTemplates)
+const shotPresetOptions = computed(() => draft.value.shotPresets.map(({ id, title }) => ({ id, name: title })))
+const selectedShotPreset = computed(() => draft.value.shotPresets.find(preset => preset.id === selectedShotPresetId.value))
+const shotPresetTiming = computed(() => {
+  const preset = selectedShotPreset.value
+  if (!preset) return
+  return outputShotTiming({
+    text: preset.content, timingSegments: preset.timingSegments ?? [], precisionTiming: preset.precisionTiming,
+    inlineBlocks: [], characters: [], firstFrameMode: false, thirtySecondMode: false, timingDisplay: 'precise',
+  })
+})
+const selectedCameraPreset = computed(() => draft.value.shotCameraPresets.find(preset => preset.id === selectedCameraPresetId.value))
 const isGlobalConfigDirty = computed(() => JSON.stringify(draft.value) !== initialSignature.value)
 const isWebDavDirty = computed(() => JSON.stringify(webDavDraft.value) !== initialWebDavSignature.value)
 const isDirty = computed(() => isGlobalConfigDirty.value || isWebDavDirty.value)
@@ -330,11 +315,7 @@ const formattedWebDavSyncTime = computed(() => {
 })
 
 watch(() => props.modelValue, (visible) => {
-  if (visible) {
-    initializeDraft(props.config, props.webDavSettings)
-  } else {
-    profileManagerVisible.value = false
-  }
+  if (visible) initializeDraft(props.config, props.webDavSettings)
 })
 
 watch(() => props.webDavSettings, (settings) => {
@@ -345,59 +326,46 @@ watch(() => props.webDavSettings, (settings) => {
 watch(() => props.config, (config) => {
   draft.value = cloneGlobalConfig(config)
   selectedProfileId.value = config.prompt.activeProfileId
+  selectedShotPresetId.value = config.shotPresets[0]?.id ?? ''
+  selectedCameraPresetId.value = config.shotCameraPresets[0]?.id ?? ''
   initialSignature.value = JSON.stringify(draft.value)
 })
 
 function initializeDraft(config: GlobalConfig, webDavSettings: WebDavSettings) {
-  profileManagerVisible.value = false
   draft.value = cloneGlobalConfig(config)
   webDavDraft.value = { ...webDavSettings }
   selectedProfileId.value = config.prompt.activeProfileId
+  selectedShotPresetId.value = config.shotPresets[0]?.id ?? ''
+  selectedCameraPresetId.value = config.shotCameraPresets[0]?.id ?? ''
   activeTab.value = 'prompt'
   initialSignature.value = JSON.stringify(draft.value)
   initialWebDavSignature.value = JSON.stringify(webDavDraft.value)
 }
 
-function openProfileManager(kind: SchemeKind) {
-  managerKind.value = kind
-  if (kind === 'prompt') profileSelectRef.value?.blur()
-  else templateSelectRef.value?.blur()
-  profileManagerVisible.value = true
-}
-
-function addManagedScheme() {
-  const baseName = managerKind.value === 'prompt' ? '新方案' : '新模板'
-  let name = baseName
-  let number = 2
-  while (managedSchemes.value.some((scheme) => scheme.name.trim() === name)) {
-    name = `${baseName} ${number++}`
-  }
-  const id = createId(managerKind.value === 'prompt' ? 'prompt-profile' : 'ensemble-template')
-  if (managerKind.value === 'prompt') {
+function addManagedScheme(kind: SchemeKind, name: string) {
+  const id = createId(kind === 'prompt' ? 'prompt-profile' : 'ensemble-template')
+  if (kind === 'prompt') {
     draft.value.prompt.profiles.push({ id, name, basePrefix: '', baseSuffix: '', sceneRolePrefix: '', sceneRoleSuffix: '', shotPrefix: '' })
+    selectedProfileId.value = id
   } else {
     draft.value.prompt.ensembleAppearanceTemplates.push({ id, name, content: '' })
+    draft.value.prompt.activeEnsembleAppearanceTemplateId = id
   }
-  selectManagedScheme(id)
 }
 
-function selectManagedScheme(id: string) {
-  if (managerKind.value === 'prompt') selectedProfileId.value = id
-  else draft.value.prompt.activeEnsembleAppearanceTemplateId = id
+function renameManagedScheme(schemes: { id: string; name: string }[], id: string, name: string) {
+  schemes.find(scheme => scheme.id === id)!.name = name
 }
 
-function renameManagedScheme(id: string, name: string) {
-  managedSchemes.value.find((scheme) => scheme.id === id)!.name = name
+function moveManagedScheme<Item extends { id: string }>(schemes: Item[], id: string, direction: -1 | 1) {
+  const index = schemes.findIndex(scheme => scheme.id === id)
+  const next = index + direction
+  if (next >= 0 && next < schemes.length) [schemes[index], schemes[next]] = [schemes[next], schemes[index]]
 }
 
-function reorderManagedSchemes(ids: string[]) {
-  const order = new Map(ids.map((id, index) => [id, index]))
-  managedSchemes.value.sort((a, b) => order.get(a.id)! - order.get(b.id)!)
-}
-
-function removeManagedScheme(id: string) {
+function removeManagedScheme(kind: SchemeKind, id: string) {
   const prompt = draft.value.prompt
-  if (managerKind.value === 'prompt') {
+  if (kind === 'prompt') {
     prompt.profiles = prompt.profiles.filter((profile) => profile.id !== id)
     if (prompt.activeProfileId === id) prompt.activeProfileId = prompt.profiles[0].id
     if (selectedProfileId.value === id) selectedProfileId.value = prompt.activeProfileId
@@ -407,12 +375,38 @@ function removeManagedScheme(id: string) {
   }
 }
 
-function addShotPreset() {
-  draft.value.shotPresets.push({ id: createId('shot-preset'), title: '', content: '', showOnHome: true })
+function addShotPreset(title: string) {
+  const id = createId('shot-preset')
+  draft.value.shotPresets.push({ id, title, content: '' })
+  selectedShotPresetId.value = id
+}
+
+function updateShotPresetContent(text: string, _blocks: ShotInlineBlock[], durations: ShotTimeBlock[], timings?: ShotTimingSegment[]) {
+  const preset = selectedShotPreset.value!
+  preset.content = text
+  preset.precisionTiming = durations.length ? durations : undefined
+  const segments = reconcileTimingSegments(text, [], timings ?? preset.timingSegments, [])
+  preset.timingSegments = segments.length ? segments : undefined
+}
+
+function renameShotPreset(id: string, title: string) {
+  draft.value.shotPresets.find(preset => preset.id === id)!.title = title
 }
 
 function removeShotPreset(id: string) {
   draft.value.shotPresets = draft.value.shotPresets.filter(preset => preset.id !== id)
+  if (selectedShotPresetId.value === id) selectedShotPresetId.value = draft.value.shotPresets[0]?.id ?? ''
+}
+
+function addCameraPreset(name: string) {
+  const id = createId('shot-camera-preset')
+  draft.value.shotCameraPresets.push({ id, name, camera: {} })
+  selectedCameraPresetId.value = id
+}
+
+function removeCameraPreset(id: string) {
+  draft.value.shotCameraPresets = draft.value.shotCameraPresets.filter(preset => preset.id !== id)
+  if (selectedCameraPresetId.value === id) selectedCameraPresetId.value = draft.value.shotCameraPresets[0]?.id ?? ''
 }
 
 function addDialogueReplacementRule() {
@@ -497,16 +491,6 @@ function validatedWebDavSettings() {
 }
 
 function validateDraft() {
-  for (const kind of ['prompt', 'ensemble'] as const) {
-    const schemes = kind === 'prompt' ? draft.value.prompt.profiles : draft.value.prompt.ensembleAppearanceTemplates
-    schemes.forEach((scheme) => { scheme.name = scheme.name.trim() })
-    if (schemes.some((scheme) => !scheme.name) || new Set(schemes.map((scheme) => scheme.name)).size !== schemes.length) {
-      notify.warning(`${kind === 'prompt' ? '方案' : '模板'}名称不能为空或重复`)
-      activeTab.value = 'prompt'
-      openProfileManager(kind)
-      return null
-    }
-  }
   const contacts = draft.value.dataCollection.contactPersonOptions
   contacts.forEach((option) => { option.label = option.label.trim() })
   if (contacts.some((option) => !option.label)) {
@@ -555,9 +539,11 @@ function validateDraft() {
     return null
   }
 
-  if (draft.value.shotPresets.some(preset => !preset.title.trim() || !preset.content.trim())) {
-    notify.warning('请填写预设镜头的标题和片段')
-    activeTab.value = 'shot-presets'
+  const incompletePreset = draft.value.shotPresets.find(preset => !preset.title.trim() || !preset.content.trim())
+  if (incompletePreset) {
+    notify.warning('请填写预设片段的标题和内容')
+    activeTab.value = 'presets'
+    selectedShotPresetId.value = incompletePreset.id
     return null
   }
 
@@ -588,6 +574,8 @@ async function resetFromServer() {
     const config = await loadRuntimeDefaultConfig({ fresh: true })
     draft.value = cloneGlobalConfig(config)
     selectedProfileId.value = config.prompt.activeProfileId
+    selectedShotPresetId.value = config.shotPresets[0]?.id ?? ''
+    selectedCameraPresetId.value = config.shotCameraPresets[0]?.id ?? ''
     activeTab.value = 'prompt'
     notify.success('已载入服务器初始配置，保存后生效')
   } catch {
@@ -624,3 +612,24 @@ async function canDiscardChanges() {
 }
 
 </script>
+
+<style scoped>
+.preset-editor-shell {
+  position: relative;
+  width: 100%;
+  height: 180px;
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--el-border-radius-base);
+  background: var(--el-fill-color-extra-light);
+}
+
+.preset-editor-shell:focus-within {
+  border-color: var(--el-color-primary);
+}
+
+.camera-preset-fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: 12px;
+}
+</style>

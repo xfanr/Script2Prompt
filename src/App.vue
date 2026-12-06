@@ -56,9 +56,11 @@
                         <el-dropdown-menu>
                           <el-dropdown-item v-for="episode in activeGroupEpisodes" :key="episode.id" :command="episode.id" class="episode-manager-row" :class="{ active: episode.id === activeEpisode.id }">
                             <div v-if="editingEpisodeId === episode.id" class="rename-inline" data-rename-kind="episode" :data-rename-id="episode.id" @click.stop @keydown.stop>
-                              <el-input v-model="editingEpisodeNumber" inputmode="numeric" aria-label="集号" :formatter="filterEpisodeNumberInput" :parser="filterEpisodeNumberInput" @keyup.enter="finishEpisodeRename(episode)" />
-                              <el-button :icon="Check" type="success" aria-label="确认命名" @click="finishEpisodeRename(episode)" />
-                              <el-button :icon="Close" type="danger" aria-label="取消命名" @click="cancelEpisodeRename(episode)" />
+                              <el-input v-model="editingEpisodeNumber" size="small" inputmode="numeric" aria-label="集号"
+                                :formatter="filterEpisodeNumberInput" :parser="filterEpisodeNumberInput"
+                                @keydown.enter.prevent="finishEpisodeRename(episode)" @keydown.esc.prevent="cancelEpisodeRename(episode)" />
+                              <el-button type="primary" size="small" aria-label="确认命名" @click="finishEpisodeRename(episode)">确认</el-button>
+                              <el-button size="small" aria-label="取消命名" @click="cancelEpisodeRename(episode)">取消</el-button>
                             </div>
                             <template v-else>
                               <span class="stage-title-switch-option">
@@ -385,47 +387,35 @@
                     </div>
                     <div class="script-title-stats" role="group" aria-label="分镜时长">
                       <el-button class="shot-precision-toggle" :icon="PrecisionTimingIcon" text
-                        aria-label="生成时间块" title="生成时间块；右键清空"
-                        @click="requestShotTimeGeneration(shot, $event)"
-                        @contextmenu.prevent.stop="clearShotTimeBlocks(shot, $event)" />
+                        :type="shot.timingDisplay === 'precise' ? 'primary' : 'default'"
+                        :aria-pressed="shot.timingDisplay === 'precise'"
+                        :aria-label="shot.timingDisplay === 'precise' ? '切换到普通模式' : '切换到精准模式'"
+                        :title="shot.timingDisplay === 'precise' ? '精准模式 · 切换到普通模式' : '普通模式 · 切换到精准模式'"
+                        @click="shot.timingDisplay = shot.timingDisplay === 'precise' ? 'ordinary' : 'precise'" />
                       <el-divider direction="vertical" />
-                      <el-tooltip placement="top" popper-class="timing-summary-tooltip">
-                        <template #content>
-                          <div class="timing-summary-lines">
-                            <span v-if="shotTimingAnalysis(shot).settingSeconds !== null">输出时长/推荐时长</span>
-                            <span v-if="(shotTimingAnalysis(shot).settingSeconds ?? 0) > 30">输出时长按比例压缩至 30 秒</span>
-                            <span>台词发音 {{ formatTimingShare(shotTimingAnalysis(shot).dialogueArticulationSeconds, shotTimingAnalysis(shot).totalSeconds) }}</span>
-                            <span>标点停顿 {{ formatTimingShare(shotTimingAnalysis(shot).punctuationSeconds, shotTimingAnalysis(shot).totalSeconds) }}</span>
-                            <span>异步动作 {{ formatTimingShare(shotTimingAnalysis(shot).asyncActionSeconds, shotTimingAnalysis(shot).totalSeconds) }}</span>
-                            <span>同步动作 {{ shotTimingAnalysis(shot).synchronousActionCount }} 段 · 0 秒</span>
-                            <span v-if="shot.firstFrameMode">首帧 {{ formatTimingSeconds(FIRST_FRAME_SECONDS) }}</span>
-                          </div>
+                      <el-dropdown trigger="click" @command="shot.thirtySecondMode = $event === 'SD2.5'" @dblclick.stop>
+                        <el-button
+                          class="shot-mode-trigger"
+                          :type="shot.text.trim() && shotDisplay(shot).timing.value.totalTenths < 40 ? 'danger' : 'default'"
+                          text
+                          :aria-label="`切换分镜模式，当前 ${shot.thirtySecondMode ? 'SD2.5' : 'SD2.0'}`"
+                          title="点击切换模式；右键应用到本集全部分镜"
+                          @contextmenu.prevent.stop="toggleEpisodeThirtySecondModeFromShot(shot)"
+                        >
+                          {{ (shotDisplay(shot).timing.value.requestedTenths / 10).toFixed(1) }}S
+                        </el-button>
+                        <template #dropdown>
+                          <el-dropdown-menu>
+                            <el-dropdown-item class="single-choice-option" command="SD2.0" :disabled="!shot.thirtySecondMode">SD2.0</el-dropdown-item>
+                            <el-dropdown-item class="single-choice-option" command="SD2.5" :disabled="shot.thirtySecondMode">SD2.5</el-dropdown-item>
+                          </el-dropdown-menu>
                         </template>
-                        <el-dropdown trigger="click" @command="shot.thirtySecondMode = $event === 'SD2.5'" @dblclick.stop>
-                          <el-button
-                            class="shot-mode-trigger"
-                            :type="shotDurationState(shot).warn ? 'danger' : 'default'"
-                            text
-                            :aria-label="`切换分镜模式，当前 ${shot.thirtySecondMode ? 'SD2.5' : 'SD2.0'}`"
-                            title="点击切换模式；右键应用到本集全部分镜"
-                            @contextmenu.prevent.stop="toggleEpisodeThirtySecondModeFromShot(shot)"
-                          >
-                            {{ shotTimingTitleStats(shot) }}
-                          </el-button>
-                          <template #dropdown>
-                            <el-dropdown-menu>
-                              <el-dropdown-item class="single-choice-option" command="SD2.0" :disabled="!shot.thirtySecondMode">SD2.0</el-dropdown-item>
-                              <el-dropdown-item class="single-choice-option" command="SD2.5" :disabled="shot.thirtySecondMode">SD2.5</el-dropdown-item>
-                            </el-dropdown-menu>
-                          </template>
-                        </el-dropdown>
-                      </el-tooltip>
+                      </el-dropdown>
                     </div>
                   </div>
                   <div class="script-input-wrap">
                     <div class="script-textarea-stack">
                       <ShotTextEditor
-                        ref="shotTextEditors"
                         :history-key="shot"
                         :model-value="shot.text"
                         :characters="shotDisplay(shot).characters.value"
@@ -434,7 +424,11 @@
                         :first-frame-mode="shot.firstFrameMode"
                         :inline-blocks="shot.inlineBlocks ?? emptyShotBlocks"
                         :precision-timing="shot.precisionTiming"
+                        :timing="shotDisplay(shot).timing.value"
+                        :voices="shotDisplay(shot).voices.value"
+                        :timing-display="shot.timingDisplay ?? 'ordinary'"
                         :shot-presets="state.globalConfig.shotPresets"
+                        :camera-presets="state.globalConfig.shotCameraPresets"
                         :reference-choices="shotDisplay(shot).referenceChoices"
                         @update-content="(text, blocks, durations, timings) => updateShotContent(shot, text, blocks, durations, timings)"
                       />
@@ -661,10 +655,6 @@
               <el-button text circle :icon="NextEpisodeUnit" :bg="activeEpisode.showNextEpisodeUnit" :disabled="Boolean(nextEpisodeUnit.reason)" :title="nextEpisodeUnit.reason || '衔接下集单元'" aria-label="衔接下集单元" :aria-pressed="activeEpisode.showNextEpisodeUnit" @click="toggleNeighborUnit(1)" />
             </div>
           </nav>
-          <el-popconfirm v-if="shotTimeConfirmation" :visible="true" :virtual-ref="shotTimeConfirmation.anchor" virtual-triggering
-            placement="bottom-end" :persistent="false"
-            title="重新生成并替换现有时间块？" confirm-button-text="重新生成"
-            @confirm="confirmShotTimeGeneration" @cancel="shotTimeConfirmation = null" />
         </main>
         </div>
       </div>
@@ -811,7 +801,7 @@
           <p class="group-summary-subtitle"><GroupPlayMedal :play-count="activeGroupSummary?.results.playCount" />{{ groupSummarySubtitle }}</p>
           <div class="group-summary-flags">
             <el-dropdown trigger="click" @command="groupPromptProfileId = $event">
-              <el-link class="group-summary-profile" underline="never" aria-label="提示词方案">{{ promptProfileOptions.find(profile => profile.value === groupPromptProfileId)?.label }}</el-link>
+              <el-link class="group-summary-profile" underline="never" aria-label="方案">{{ promptProfileOptions.find(profile => profile.value === groupPromptProfileId)?.label }}</el-link>
               <template #dropdown><el-dropdown-menu>
                 <el-dropdown-item v-for="profile in promptProfileOptions" :key="profile.value" class="single-choice-option" :command="profile.value" :disabled="profile.value === groupPromptProfileId">{{ profile.label }}</el-dropdown-item>
               </el-dropdown-menu></template>
@@ -1108,7 +1098,7 @@
                         <span class="batch-shot-remark">SD2.5</span>
                         <span v-if="segment.remark" class="batch-shot-remark" :title="segment.remark">{{ segment.remark }}</span>
                       </div>
-                      <span class="batch-shot-stat">{{ batchShotMatchedCharacterCount(segment.text) }} 人 · {{ batchTimingAnalysis(segment.text).dialogueCharacters }} / {{ batchTimingAnalysis(segment.text).totalCharacters }} 字 · {{ formatTimingSeconds(batchTimingAnalysis(segment.text).totalSeconds) }}</span>
+                      <span class="batch-shot-stat">{{ batchShotMatchedCharacterCount(segment.text) }} 人 · {{ batchTimingAnalysis(segment.text).dialogueCharacters }} / {{ batchTimingAnalysis(segment.text).totalCharacters }} 字 · {{ batchTimingAnalysis(segment.text).totalSeconds.toFixed(1) }} 秒</span>
                     </div>
                     <p>{{ segment.text }}</p>
                   </div>
@@ -1319,7 +1309,7 @@ import EpisodeSplitNumberCell from './components/EpisodeSplitNumberCell.vue'
 import { activePromptProfile, cloneGlobalConfig, mergeGlobalConfigs, normalizeGlobalConfigSnapshot, normalizeReferenceMode } from './config'
 import { resolveShotColors } from './shotAppearance'
 import { ElMessageBox, type CascaderValue, type DropdownInstance } from 'element-plus'
-import { AddIcon, ArrowDown, Check, CheckCorrectIcon, CircleCheckFilled, Close, CloseBold, Coin, CopyDocument, DataAnalysis, DataLine, Delete, DialogueTabIcon, Download, Grape, Location, MainCharacter, ScriptAnalysisIcon, Microphone, Moon, MoreFilled, Mute, Notebook, NextEpisodeUnit, OverwriteIcon, Position, PositionReference, PrecisionTimingIcon, PreviousEpisodeUnit, Search, Setting, Sort, Star, Sunny, Switch, Upload, User, WarningFilled, WriteIcon } from './icons'
+import { AddIcon, ArrowDown, Check, CheckCorrectIcon, CircleCheckFilled, CloseBold, Coin, CopyDocument, DataAnalysis, DataLine, Delete, DialogueTabIcon, Download, Grape, Location, MainCharacter, ScriptAnalysisIcon, Microphone, Moon, MoreFilled, Mute, Notebook, NextEpisodeUnit, OverwriteIcon, Position, PositionReference, PrecisionTimingIcon, PreviousEpisodeUnit, Search, Setting, Sort, Star, Sunny, Switch, Upload, User, WarningFilled, WriteIcon } from './icons'
 import { extractDialogueText, replaceDialogueText } from './dialogue'
 import { normalizeSplitScriptText, organizeScriptText, splitBatchShotText, type BatchShotSegment } from './episodeScript'
 import { clearInteriorEpisodeContacts, contactEditableEpisodeIds, renameEpisodeContacts } from './episodeContacts'
@@ -1345,6 +1335,7 @@ import {
   normalizeShotSceneSelection,
   promoteEpisodeToProject,
   sceneAssetKey,
+  SLASH_COMMENT_VERSION,
   stripLegacyShotConnections,
 } from './defaults'
 import {
@@ -1354,6 +1345,7 @@ import {
   composeShotDetail,
   countNonPunctuationCharacters,
   detectCharacters,
+  firstFrameSceneReference,
   formatPromptReferenceName,
   mergeDetectedCharacters,
   prepareManualReferenceName,
@@ -1363,18 +1355,18 @@ import { compactShotUnitNumbers, continuousEpisodes, formatShotNumber, formatSho
 import {
   analyzeTimingRange,
   identifyLegacyShotBlocks,
-  identifyShotDialogueBlocks,
   reconcileTimingSegments,
+  resolveTimingSegments,
   type TimingAnalysis,
 } from './timing'
 import type { AppState, CharacterConfig, CharacterUnit, Episode, EpisodeGroup, EpisodeProductionData, ExportPayload, GlobalConfig, PendingDetection, PromptReview, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot, ShotInlineBlock, ShotTimeBlock, ShotTimingSegment } from './types'
 import { normalizeShotInlineBlocks, protectLiteralShotReferences, shotReferenceRanges } from './shotBlocks'
-import { generateShotTimeBlocks, normalizePrecisionTiming, precisionTimingRows } from './precisionTiming'
+import { normalizeShotTimeSettings, outputShotTiming, type ShotTiming } from './precisionTiming'
 import { normalizeSceneAssets, preparedSceneAssets, remapSceneUnitNumbers, renameSceneSelection, saveSceneAsset } from './sceneAssets'
 import { characterAssetsFor as assetsFor, initializeSharedCharacters, characterAppearance, characterTypeEmoji, characterUnits, missingEnsembleAppearance, shotOutfitSelection, validateCharacterOutfits } from './sharedCharacters'
 import { compareCharacterAssets, episodeCharacterUnits, extendCharacterScopes, initializeCharacterScopes, mapCharacterUnitReferences, pruneCharacterScopes, referencedCharacterNames } from './characterScopes'
 import { formatPromptReferences } from './prompt'
-import { FIRST_FRAME_SECONDS, parseFirstFrameText } from './firstFrame'
+import { migrateBracketComments, migrateLegacyFirstFrame, parseShotComments } from './firstFrame'
 import { DeleteCharacterIcon, HomeBackIcon, GoStart, GoEnd, OutfitDescriptionIcon, PointBalanceIcon } from './icons'
 import { ProjectFolder, ProjectFolderFilled, ArchiveFolder, HistoryFolder, HistoryFolderFilled, MoreOneIcon } from './icons'
 import MaterialCard from './components/MaterialCard.vue'
@@ -1445,6 +1437,7 @@ type ImportBatch = {
   episodes: Episode[]
   globalConfig: GlobalConfig | null
   pointInvoices: PointInvoice[]
+  legacyComments: boolean
 }
 const reviewDrawCountOptions = [1, 1.5, 2, 2.5, 3, 3.5, 4] as const
 type ReviewDrawCountMode = '' | typeof reviewDrawCountOptions[number]
@@ -1675,13 +1668,11 @@ type HighlightInputBinding = {
   observer: ResizeObserver | null
 }
 
-const shotTimeConfirmation = shallowRef<{ shot: Shot; anchor: HTMLButtonElement } | null>(null)
 let dialogueInputRef: HighlightInputBinding | null = null
 let dialogueHighlightRef: HTMLElement | null = null
 let materialSceneTransitionFrame: number | null = null
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const shotListRef = ref<HTMLElement | null>(null)
-const shotTextEditors = useTemplateRef<InstanceType<typeof ShotTextEditor>[]>('shotTextEditors')
 const visibleShotIds = shallowRef(new Set<string>())
 const focusedShotId = ref('')
 const emptyShotBlocks: ShotInlineBlock[] = []
@@ -1734,11 +1725,12 @@ function materialReferencesForShot(shot: Shot) {
   let references = shotMaterialReferences.get(shot)
   if (!references) {
     references = computed<string[]>(previous => {
-      const { content, detailText } = parseFirstFrameText(protectLiteralShotReferences(shot.text, shot.inlineBlocks), shot.firstFrameMode)
-      const next = [
-        ...(shot.firstFrameMode ? bracketMaterialReferences(content) : []),
-        ...bracketMaterialReferences(detailText),
-      ]
+      const { detailText, timingText } = parseShotComments(protectLiteralShotReferences(shot.text, shot.inlineBlocks))
+      const next = bracketMaterialReferences(detailText)
+      if (shot.firstFrameMode && !timingText.slice(0, shotDisplay(shot).timing.value.bodyStart).trim()) {
+        const scene = firstFrameSceneReference(shot)
+        if (scene) next.unshift(scene)
+      }
       return previous?.length === next.length && next.every((name, index) => name === previous[index]) ? previous : next
     })
     shotMaterialReferences.set(shot, references)
@@ -1816,6 +1808,11 @@ function collectEpisodeMaterials(episode: Episode, includeUnusedDescriptions: bo
         addReference(usage, occurrence, mode === 'basic' ? `${name}@` : formatPromptReferenceName(`${name}.`))
       }
     })
+    for (const segment of shot.timingSegments) {
+      if (segment.kind !== 'dialogue' || !segment.voiceCharacterId) continue
+      const asset = assets.find(({ id, isEnsemble }) => id === segment.voiceCharacterId && !isEnsemble)
+      if (asset) addReference(characters.get(asset.name.trim())!, occurrence, `${asset.name.trim()}.mp3`)
+    }
     collectBracketReferences(materialReferencesForShot(shot), occurrence)
   })
   if (includeUnusedDescriptions) for (const character of assets) {
@@ -2764,18 +2761,6 @@ function handleEpisodeSwitchVisibleChange(visible: boolean) {
   if (editing) cancelEpisodeRename(editing)
 }
 
-function handleShotTimeConfirmationPointerDown(event: PointerEvent) {
-  const target = event.target
-  const confirmation = shotTimeConfirmation.value
-  if (confirmation && target instanceof Element && !confirmation.anchor.contains(target) && !target.closest('.el-popconfirm')) {
-    shotTimeConfirmation.value = null
-  }
-}
-
-function handleShotTimeConfirmationKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') shotTimeConfirmation.value = null
-}
-
 function setDialogueHighlightRef(element: unknown) {
   dialogueHighlightRef = element instanceof HTMLElement ? element : null
   syncDialogueHighlightScroll()
@@ -2830,7 +2815,7 @@ watch(displayedShotCards, cards => {
   for (const shot of shots) {
     if (shotTimingWatchers.has(shot)) continue
     shotTimingWatchers.set(shot, watch(
-      [() => shot.text, () => shot.inlineBlocks, () => shot.firstFrameMode, shotDisplay(shot).timingNames],
+      [() => shot.text, () => shot.inlineBlocks, shotDisplay(shot).timingNames],
       () => { if (updatingShotContent !== shot) syncShotTimingSegments(shot) },
       { flush: 'sync' },
     ))
@@ -3104,7 +3089,7 @@ async function syncEpisodeShots(episode: Episode, segments: BatchShotSegment[], 
     shot.text = segment.text
     if (previous?.text !== shot.text) shot.precisionTiming = undefined
     if (previous?.text !== shot.text || shot.inlineBlocks === undefined) {
-      shot.inlineBlocks = identifyShotDialogueBlocks(shot.text, assets.map(asset => asset.name), shot.timingSegments, shot.firstFrameMode)
+      shot.inlineBlocks = []
     }
     shot.remark = segment.remark
     shot.thirtySecondMode = true
@@ -3944,7 +3929,7 @@ function completeShotViewBadge(shotId: string) {
 }
 
 function isShotMounted(id: string) {
-  return visibleShotIds.value.has(id) || focusedShotId.value === id || shotTimeConfirmation.value?.shot.id === id
+  return visibleShotIds.value.has(id) || focusedShotId.value === id
 }
 
 function rememberFocusedShot(event: FocusEvent) {
@@ -3961,10 +3946,12 @@ function hasModifiedShots(episode: Episode) {
     || shot.characters.length > 0
     || shot.timingSegments.some((segment) => (
       segment.kind === 'dialogue'
-        ? segment.speechRate !== 'medium'
-        : segment.mode !== 'async' || segment.shotCount !== 1 || segment.secondsPerShot !== 2
+        ? segment.speechRate !== 'medium' || segment.showSpeechRate === false || segment.durationTenths !== undefined
+          || segment.toneText !== undefined || Boolean(segment.tonePresets?.length) || Boolean(segment.voiceCharacterId)
+        : segment.shotCount !== 1 || segment.secondsPerShot !== 2
     ))
     || shot.firstFrameMode
+    || shot.timingDisplay === 'precise'
     || Boolean(shot.precisionTiming?.length)
     || shot.referenceShotNumber !== null
     || shot.referenceEpisodeId !== null
@@ -4216,17 +4203,20 @@ function hasConfiguredScenes(shot: Shot) {
 }
 
 function createShotDisplay(shot: Shot) {
+  const timingNames = computed(() => {
+    const episode = shotOwners.value.get(shot.id)
+    const names = episode ? assetsFor(state, episode).map(character => character.name) : []
+    return [...new Set([...names, ...shot.characters.map(character => character.name)].map(name => name.trim()).filter(Boolean))]
+  })
+  const timing = computed(() => outputShotTiming(shot, resolveTimingSegments(shot.text, timingNames.value, shot.timingSegments, shot.inlineBlocks ?? [])))
   return {
-    timingNames: computed(() => {
-      const episode = shotOwners.value.get(shot.id)
-      const names = episode ? assetsFor(state, episode).map(character => character.name) : []
-      return [...new Set([...names, ...shot.characters.map(character => character.name)].map(name => name.trim()).filter(Boolean))]
-    }),
+    timingNames,
     characters: computed(() => shotTextCharacters(shot, episodeForShot(shot))),
-    timing: computed(() => calculateShotTimingAnalysis(shot)),
+    voices: computed(() => assetsFor(state, episodeForShot(shot)).filter(asset => !asset.isEnsemble).sort((a, b) => compareCharacterAssets(a, b))),
+    timing,
     previewStatus: computed(() => buildShotPreviewStatus(shot)),
-    detail: computed(() => buildShotPrompt(shot, true)),
-    full: computed(() => buildShotPrompt(shot, false)),
+    detail: computed(() => buildShotPrompt(shot, true, timing.value)),
+    full: computed(() => buildShotPrompt(shot, false, timing.value)),
     referenceChoices: () => shotReferenceChoices(episodeForShot(shot)),
   }
 }
@@ -4245,7 +4235,7 @@ function timingCharacterNames(shot: Shot) {
 }
 
 function syncShotTimingSegments(shot: Shot) {
-  const reconciled = reconcileTimingSegments(shot.text, timingCharacterNames(shot), shot.timingSegments, shot.firstFrameMode, shot.inlineBlocks ?? [])
+  const reconciled = reconcileTimingSegments(shot.text, timingCharacterNames(shot), shot.timingSegments, shot.inlineBlocks ?? [])
   if (JSON.stringify(reconciled) !== JSON.stringify(shot.timingSegments)) {
     shot.timingSegments = reconciled
   }
@@ -4263,82 +4253,10 @@ function updateShotContent(shot: Shot, text: string, blocks: ShotInlineBlock[], 
   syncShotTimingSegments(shot)
 }
 
-function shotTimingAnalysis(shot: Shot) {
-  return shotDisplay(shot).timing.value
-}
-
-function calculateShotTimingAnalysis(shot: Shot): TimingAnalysis & { settingSeconds: number | null } {
-  const recommended = analyzeTimingRange(shot.text, timingCharacterNames(shot), shot.timingSegments, 0, shot.text.length, shot.firstFrameMode, shot.inlineBlocks ?? [])
-  const firstFrame = shot.firstFrameMode ? FIRST_FRAME_SECONDS : 0
-  const durations = precisionTimingRows(shot)
-  const hasFirstFrameBlock = shot.firstFrameMode && shot.precisionTiming?.some(block => block.lineStart === null)
-  return {
-    ...recommended,
-    totalSeconds: recommended.totalSeconds + firstFrame,
-    settingSeconds: durations.length || hasFirstFrameBlock
-      ? (durations.reduce((total, row) => total + row.tenths, 0) + firstFrame * 10) / 10
-      : null,
-  }
-}
-
-function formatTimingSeconds(seconds: number) {
-  return `${seconds.toFixed(1)} 秒`
-}
-
-function formatTimingShare(seconds: number, totalSeconds: number) {
-  const percent = totalSeconds > 0 ? Math.round(seconds / totalSeconds * 100) : 0
-  return `${formatTimingSeconds(seconds)} · 占比 ${percent}%`
-}
-
-function shotTimingTitleStats(shot: Shot) {
-  const analysis = shotTimingAnalysis(shot)
-  if (analysis.settingSeconds !== null) {
-    return `${analysis.settingSeconds.toFixed(1)}/${analysis.totalSeconds.toFixed(1)}S`
-  }
-  return `${analysis.totalSeconds.toFixed(1)}S`
-}
-
-function requestShotTimeGeneration(shot: Shot, event: MouseEvent) {
-  const anchor = event.currentTarget as HTMLButtonElement
-  if (shot.precisionTiming?.length) shotTimeConfirmation.value = { shot, anchor }
-  else void applyShotTimeBlocks(shot, generateShotTimeBlocks(shot), anchor)
-}
-
-function confirmShotTimeGeneration() {
-  const { shot, anchor } = shotTimeConfirmation.value!
-  shotTimeConfirmation.value = null
-  void applyShotTimeBlocks(shot, generateShotTimeBlocks(shot), anchor)
-}
-
-function clearShotTimeBlocks(shot: Shot, event: MouseEvent) {
-  shotTimeConfirmation.value = null
-  void applyShotTimeBlocks(shot, [], event.currentTarget as HTMLButtonElement)
-}
-
-async function applyShotTimeBlocks(shot: Shot, blocks: ShotTimeBlock[], anchor: HTMLButtonElement) {
-  if (!blocks.length && !shot.precisionTiming?.length) return
-  const readout = anchor.parentElement!.querySelector<HTMLButtonElement>('.shot-mode-trigger')!
-  const previousWidth = readout.getBoundingClientRect().width
-  readout.getAnimations().find(animation => animation.id === 'shot-duration-width')?.cancel()
-  shotTextEditors.value!.find(editor => editor.$props.historyKey === shot)!.replaceTimeBlocks(blocks)
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-
-  await nextTick()
-  const currentWidth = readout.getBoundingClientRect().width
-  readout.animate([{ width: `${previousWidth}px` }, { width: `${currentWidth}px` }], {
-    id: 'shot-duration-width', duration: 180, easing: 'ease-out',
-  })
-}
-
 function isDurationOutsideRange(seconds: number, hasText: boolean, thirtySecondMode = false) {
   const min = 4
   const max = 15 * (thirtySecondMode ? 2 : 1)
   return { warn: hasText && (seconds < min || seconds > max) }
-}
-
-function shotDurationState(shot: Shot) {
-  const timing = shotTimingAnalysis(shot)
-  return isDurationOutsideRange(timing.settingSeconds ?? timing.totalSeconds, Boolean(shot.text.trim()), shot.thirtySecondMode)
 }
 
 function promptPreviewWarnings(shot: Shot) {
@@ -4358,15 +4276,10 @@ function promptPreviewWarnings(shot: Shot) {
     warnings.push('发生角色超过 3 个')
   }
 
-  const timing = shotTimingAnalysis(shot)
-  const seconds = timing.settingSeconds ?? timing.totalSeconds
-  const min = 4
-  const max = 15 * (shot.thirtySecondMode ? 2 : 1)
-
-  if (text && (seconds < min || seconds > max)) {
-    warnings.push(`${timing.settingSeconds === null ? '推荐' : '设置'}时长 ${formatTimingSeconds(seconds)}，超出推荐范围 ${formatTimingSeconds(min)}～${formatTimingSeconds(max)}`)
+  const seconds = shotDisplay(shot).timing.value.totalTenths / 10
+  if (text && seconds < 4) {
+    warnings.push(`分镜时长 ${seconds.toFixed(1)} 秒，低于建议的 4 秒`)
   }
-
   return warnings
 }
 
@@ -4917,7 +4830,7 @@ function promptFor(shot: Shot, detailOnly = false) {
   return (detailOnly ? display.detail : display.full).value
 }
 
-function buildShotPrompt(shot: Shot, detailOnly: boolean) {
+function buildShotPrompt(shot: Shot, detailOnly: boolean, timing: ShotTiming) {
   const group = state.episodeGroups.find((item) => item.id === episodeForShot(shot).groupId)
   const profileId = group?.promptProfileId ?? state.globalConfig.prompt.activeProfileId
   const args = [
@@ -4931,8 +4844,8 @@ function buildShotPrompt(shot: Shot, detailOnly: boolean) {
   const referenceMode = group?.referenceMode ?? state.globalConfig.prompt.referenceMode
   const appearanceReferencePrefix = `${parseEpisodeNumber(episodeForShot(shot).title)}-${normalizeShotUnitNumber(shot.unitNumber)}`
   return detailOnly
-    ? composeShotDetail(...args, characters, referenceName, referenceMode)
-    : composePrompt(...args, characters, referenceName, referenceMode, appearanceReferencePrefix, episodeForShot(shot).id, unitCharactersFor(episodeForShot(shot), shot))
+    ? composeShotDetail(...args, characters, referenceName, referenceMode, timing)
+    : composePrompt(...args, characters, referenceName, referenceMode, appearanceReferencePrefix, episodeForShot(shot).id, unitCharactersFor(episodeForShot(shot), shot), timing)
 }
 
 function unitCharactersFor(episode: Episode, shot: Shot) {
@@ -5118,8 +5031,6 @@ onMounted(() => {
   window.addEventListener('keydown', handleShotNumberShortcut)
   document.addEventListener('contextmenu', preventBrowserContextMenu)
   document.addEventListener('click', handleDrawerOutsideClick)
-  document.addEventListener('pointerdown', handleShotTimeConfirmationPointerDown)
-  window.addEventListener('keydown', handleShotTimeConfirmationKeydown)
 })
 
 onUnmounted(() => {
@@ -5134,8 +5045,6 @@ onUnmounted(() => {
   window.removeEventListener('keydown', handleShotNumberShortcut)
   document.removeEventListener('contextmenu', preventBrowserContextMenu)
   document.removeEventListener('click', handleDrawerOutsideClick)
-  document.removeEventListener('pointerdown', handleShotTimeConfirmationPointerDown)
-  window.removeEventListener('keydown', handleShotTimeConfirmationKeydown)
   if (materialSceneTransitionFrame !== null) {
     cancelAnimationFrame(materialSceneTransitionFrame)
   }
@@ -5293,6 +5202,7 @@ function parseImportPayload(value: unknown): ImportBatch {
     episodes,
     globalConfig,
     pointInvoices: normalizePointInvoices(payload.pointInvoices),
+    legacyComments: storedVersion < SLASH_COMMENT_VERSION,
   }
 }
 
@@ -5316,9 +5226,10 @@ function applyImportBatches(batches: ImportBatch[], importMode: ImportMode, stat
       batch.groups,
       sourceConfig,
       state.globalConfig,
+      batch.legacyComments,
     )
     const groupIdMap = new Map(importedGroups.map((group) => [group.sourceId, group.group.id]))
-    const importedEpisodes = batch.episodes.map((episode) => normalizeImportedEpisode(episode, groupIdMap))
+    const importedEpisodes = batch.episodes.map((episode) => normalizeImportedEpisode(episode, groupIdMap, batch.legacyComments))
     const episodeIds = new Map(batch.episodes.map((episode, index) => [episode.id, importedEpisodes[index].id]))
     for (const group of importedGroups) remapPreparation(group.group.preparation, episodeIds, importedEpisodes)
     for (const episode of importedEpisodes) remapPreparation(episode.preparation, episodeIds, importedEpisodes)
@@ -5553,16 +5464,21 @@ function episodeComparableSignature(episode: Episode, contactPerson: string, spl
             kind: segment.kind,
             sourceText: segment.sourceText,
             speechRate: segment.speechRate,
+            showSpeechRate: segment.showSpeechRate,
+            toneText: segment.toneText,
+            tonePresets: segment.tonePresets,
+            voiceCharacter: assets.find(asset => asset.id === segment.voiceCharacterId)?.name,
+            durationTenths: segment.durationTenths,
           }
         : {
             kind: segment.kind,
             sourceText: segment.sourceText,
-            mode: segment.mode,
             shotCount: segment.shotCount,
             secondsPerShot: segment.secondsPerShot,
           }),
       inlineBlocks: shot.inlineBlocks,
       precisionTiming: shot.precisionTiming,
+      timingDisplay: shot.timingDisplay ?? 'ordinary',
       status: shot.status,
       review: normalizePromptReview(shot.review),
     })),
@@ -5617,6 +5533,7 @@ function normalizeImportedEpisodeGroups(
   groups: unknown,
   sourceConfig: GlobalConfig,
   targetConfig: GlobalConfig,
+  legacyComments: boolean,
 ): Array<{ sourceId: string; group: EpisodeGroup }> {
   if (!Array.isArray(groups)) {
     return []
@@ -5639,7 +5556,7 @@ function normalizeImportedEpisodeGroups(
       return {
         sourceId,
         group: {
-          preparation: normalizePreparation(value.preparation),
+          preparation: normalizePreparation(value.preparation, legacyComments),
           id: sourceId.startsWith(LEGACY_EPISODE_PROJECT_PREFIX) ? sourceId : createId('group'),
           characters: value.characters === null || value.characters === undefined ? null : normalizeCharacterAssets(value.characters),
           confirmedMaterialReferences: normalizeMaterialConfirmations(value.confirmedMaterialReferences),
@@ -5658,28 +5575,22 @@ function normalizeImportedEpisodeGroups(
     .filter((group): group is { sourceId: string; group: EpisodeGroup } => Boolean(group))
 }
 
-function normalizeImportedEpisode(episode: Episode, groupIdMap = new Map<string, string>()): Episode {
+function normalizeImportedEpisode(episode: Episode, groupIdMap: Map<string, string>, legacyComments: boolean): Episode {
   const scenes = normalizeSceneAssets(episode.scenes)
   const shots = Array.isArray(episode.shots) ? episode.shots : []
   const groupId = typeof episode.groupId === 'string' ? groupIdMap.get(episode.groupId) ?? null : null
   const normalizedShots = shots.map((shot) => {
-    const text = typeof shot.text === 'string' ? shot.text.replace(/\r\n?/g, '\n') : ''
+    const source = typeof shot.text === 'string' ? shot.text.replace(/\r\n?/g, '\n') : ''
+    const text = legacyComments ? migrateBracketComments(source) : source
     const characters = Array.isArray(shot.characters)
       ? shot.characters.map((character) => ({ ...character, id: createId('character') }))
       : []
     const timingNames = [...normalizeCharacterAssets(episode.characters).map(character => character.name), ...characters.map(character => character.name)]
     const inlineBlocks = shot.inlineBlocks === undefined
-      ? identifyLegacyShotBlocks(text, timingNames, shot.timingSegments, Boolean(shot.firstFrameMode))
+      ? identifyLegacyShotBlocks(text, timingNames, shot.timingSegments)
       : normalizeShotInlineBlocks(shot.inlineBlocks, text)
-    const timingSegments = reconcileTimingSegments(
-      text,
-      timingNames,
-      shot.timingSegments,
-      Boolean(shot.firstFrameMode),
-      inlineBlocks,
-    )
 
-    return stripLegacyShotConnections({
+    const normalized = stripLegacyShotConnections({
       ...createShot(),
       ...shot,
       id: createId('shot'),
@@ -5692,16 +5603,19 @@ function normalizeImportedEpisode(episode: Episode, groupIdMap = new Map<string,
       usePositionReference: shot.usePositionReference === true,
       useReverseAngle: false,
       firstFrameMode: Boolean(shot.firstFrameMode),
+      firstFrameLayout: shot.firstFrameLayout,
       pendingDetection: null,
       autoSyncNotice: null,
       undoCharacters: null,
       review: normalizePromptReview(shot.review),
       scenes: normalizeImportedShotScenes(shot.scenes, scenes),
       characters,
-      timingSegments,
       inlineBlocks,
-      precisionTiming: normalizePrecisionTiming(shot.precisionTiming, { text, inlineBlocks, firstFrameMode: Boolean(shot.firstFrameMode) }),
+      ...normalizeShotTimeSettings({ text, inlineBlocks, firstFrameMode: Boolean(shot.firstFrameMode), timingDisplay: shot.timingDisplay }, shot.precisionTiming),
     })
+    migrateLegacyFirstFrame(normalized)
+    normalized.timingSegments = reconcileTimingSegments(normalized.text, timingNames, shot.timingSegments, normalized.inlineBlocks)
+    return normalized
   })
   if (!episode.units?.length) remapSceneUnitNumbers(scenes, compactShotUnitNumbers(normalizedShots))
 
@@ -5725,7 +5639,7 @@ function normalizeImportedEpisode(episode: Episode, groupIdMap = new Map<string,
     extractedDialogueText: typeof episode.extractedDialogueText === 'string' ? episode.extractedDialogueText : null,
     shots: normalizedShots,
   }
-  normalized.preparation = normalizePreparation(episode.preparation)
+  normalized.preparation = normalizePreparation(episode.preparation, legacyComments)
   normalized.units = normalizeEpisodeUnits(episode.units, normalized, normalizeCharacterAssets(episode.characters))
   normalized.units.forEach(unit => { unit.id = createId('unit') })
   normalized.shots.forEach(shot => { shot.unitId = normalized.units.find(unit => unit.unitNumber === shot.unitNumber)?.id ?? null })

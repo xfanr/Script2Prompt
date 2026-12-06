@@ -1,26 +1,33 @@
-import { parseFirstFrameText } from './firstFrame'
-import { shotReferenceRanges } from './shotBlocks'
+import { parseShotComments } from './firstFrame'
+import { normalizeDialogueSpeechRate, shotReferenceRanges } from './shotBlocks'
+import { DIALOGUE_SPEECH_RATES, DIALOGUE_TONE_GROUPS } from './types'
 import type {
   ActionTimingSegment,
   DialogueSpeechRate,
+  DialogueTonePreset,
   DialogueTimingSegment,
   ShotTimingSegment,
   ShotInlineBlock,
 } from './types'
 
-export const SPEECH_RATE_CHARACTERS_PER_SECOND: Record<DialogueSpeechRate, number> = {
-  slow: 5,
-  medium: 6,
-  fast: 7,
+const dialogueTonePresets = new Set<string>(DIALOGUE_TONE_GROUPS.flatMap(group => [...group.options]))
+const dialogueToneGroup = String.raw`(?:（[^（）\r\n]*）|\([^()\r\n]*\))`
+const leadingDialogueTone = new RegExp(`^\\s*${dialogueToneGroup}\\s*`, 'u')
+const trailingDialogueDirections = new RegExp(`(?:${dialogueToneGroup}\\s*)+$`, 'u')
+const voiceCueSuffix = new RegExp(`(?<marker>手机VO|OS|VO)(?<notes>(?:\\s*${dialogueToneGroup})*)\\s*[：:]\\s*$`, 'iu')
+
+export interface DialogueVoiceCue {
+  marker: 'OS' | 'VO' | '手机VO'
+  speaker: string
+  notes: string
+  from: number
+  to: number
 }
 
-export interface ResolvedTimingSegment {
+export interface ResolvedTimingSegment extends Omit<ParsedTimingSegment, 'speechRate'> {
   id: string
-  kind: ShotTimingSegment['kind']
-  sourceText: string
-  start: number
-  end: number
   config: ShotTimingSegment
+  dialogueTone?: string
 }
 
 export interface TimingAnalysis {
@@ -28,8 +35,7 @@ export interface TimingAnalysis {
   dialogueCharacters: number
   dialogueArticulationSeconds: number
   punctuationSeconds: number
-  asyncActionSeconds: number
-  synchronousActionCount: number
+  actionSeconds: number
   totalSeconds: number
 }
 
@@ -57,38 +63,115 @@ function normalizeCharacterNames(characterNames: string[]) {
 interface ParsedTimingSegment {
   kind: ShotTimingSegment['kind']
   sourceText: string
+  dialoguePrefix?: string
+  sourceTone?: { text: string; from: number; end: number; to: number }
+  voiceCue?: DialogueVoiceCue
   start: number
   end: number
   speechRate?: DialogueSpeechRate
 }
 
-export function parseTimingSegments(text: string, characterNames: string[], firstFrameMode = false, blocks?: ShotInlineBlock[]): ParsedTimingSegment[] {
-  const annotations = parseFirstFrameText(text, firstFrameMode, blocks)
+function readSourceTone(source: string, start: number): ParsedTimingSegment['sourceTone'] {
+  const match = leadingDialogueTone.exec(source)
+  if (!match) return
+  const group = match[0].trimStart()
+  const enclosed = group.trimEnd()
+  const from = start + match[0].length - group.length
+  return {
+    text: enclosed.slice(1, -1).trim(),
+    from,
+    end: from + enclosed.length,
+    to: start + match[0].length,
+  }
+}
+
+function dialoguePrefixStart(line: string, speakerStart: number) {
+  const before = line.slice(0, speakerStart).trimEnd()
+  return /[）)]$/u.test(before) ? trailingDialogueDirections.exec(before)?.index ?? speakerStart : speakerStart
+}
+
+function readVoiceCue(cue: string, start: number, names: string[]): DialogueVoiceCue | undefined {
+  const match = voiceCueSuffix.exec(cue)
+  if (!match) return
+  const { marker, notes } = match.groups!
+  if (match.index && names.includes(cue.slice(0, match.index + marker.length).trim())) return
+  const from = start + match.index
+  return {
+    marker: marker.toUpperCase() as DialogueVoiceCue['marker'],
+    speaker: cue.slice(0, match.index).trim(),
+    notes: Array.from(notes.matchAll(/[（(]([^（）()\r\n]*)[）)]/gu), part => part[1].trim()).filter(Boolean).join('，'),
+    from,
+    to: from + marker.length + notes.length,
+  }
+}
+
+export function parseTimingSegments(text: string, characterNames: string[], blocks?: ShotInlineBlock[]): ParsedTimingSegment[] {
+  const annotations = parseShotComments(text)
   text = annotations.timingText
   const names = normalizeCharacterNames(characterNames)
-  const voiceMarker = '(?:[oO][sS]|[vV][oO])'
+  const voiceMarker = '(?:[oO][sS]|(?:手机)?[vV][oO])'
+  const cueEnding = String.raw`(?:\s*(?:（[^）]*）|\([^)]*\)))*\s*[：:]`
   const speakerPattern = names.length
     ? `(${names.map(escapeRegExp).join('|')})\\s*(?:${voiceMarker}\\s*)?|${voiceMarker}\\s*`
     : `${voiceMarker}\\s*`
-  const prefixPattern = new RegExp(`(?:${speakerPattern})(?:（[^）\\r\\n]*）|\\([^\\)\\r\\n]*\\))?\\s*[：:]`, 'gu')
+  const prefixPattern = new RegExp(`(?<cue>(?:${speakerPattern})${cueEnding})(?:\\s*${dialogueToneGroup})?`, 'gu')
   if (blocks) {
+    // An explicitly marked dialogue may have a speaker that is not in the asset list.
+    const manualSpeaker = String.raw`(?<![\p{L}\p{N}_])[\p{L}\p{N}_·]+\s*(?:${voiceMarker})?`
+    const inlinePrefixPattern = new RegExp(`(?:${speakerPattern}|${manualSpeaker})${cueEnding}(?<tone>\\s*${dialogueToneGroup})?$`, 'u')
     const dialogues = blocks.filter(block => block.kind === 'dialogue')
+    const presets = blocks.filter(block => block.kind === 'preset-timing')
+    const voiceOnlyPattern = presets.length && names.length
+      ? new RegExp(`(?<cue>${voiceMarker}\\s*${cueEnding})(?:\\s*${dialogueToneGroup})?`, 'gu') : prefixPattern
+    const presetPrefixPattern = presets.length && names.length
+      ? new RegExp(`(?:${voiceMarker}\\s*|${manualSpeaker})${cueEnding}(?<tone>\\s*${dialogueToneGroup})?$`, 'u') : inlinePrefixPattern
     const result: ParsedTimingSegment[] = []
     const addAction = (start: number, end: number) => {
       const range = trimRange(text, start, end)
       if (range.start < range.end) result.push({ kind: 'action', sourceText: text.slice(range.start, range.end), ...range })
     }
     let lineStart = 0
+    let dialogueIndex = 0
+    let presetIndex = 0
     for (const line of text.split('\n')) {
       const lineEnd = lineStart + line.length
+      while (presets[presetIndex]?.to <= lineStart) presetIndex += 1
+      const inPreset = presets[presetIndex]?.from < lineEnd
+      const pattern = inPreset ? voiceOnlyPattern : prefixPattern
+      const cues = [...line.matchAll(pattern)].map(cue => ({
+        speakerStart: lineStart + cue.index,
+        prefixStart: lineStart + dialoguePrefixStart(line, cue.index),
+        bodyStart: lineStart + cue.index + cue.groups!.cue.length,
+      }))
+      const lineDialogues: { from: number; to: number; speechRate?: DialogueSpeechRate }[] = []
+      while (dialogues[dialogueIndex]?.from < lineEnd) {
+        const dialogue = dialogues[dialogueIndex++]
+        const nextPrefix = cues.find(cue => dialogue.from < cue.prefixStart && cue.prefixStart < dialogue.to && dialogue.to <= cue.speakerStart)
+        const to = nextPrefix ? trimRange(text, dialogue.from, nextPrefix.prefixStart).end : dialogue.to
+        if (dialogue.from >= lineStart && to <= lineEnd && text.slice(dialogue.from, to).trim()) lineDialogues.push({ ...dialogue, to })
+      }
+
+      for (const [index, cue] of cues.entries()) {
+        const range = trimRange(text, cue.bodyStart, cues[index + 1]?.prefixStart ?? lineEnd)
+        if (range.start < range.end && !lineDialogues.some(block => range.start < block.to && block.from < range.end)) {
+          lineDialogues.push({ from: range.start, to: range.end })
+        }
+      }
+
       let cursor = lineStart
-      for (const { from, to, speechRate } of dialogues) {
-        if (from < lineStart || to > lineEnd || !text.slice(from, to).trim()) continue
+      for (const { from, to, speechRate } of lineDialogues.sort((a, b) => a.from - b.from)) {
         const before = text.slice(cursor, from).trimEnd()
-        const prefix = [...before.matchAll(prefixPattern)].at(-1)
-        const actionEnd = prefix && prefix.index + prefix[0].length === before.length ? cursor + prefix.index : from
+        const prefix = (inPreset ? presetPrefixPattern : inlinePrefixPattern).exec(before)
+        const actionEnd = prefix ? cursor + dialoguePrefixStart(before, prefix.index) : from
+        const tone = prefix?.groups?.tone
+        const toneStart = tone ? cursor + before.length - tone.length : from
         addAction(cursor, actionEnd)
-        result.push({ kind: 'dialogue', sourceText: text.slice(from, to), start: from, end: to, speechRate })
+        result.push({
+          kind: 'dialogue', sourceText: text.slice(from, to), start: from, end: to, speechRate,
+          dialoguePrefix: prefix ? text.slice(actionEnd, toneStart) : undefined,
+          voiceCue: prefix ? readVoiceCue(text.slice(cursor + prefix.index, toneStart), cursor + prefix.index, inPreset ? [] : names) : undefined,
+          sourceTone: tone ? readSourceTone(text.slice(toneStart, from), toneStart) : undefined,
+        })
         cursor = to
       }
       addAction(cursor, lineEnd)
@@ -96,7 +179,7 @@ export function parseTimingSegments(text: string, characterNames: string[], firs
     }
     return result
   }
-  const voicePrefixPattern = new RegExp(`${voiceMarker}\\s*(?:（[^）\\r\\n]*）|\\([^\\)\\r\\n]*\\))?\\s*[：:]`, 'u')
+  const voicePrefixPattern = new RegExp(`${voiceMarker}${cueEnding}`, 'u')
   const result: ParsedTimingSegment[] = []
 
   let lineStart = 0
@@ -117,9 +200,10 @@ export function parseTimingSegments(text: string, characterNames: string[], firs
       continue
     }
 
-    const firstPrefixStart = lineStart + (prefixes[0].index ?? 0)
+    const prefixStarts = prefixes.map(prefix => lineStart + dialoguePrefixStart(line, prefix.index))
+    const firstPrefixStart = prefixStarts[0]
     const leadingAction = trimRange(text, lineStart, firstPrefixStart)
-    if (leadingAction.start < leadingAction.end && !prefixes.some((prefix) => voicePrefixPattern.test(prefix[0]))) {
+    if (leadingAction.start < leadingAction.end && !prefixes.some((prefix) => voicePrefixPattern.test(prefix.groups!.cue))) {
       result.push({
         kind: 'action',
         sourceText: text.slice(leadingAction.start, leadingAction.end),
@@ -128,15 +212,16 @@ export function parseTimingSegments(text: string, characterNames: string[], firs
     }
 
     prefixes.forEach((prefix, index) => {
-      const dialogueStart = lineStart + (prefix.index ?? 0) + prefix[0].length
-      const nextPrefixStart = index + 1 < prefixes.length
-        ? lineStart + (prefixes[index + 1].index ?? line.length)
-        : lineEnd
+      const cueStart = lineStart + prefix.index
+      const dialogueStart = cueStart + prefix.groups!.cue.length
+      const nextPrefixStart = prefixStarts[index + 1] ?? lineEnd
       const range = trimRange(text, dialogueStart, nextPrefixStart)
       if (range.start < range.end) {
         result.push({
           kind: 'dialogue',
           sourceText: text.slice(range.start, range.end),
+          dialoguePrefix: text.slice(prefixStarts[index], range.start),
+          voiceCue: readVoiceCue(prefix.groups!.cue, cueStart, names),
           ...range,
         })
       }
@@ -153,32 +238,32 @@ export function parseTimingSegments(text: string, characterNames: string[], firs
       trimRange(text, segment.start, Math.min(segment.end, excluded.start)),
       trimRange(text, Math.max(segment.start, excluded.end), segment.end),
     ].filter((range) => range.start < range.end)
-      .map((range) => ({ ...segment, ...range, sourceText: text.slice(range.start, range.end) }))
+      .map((range, index) => ({ ...segment, ...range, sourceText: text.slice(range.start, range.end), voiceCue: index ? undefined : segment.voiceCue }))
   }), result)
 }
 
 function normalizeDialogueSegment(value: Partial<DialogueTimingSegment>, sourceText = ''): DialogueTimingSegment {
-  const speechRate: DialogueSpeechRate = value.speechRate === 'slow' || value.speechRate === 'fast'
-    ? value.speechRate
-    : 'medium'
   return {
     id: typeof value.id === 'string' && value.id ? value.id : createTimingSegmentId('dialogue'),
     kind: 'dialogue',
     sourceText: typeof value.sourceText === 'string' ? value.sourceText : sourceText,
-    speechRate,
+    speechRate: value.speechRate ?? 'medium',
+    showSpeechRate: value.showSpeechRate === false ? false : undefined,
+    toneText: value.toneText,
+    tonePresets: value.tonePresets,
+    voiceCharacterId: value.voiceCharacterId,
+    durationTenths: Number.isSafeInteger(value.durationTenths) && value.durationTenths! >= 0 ? value.durationTenths : undefined,
   }
 }
 
 function normalizeActionSegment(value: Partial<ActionTimingSegment>, sourceText = ''): ActionTimingSegment {
   const shotCount = Number.isInteger(value.shotCount) ? Math.min(5, Math.max(1, Number(value.shotCount))) : 1
-  const secondsPerShot = value.mode === 'sync' ? 0 : value.secondsPerShot ?? 2
   return {
     id: typeof value.id === 'string' && value.id ? value.id : createTimingSegmentId('action'),
     kind: 'action',
     sourceText: typeof value.sourceText === 'string' ? value.sourceText : sourceText,
-    mode: secondsPerShot === 0 ? 'sync' : 'async',
     shotCount,
-    secondsPerShot,
+    secondsPerShot: value.secondsPerShot ?? 2,
   }
 }
 
@@ -188,10 +273,21 @@ export function normalizeTimingSegments(value: unknown): ShotTimingSegment[] {
   value.forEach((segment) => {
     if (!segment || typeof segment !== 'object') return
     const candidate = segment as Partial<ShotTimingSegment>
-    if (candidate.kind === 'dialogue') normalized.push(normalizeDialogueSegment(candidate as Partial<DialogueTimingSegment>))
+    if (candidate.kind === 'dialogue') {
+      const tones = Array.isArray(candidate.tonePresets)
+        ? [...new Set(candidate.tonePresets.filter((tone): tone is DialogueTonePreset => dialogueTonePresets.has(tone)))]
+        : []
+      normalized.push(normalizeDialogueSegment({
+        ...candidate,
+        speechRate: normalizeDialogueSpeechRate(candidate.speechRate),
+        toneText: typeof candidate.toneText === 'string' ? candidate.toneText.trim() : undefined,
+        tonePresets: tones.length ? tones : undefined,
+        voiceCharacterId: typeof candidate.voiceCharacterId === 'string' ? candidate.voiceCharacterId.trim() || undefined : undefined,
+      }))
+    }
     if (candidate.kind === 'action') {
-      const action = candidate as Partial<ActionTimingSegment>
-      const seconds = action.secondsPerShot
+      const action = candidate as Partial<ActionTimingSegment> & { mode?: string }
+      const seconds = action.mode === 'sync' ? 0 : action.secondsPerShot
       normalized.push(normalizeActionSegment({ ...action, secondsPerShot: typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined }))
     }
   })
@@ -202,10 +298,9 @@ export function reconcileTimingSegments(
   text: string,
   characterNames: string[],
   existingValue: unknown,
-  firstFrameMode = false,
   blocks?: ShotInlineBlock[],
 ): ShotTimingSegment[] {
-  return reconcileParsedTimingSegments(parseTimingSegments(text, characterNames, firstFrameMode, blocks), existingValue)
+  return reconcileParsedTimingSegments(parseTimingSegments(text, characterNames, blocks), existingValue)
 }
 
 function reconcileParsedTimingSegments(parsed: ParsedTimingSegment[], existingValue: unknown): ShotTimingSegment[] {
@@ -237,8 +332,13 @@ function reconcileParsedTimingSegments(parsed: ParsedTimingSegment[], existingVa
   return parsed.map((segment, index) => {
     const matched = matches.get(index)
     if (segment.kind === 'dialogue') {
+      const dialogue = matched?.kind === 'dialogue' ? matched : undefined
       return normalizeDialogueSegment(
-        { ...(matched?.kind === 'dialogue' ? matched : {}), speechRate: segment.speechRate ?? (matched?.kind === 'dialogue' ? matched.speechRate : undefined) },
+        {
+          ...dialogue,
+          speechRate: segment.speechRate ?? dialogue?.speechRate,
+          voiceCharacterId: segment.voiceCue && segment.voiceCue.marker !== 'OS' ? dialogue?.voiceCharacterId : undefined,
+        },
         segment.sourceText,
       )
     }
@@ -253,25 +353,27 @@ export function resolveTimingSegments(
   text: string,
   characterNames: string[],
   existingValue: unknown,
-  firstFrameMode = false,
   blocks?: ShotInlineBlock[],
 ): ResolvedTimingSegment[] {
-  const parsed = parseTimingSegments(text, characterNames, firstFrameMode, blocks)
+  const parsed = parseTimingSegments(text, characterNames, blocks)
   const configs = reconcileParsedTimingSegments(parsed, existingValue)
-  return parsed.map((segment, index) => ({
-    ...segment,
-    id: configs[index].id,
-    config: configs[index],
-  }))
+  return parsed.map((segment, index) => {
+    const config = configs[index]
+    const sourceTone = segment.sourceTone ?? (segment.dialoguePrefix ? readSourceTone(segment.sourceText, segment.start) : undefined)
+    const dialogueTone = config.kind === 'dialogue'
+      ? (config.toneText ?? sourceTone?.text ?? '') + (config.tonePresets?.join('、') ?? '')
+      : undefined
+    return { ...segment, sourceTone, id: config.id, config, dialogueTone }
+  })
 }
 
-export function identifyShotDialogueBlocks(text: string, characterNames: string[], timing: unknown = [], firstFrameMode = false): ShotInlineBlock[] {
-  return resolveTimingSegments(text, characterNames, timing, firstFrameMode).flatMap(({ start, end, config }) =>
+export function identifyShotDialogueBlocks(text: string, characterNames: string[], timing: unknown = []): ShotInlineBlock[] {
+  return resolveTimingSegments(text, characterNames, timing).flatMap(({ start, end, config }) =>
     config.kind === 'dialogue' ? [{ kind: 'dialogue' as const, from: start, to: end, speechRate: config.speechRate }] : [])
 }
 
-export function identifyLegacyShotBlocks(text: string, characterNames: string[], timing: unknown, firstFrameMode: boolean): ShotInlineBlock[] {
-  const dialogues = identifyShotDialogueBlocks(text, characterNames, timing, firstFrameMode)
+export function identifyLegacyShotBlocks(text: string, characterNames: string[], timing: unknown): ShotInlineBlock[] {
+  const dialogues = identifyShotDialogueBlocks(text, characterNames, timing)
   const references = shotReferenceRanges(text).map(({ from, to }) => ({ kind: 'reference' as const, from, to }))
   return [...dialogues, ...references].sort((a, b) => a.from - b.from)
 }
@@ -314,7 +416,7 @@ function punctuationPauseSeconds(text: string) {
 
 export function analyzeDialogueTiming(text: string, speechRate: DialogueSpeechRate) {
   const spokenText = spokenTextInRange(text, 0, text.length)
-  const articulationSeconds = countNonPunctuationCharacters(spokenText) / SPEECH_RATE_CHARACTERS_PER_SECOND[speechRate]
+  const articulationSeconds = countNonPunctuationCharacters(spokenText) / DIALOGUE_SPEECH_RATES[speechRate]
   const pauseSeconds = punctuationPauseSeconds(spokenText)
   return {
     articulationSeconds,
@@ -329,8 +431,7 @@ export function createEmptyTimingAnalysis(): TimingAnalysis {
     dialogueCharacters: 0,
     dialogueArticulationSeconds: 0,
     punctuationSeconds: 0,
-    asyncActionSeconds: 0,
-    synchronousActionCount: 0,
+    actionSeconds: 0,
     totalSeconds: 0,
   }
 }
@@ -341,16 +442,15 @@ export function analyzeTimingRange(
   timingSegments: unknown,
   rangeStart = 0,
   rangeEnd = text.length,
-  firstFrameMode = false,
   blocks?: ShotInlineBlock[],
 ): TimingAnalysis {
-  const timingText = parseFirstFrameText(text, firstFrameMode, blocks).timingText
+  const timingText = parseShotComments(text).timingText
   const start = Math.max(0, Math.min(text.length, rangeStart))
   const end = Math.max(start, Math.min(text.length, rangeEnd))
   const analysis = createEmptyTimingAnalysis()
   analysis.totalCharacters = countNonPunctuationCharacters(timingText.slice(start, end))
 
-  resolveTimingSegments(text, characterNames, timingSegments, firstFrameMode, blocks).forEach((segment) => {
+  resolveTimingSegments(text, characterNames, timingSegments, blocks).forEach((segment) => {
     const overlapStart = Math.max(start, segment.start)
     const overlapEnd = Math.min(end, segment.end)
     if (overlapStart >= overlapEnd) return
@@ -364,26 +464,21 @@ export function analyzeTimingRange(
       )
       const characterCount = countNonPunctuationCharacters(spokenText)
       analysis.dialogueCharacters += characterCount
-      analysis.dialogueArticulationSeconds += characterCount / SPEECH_RATE_CHARACTERS_PER_SECOND[segment.config.speechRate]
+      analysis.dialogueArticulationSeconds += characterCount / DIALOGUE_SPEECH_RATES[segment.config.speechRate]
       analysis.punctuationSeconds += punctuationPauseSeconds(spokenText)
-      return
-    }
-
-    if (segment.config.mode === 'sync') {
-      analysis.synchronousActionCount += 1
       return
     }
 
     const fullCharacterCount = countNonPunctuationCharacters(segment.sourceText)
     const overlapCharacterCount = countNonPunctuationCharacters(overlapText)
     const fullDuration = segment.config.shotCount * segment.config.secondsPerShot
-    analysis.asyncActionSeconds += fullCharacterCount > 0
+    analysis.actionSeconds += fullCharacterCount > 0
       ? fullDuration * overlapCharacterCount / fullCharacterCount
       : fullDuration
   })
 
   analysis.totalSeconds = analysis.dialogueArticulationSeconds
     + analysis.punctuationSeconds
-    + analysis.asyncActionSeconds
+    + analysis.actionSeconds
   return analysis
 }

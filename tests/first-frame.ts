@@ -1,8 +1,9 @@
 import { strict as assert } from 'node:assert'
-import { createShot } from '../src/defaults'
-import { FIRST_FRAME_SECONDS, parseFirstFrameText } from '../src/firstFrame'
+import { createCharacterConfig, createSceneConfig, createShot } from '../src/defaults'
+import { migrateLegacyFirstFrame, parseShotComments } from '../src/firstFrame'
+import { outputShotTiming } from '../src/precisionTiming'
 import { composePrompt, composeShotDetail } from '../src/prompt'
-import { analyzeTimingRange, parseTimingSegments, reconcileTimingSegments, resolveTimingSegments } from '../src/timing'
+import { shotReferenceRanges } from '../src/shotBlocks'
 import type { GlobalConfig } from '../src/types'
 
 const config = {
@@ -14,83 +15,66 @@ const config = {
 } as GlobalConfig
 const shot = createShot()
 shot.firstFrameMode = true
-shot.text = '【【李四开了\n特别响亮的\n一枪】】\n第一行内容\n第二行内容'
-const parsed = parseFirstFrameText(shot.text)
-assert.equal(parsed.content, '李四开了\n特别响亮的\n一枪')
-assert.equal(parsed.timingText.length, shot.text.length)
-assert.deepEqual(parseTimingSegments(shot.text, ['李四'], true).map((segment) => segment.sourceText), ['第一行内容', '第二行内容'])
-const analysis = analyzeTimingRange(shot.text, ['李四'], [], 0, shot.text.length, true)
-assert.equal(analysis.totalCharacters, 10)
-assert.equal(analysis.totalSeconds, 4)
-assert.equal(composePrompt(config, shot, undefined, analysis.totalSeconds + FIRST_FRAME_SECONDS).split('三、分镜详情\n')[1],
-  '分镜1：0.5秒，远景，李四开了\n特别响亮的\n一枪\n第一行内容\n第二行内容')
-
-// Dialogue inside the first-frame block must not create a timing segment.
-const dialogueText = '【【李四：别动！\n开枪】】\n李四：你好。'
-const remainingDialogue = '李四：你好。'
-assert.deepEqual(analyzeTimingRange(dialogueText, ['李四'], [], 0, dialogueText.length, true),
-  analyzeTimingRange(remainingDialogue, ['李四'], []))
-const segments = resolveTimingSegments(dialogueText, ['李四'], [], true)
-assert.equal(segments.length, 1)
-assert.equal(segments[0].kind, 'dialogue')
-assert.equal(dialogueText.slice(segments[0].start, segments[0].end), '你好。')
-const saved = reconcileTimingSegments(dialogueText, ['李四'], [], true)
-assert.equal(saved[0].kind, 'dialogue')
-if (saved[0].kind === 'dialogue') saved[0].speechRate = 'slow'
-assert.equal(resolveTimingSegments(dialogueText, ['李四'], saved, true)[0].config.id, saved[0].id)
-assert.equal(analyzeTimingRange(dialogueText, ['李四'], saved, 0, dialogueText.length, true).dialogueArticulationSeconds, 0.4)
-
-// Inline blocks stay outside all highlighted timing ranges.
-const inlineText = '李四：你好【【开枪】】再见。'
-const inline = parseTimingSegments(inlineText, ['李四'], true)
-assert.deepEqual(inline.map((segment) => inlineText.slice(segment.start, segment.end)), ['你好', '再见。'])
-assert(inline.every((segment) => segment.kind === 'dialogue'))
-
-// Missing, empty and incomplete blocks retain the placeholder.
-for (const text of ['普通内容', '【【未闭合', '【【 \n 】】\n普通内容']) {
-  shot.text = text
-  assert(composePrompt(config, shot, undefined, 8).includes('分镜1：0.5秒，远景，@\n'))
-}
-shot.text = '【【未闭合'
-assert.equal(parseFirstFrameText(shot.text).detailText, shot.text)
-assert.equal(analyzeTimingRange(shot.text, [], [], 0, shot.text.length, true).totalSeconds, 2)
-
-// Disabling first-frame mode treats the same block as a comment.
-shot.text = dialogueText
+shot.text = '李四：开门。\n继续向前。\n李四：你好。'
+shot.characters = [createCharacterConfig('李四', true)]
+shot.precisionTiming = [{ lineStart: 0, tenths: 34 }, { lineStart: shot.text.indexOf('继续'), hidden: true }]
+const firstFrame = outputShotTiming(shot)
+assert.equal(firstFrame.bodyStart, shot.text.lastIndexOf('李四'))
+assert.equal(firstFrame.requestedTenths, 14)
+assert.deepEqual(firstFrame.rows.map(row => row.segments.map(piece => piece.sourceText)), [['你好。']])
+assert.equal(composeShotDetail(config, shot), '持续0.5秒，远景，李四：开门。\n继续向前。\n李四：（语速正常）你好。')
+shot.timingDisplay = 'precise'
+const detail = composeShotDetail(config, shot)
+assert(detail.startsWith('分镜1：（0.5秒。远景。）李四：开门。\n继续向前。\n分镜2：（0.9秒。）'))
+assert(composePrompt(config, shot).endsWith(detail))
 shot.firstFrameMode = false
-assert(composePrompt(config, shot).endsWith(remainingDialogue))
-assert(!composePrompt(config, shot).includes('分镜1：0.5秒，远景，'))
-assert.equal(parseTimingSegments(dialogueText, ['李四']).length, segments.length)
-assert.equal(analyzeTimingRange(dialogueText, ['李四'], [], 0, dialogueText.length, true).totalSeconds,
-  analyzeTimingRange(dialogueText, ['李四'], [], dialogueText.indexOf(remainingDialogue), dialogueText.length, true).totalSeconds)
+assert.equal(outputShotTiming(shot).rows[0].extras[0].tenths, 34)
+assert(composeShotDetail(config, shot).includes('李四：（语速正常）开门。'))
 
-// Multiple, inline and multiline comments are excluded without changing source offsets.
-const comments = '/*首帧画面*/\n李四：你/*注释：别计时！*/好。\n/*多行\r\n注释*/\n抬手【【动作说明】】转身'
-shot.text = comments
-assert.equal(parseFirstFrameText(comments).ranges.length, 4)
-assert.equal(parseFirstFrameText(comments).timingText.length, comments.length)
-for (const enabled of [false, true]) {
-  shot.firstFrameMode = enabled
-  const detail = composeShotDetail(config, shot)
-  assert(!detail.includes('注释') && !detail.includes('动作说明') && !detail.includes('/*') && !detail.includes('【【'))
-  assert.equal(detail.includes('首帧画面'), enabled)
-  assert.equal(shot.text, comments)
-  const timing = analyzeTimingRange(comments, ['李四'], [], 0, comments.length, enabled)
-  assert.equal(timing.totalCharacters, 8)
-  assert.equal(timing.dialogueCharacters, 2)
-  assert.equal(timing.asyncActionSeconds, 2)
-  assert.equal(analyzeTimingRange(comments, ['李四'], [], comments.indexOf('注释：'), comments.indexOf('*/', comments.indexOf('注释：')), enabled).totalSeconds, 0)
-}
 shot.firstFrameMode = true
-shot.text = '开门。\n/*中间备注*/[雨伞]\n走出去。'
-assert.equal(parseFirstFrameText(shot.text, true).range, null)
-assert.equal(composeShotDetail(config, shot), '分镜1：0.5秒，远景，@\n开门。\n雨伞 [雨伞.png] \n走出去。')
-shot.text = '  /*本条首帧*/\n开门。'
-assert.equal(parseFirstFrameText(shot.text).content, '本条首帧')
-assert.equal(composeShotDetail(config, shot), '分镜1：0.5秒，远景，本条首帧\n开门。')
-shot.firstFrameMode = false
-shot.text = '（（旧括号内容））\n【单层括号】\n【【未闭合'
-assert(composeShotDetail(config, shot).includes('（（旧括号内容））'))
-assert(composeShotDetail(config, shot).includes('【单层括号】'))
-assert(composeShotDetail(config, shot).includes('【【未闭合'))
-console.log('First-frame prompt and timing checks passed.')
+shot.timingDisplay = 'ordinary'
+shot.text = '仅有首帧。\n没有下一镜。'
+shot.precisionTiming = [{ lineStart: shot.text.indexOf('没有'), hidden: true }]
+assert.equal(outputShotTiming(shot).requestedTenths, 5)
+assert.equal(composeShotDetail(config, shot), '持续0.5秒，远景，仅有首帧。\n没有下一镜。')
+
+shot.text = ' /*首帧旧注释\n仍是注释*/开门。\n进屋。'
+shot.precisionTiming = undefined
+shot.scenes = [createSceneConfig(), createSceneConfig('医院', '白天', '室内')]
+const blankFrame = composeShotDetail(config, shot, undefined, 8, [], '2-1-1', 'basic')
+assert.equal(blankFrame, '持续0.5秒，远景， [白天·医院.png] \n开门。\n进屋。')
+assert.equal(outputShotTiming(shot).requestedTenths, 45)
+assert.equal(parseShotComments(shot.text).timingText.length, shot.text.length)
+
+const source = ' /*首帧开场\n抬头。*/[杯子]\n走开。\n/*普通注释*/'
+const legacy = { ...createShot(), text: source, firstFrameMode: true, firstFrameLayout: undefined }
+const reference = source.indexOf('[杯子]')
+legacy.inlineBlocks = [{ kind: 'reference', from: reference, to: reference + '[杯子]'.length, showPrefix: false }]
+legacy.precisionTiming = [{ lineStart: source.indexOf('走开'), tenths: 27 }]
+migrateLegacyFirstFrame(legacy)
+assert.equal(legacy.text, '首帧开场\n抬头。[杯子]\n走开。\n/*普通注释*/')
+assert.equal(legacy.firstFrameLayout, 'line')
+assert.equal(shotReferenceRanges(legacy.text, legacy.inlineBlocks)[0].from, legacy.text.indexOf('[杯子]'))
+assert.equal(legacy.precisionTiming[0].hidden, true)
+assert.equal(outputShotTiming(legacy).requestedTenths, 32)
+assert.equal(composeShotDetail(config, legacy), '持续0.5秒，远景，首帧开场\n抬头。 [杯子.png] \n走开。')
+const migrated = JSON.stringify(legacy)
+migrateLegacyFirstFrame(legacy)
+assert.equal(JSON.stringify(legacy), migrated)
+
+const oldSameLine = { ...createShot(), text: '/*开场*/正文。', firstFrameMode: true, firstFrameLayout: undefined }
+oldSameLine.precisionTiming = [{ lineStart: 0, tenths: 40 }]
+migrateLegacyFirstFrame(oldSameLine)
+assert.equal(oldSameLine.text, '开场\n正文。')
+assert.equal(outputShotTiming(oldSameLine).requestedTenths, 45)
+
+const oldBlank = { ...createShot(), text: '原本的正文。', firstFrameMode: true, firstFrameLayout: undefined }
+migrateLegacyFirstFrame(oldBlank)
+assert.equal(oldBlank.text, '\n原本的正文。')
+assert.equal(composeShotDetail(config, oldBlank), '持续0.5秒，远景， [场景.png] \n原本的正文。')
+assert.equal(outputShotTiming(oldBlank).requestedTenths, 25)
+
+shot.text = '【【正文括号】】/*普通注释*/\n继续。'
+assert.equal(parseShotComments(shot.text).ranges.length, 1)
+assert.equal(composeShotDetail(config, shot), '持续0.5秒，远景，【【正文括号】】\n继续。')
+console.log('First-frame prompt, timing and migration checks passed.')
