@@ -11,7 +11,7 @@ import type {
 } from './types'
 
 const dialogueTonePresets = new Set<string>(DIALOGUE_TONE_GROUPS.flatMap(group => [...group.options]))
-const dialogueToneGroup = String.raw`(?:（[^（）\r\n]*）|\([^()\r\n]*\))`
+const dialogueToneGroup = String.raw`(?:（(?:[^（）\r\n]|（[^（）\r\n]*）)*）|\((?:[^()\r\n]|\([^()\r\n]*\))*\))`
 const leadingDialogueTone = new RegExp(`^\\s*${dialogueToneGroup}\\s*`, 'u')
 const trailingDialogueDirections = new RegExp(`(?:${dialogueToneGroup}\\s*)+$`, 'u')
 const voiceCueSuffix = new RegExp(`(?<marker>手机VO|OS|VO)(?<notes>(?:\\s*${dialogueToneGroup})*)\\s*[：:]\\s*$`, 'iu')
@@ -19,7 +19,6 @@ const voiceCueSuffix = new RegExp(`(?<marker>手机VO|OS|VO)(?<notes>(?:\\s*${di
 export interface DialogueVoiceCue {
   marker: 'OS' | 'VO' | '手机VO'
   speaker: string
-  notes: string
   from: number
   to: number
 }
@@ -27,7 +26,8 @@ export interface DialogueVoiceCue {
 export interface ResolvedTimingSegment extends Omit<ParsedTimingSegment, 'speechRate'> {
   id: string
   config: ShotTimingSegment
-  dialogueTone?: string
+  legacyTone?: string
+  dialogueNotes?: string
 }
 
 export interface TimingAnalysis {
@@ -64,6 +64,7 @@ interface ParsedTimingSegment {
   kind: ShotTimingSegment['kind']
   sourceText: string
   dialoguePrefix?: string
+  dialogueCueEnd?: { from: number; to: number }
   sourceTone?: { text: string; from: number; end: number; to: number }
   voiceCue?: DialogueVoiceCue
   start: number
@@ -90,6 +91,17 @@ function dialoguePrefixStart(line: string, speakerStart: number) {
   return /[）)]$/u.test(before) ? trailingDialogueDirections.exec(before)?.index ?? speakerStart : speakerStart
 }
 
+function readDialogueCueEnd(prefix: RegExpMatchArray, start: number) {
+  const { cue, notes, separator, tone } = prefix.groups!
+  const to = start + (cue?.length ?? prefix[0].length - (tone?.length ?? 0)) - separator.length
+  return { from: to - notes.length, to }
+}
+
+export function dialogueCueNotes(text: string, cueEnd?: ParsedTimingSegment['dialogueCueEnd']) {
+  return cueEnd ? Array.from(text.slice(cueEnd.from, cueEnd.to).matchAll(new RegExp(dialogueToneGroup, 'gu')),
+    ([group]) => group.slice(1, -1).trim()).filter(Boolean).join('，') : ''
+}
+
 function readVoiceCue(cue: string, start: number, names: string[]): DialogueVoiceCue | undefined {
   const match = voiceCueSuffix.exec(cue)
   if (!match) return
@@ -99,7 +111,6 @@ function readVoiceCue(cue: string, start: number, names: string[]): DialogueVoic
   return {
     marker: marker.toUpperCase() as DialogueVoiceCue['marker'],
     speaker: cue.slice(0, match.index).trim(),
-    notes: Array.from(notes.matchAll(/[（(]([^（）()\r\n]*)[）)]/gu), part => part[1].trim()).filter(Boolean).join('，'),
     from,
     to: from + marker.length + notes.length,
   }
@@ -110,7 +121,7 @@ export function parseTimingSegments(text: string, characterNames: string[], bloc
   text = annotations.timingText
   const names = normalizeCharacterNames(characterNames)
   const voiceMarker = '(?:[oO][sS]|(?:手机)?[vV][oO])'
-  const cueEnding = String.raw`(?:\s*(?:（[^）]*）|\([^)]*\)))*\s*[：:]`
+  const cueEnding = `(?<notes>(?:\\s*${dialogueToneGroup})*)(?<separator>\\s*[：:])`
   const speakerPattern = names.length
     ? `(${names.map(escapeRegExp).join('|')})\\s*(?:${voiceMarker}\\s*)?|${voiceMarker}\\s*`
     : `${voiceMarker}\\s*`
@@ -165,10 +176,13 @@ export function parseTimingSegments(text: string, characterNames: string[], bloc
         const actionEnd = prefix ? cursor + dialoguePrefixStart(before, prefix.index) : from
         const tone = prefix?.groups?.tone
         const toneStart = tone ? cursor + before.length - tone.length : from
+        const unnamedNote = prefix ? undefined : readSourceTone(text.slice(from, to), from)
         addAction(cursor, actionEnd)
         result.push({
           kind: 'dialogue', sourceText: text.slice(from, to), start: from, end: to, speechRate,
           dialoguePrefix: prefix ? text.slice(actionEnd, toneStart) : undefined,
+          dialogueCueEnd: prefix ? readDialogueCueEnd(prefix, cursor + prefix.index)
+            : unnamedNote ? { from: unnamedNote.from, to: unnamedNote.end } : { from, to: from },
           voiceCue: prefix ? readVoiceCue(text.slice(cursor + prefix.index, toneStart), cursor + prefix.index, inPreset ? [] : names) : undefined,
           sourceTone: tone ? readSourceTone(text.slice(toneStart, from), toneStart) : undefined,
         })
@@ -221,6 +235,7 @@ export function parseTimingSegments(text: string, characterNames: string[], bloc
           kind: 'dialogue',
           sourceText: text.slice(range.start, range.end),
           dialoguePrefix: text.slice(prefixStarts[index], range.start),
+          dialogueCueEnd: readDialogueCueEnd(prefix, cueStart),
           voiceCue: readVoiceCue(prefix.groups!.cue, cueStart, names),
           ...range,
         })
@@ -238,7 +253,10 @@ export function parseTimingSegments(text: string, characterNames: string[], bloc
       trimRange(text, segment.start, Math.min(segment.end, excluded.start)),
       trimRange(text, Math.max(segment.start, excluded.end), segment.end),
     ].filter((range) => range.start < range.end)
-      .map((range, index) => ({ ...segment, ...range, sourceText: text.slice(range.start, range.end), voiceCue: index ? undefined : segment.voiceCue }))
+      .map((range, index) => ({
+        ...segment, ...range, sourceText: text.slice(range.start, range.end),
+        dialogueCueEnd: index ? undefined : segment.dialogueCueEnd, voiceCue: index ? undefined : segment.voiceCue,
+      }))
   }), result)
 }
 
@@ -248,7 +266,6 @@ function normalizeDialogueSegment(value: Partial<DialogueTimingSegment>, sourceT
     kind: 'dialogue',
     sourceText: typeof value.sourceText === 'string' ? value.sourceText : sourceText,
     speechRate: value.speechRate ?? 'medium',
-    showSpeechRate: value.showSpeechRate === false ? false : undefined,
     toneText: value.toneText,
     tonePresets: value.tonePresets,
     voiceCharacterId: value.voiceCharacterId,
@@ -360,10 +377,13 @@ export function resolveTimingSegments(
   return parsed.map((segment, index) => {
     const config = configs[index]
     const sourceTone = segment.sourceTone ?? (segment.dialoguePrefix ? readSourceTone(segment.sourceText, segment.start) : undefined)
-    const dialogueTone = config.kind === 'dialogue'
+    const legacyTone = config.kind === 'dialogue'
       ? (config.toneText ?? sourceTone?.text ?? '') + (config.tonePresets?.join('、') ?? '')
       : undefined
-    return { ...segment, sourceTone, id: config.id, config, dialogueTone }
+    const dialogueNotes = config.kind === 'dialogue'
+      ? [dialogueCueNotes(text, segment.dialogueCueEnd), legacyTone].filter(Boolean).join('，')
+      : undefined
+    return { ...segment, sourceTone, id: config.id, config, legacyTone, dialogueNotes }
   })
 }
 

@@ -214,7 +214,6 @@ export interface DialogueTimingSegment {
   kind: 'dialogue'
   sourceText: string
   speechRate: DialogueSpeechRate
-  showSpeechRate?: false
   toneText?: string
   tonePresets?: DialogueTonePreset[]
   voiceCharacterId?: string

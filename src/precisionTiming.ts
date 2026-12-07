@@ -1,9 +1,9 @@
 import { FIRST_FRAME_SECONDS, firstFrameBodyStart, parseShotComments } from './firstFrame'
-import { analyzeDialogueTiming, resolveTimingSegments, type DialogueVoiceCue, type ResolvedTimingSegment } from './timing'
-import { DIALOGUE_SPEECH_RATE_LABELS, SHOT_CAMERA_GROUPS } from './types'
+import { analyzeDialogueTiming, dialogueCueNotes, resolveTimingSegments, type DialogueVoiceCue, type ResolvedTimingSegment } from './timing'
+import { SHOT_CAMERA_GROUPS } from './types'
 import type { Shot, ShotCameraSettings, ShotTimeBlock, ShotTimingSegment } from './types'
 
-export const FIRST_FRAME_TIMING = { number: 1, tenths: FIRST_FRAME_SECONDS * 10 }
+export const FIRST_FRAME_TIMING = { number: 1, startTenths: 0, tenths: FIRST_FRAME_SECONDS * 10 }
 
 type TimingSource = Pick<Shot, 'text' | 'inlineBlocks' | 'firstFrameMode' | 'precisionTiming' | 'timingDisplay' | 'thirtySecondMode' | 'timingSegments'>
 
@@ -17,6 +17,8 @@ export interface ShotTimingRow {
   segments: ResolvedTimingSegment[]
   extras: { lineStart: number; tenths: number }[]
   requestedTenths: number
+  requestedStartTenths: number
+  startTenths: number
   tenths: number
 }
 
@@ -89,7 +91,7 @@ function timingRows(shot: TimingSource, lines: ReturnType<typeof bodyLines>, seg
     } else {
       rows.push({
         number: hidden ? 0 : ++number, lineStart: start, end, position, hidden, camera: override?.camera,
-        segments: pieces, extras, requestedTenths: 0, tenths: 0,
+        segments: pieces, extras, requestedTenths: 0, requestedStartTenths: 0, startTenths: 0, tenths: 0,
       })
     }
     previousPreset = preset
@@ -104,10 +106,19 @@ function fitShotTiming(rows: ShotTimingRow[], firstFrameMode: boolean, thirtySec
   const requested = rows.map(row => row.requestedTenths)
   const total = requested.reduce((sum, duration) => sum + duration, 0)
   const fitted = total > budget ? allocateTenths(requested, budget) : requested
+  let startTenths = firstFrameTenths
+  let requestedStartTenths = firstFrameTenths
+  for (const [index, row] of rows.entries()) {
+    row.startTenths = startTenths
+    row.requestedStartTenths = requestedStartTenths
+    row.tenths = fitted[index]
+    startTenths += row.tenths
+    requestedStartTenths += row.requestedTenths
+  }
   return {
-    rows: rows.map((row, index) => ({ ...row, tenths: fitted[index] })),
-    requestedTenths: total + firstFrameTenths,
-    totalTenths: Math.min(total, budget) + firstFrameTenths,
+    rows,
+    requestedTenths: requestedStartTenths,
+    totalTenths: startTenths,
     firstFrame: FIRST_FRAME_TIMING,
   }
 }
@@ -124,52 +135,62 @@ export function shotCameraParts(camera?: ShotCameraSettings) {
   return camera ? [...SHOT_CAMERA_GROUPS.map(group => camera[group.key]), camera.text].filter((part): part is string => Boolean(part)) : []
 }
 
-function shotCameraLabel(camera?: ShotCameraSettings) {
+export function shotCameraLabel(camera?: ShotCameraSettings) {
   const text = shotCameraParts(camera).join('，').replace(/[，、。,.]+$/u, '')
   return text ? `${text}。` : ''
 }
 
-export function precisionTimingLabel(row: Pick<ShotTimingRow, 'number' | 'tenths' | 'camera'>) {
-  const seconds = (row.tenths / 10).toFixed(1)
-  return `分镜${row.number}：（${seconds}秒。${shotCameraLabel(row.camera)}）`
+export function shotHeadingLabel({ number, startTenths, tenths }: Pick<ShotTimingRow, 'number' | 'startTenths' | 'tenths'>, precise = true) {
+  const timestamp = precise ? `${startTenths / 10}-${(startTenths + tenths) / 10}秒` : ''
+  return `镜头${number}：${timestamp}`
 }
 
 export function annotateShotTiming(
   text: string, rows: ShotTimingRow[], precise: boolean,
-  voiceAnnotation: (cue: DialogueVoiceCue, selected: string | undefined, speed: string, tone: string) => string,
+  voiceAnnotation: (cue: DialogueVoiceCue, selected: string | undefined, notes: string) => string,
   bodyStart = 0,
 ) {
   let start = bodyStart
   const parts: string[] = []
   const labels: string[] = []
   for (const row of rows) {
-    const camera = !row.hidden && !precise ? shotCameraLabel(row.camera) : ''
-    if (!row.hidden && (precise || camera)) {
-      parts.push(text.slice(start, row.position), `\uE003${labels.length}\uE004`)
-      labels.push(precise ? precisionTimingLabel(row) : `（${camera}）`)
-      start = row.position
+    if (!row.hidden) {
+      const lineStart = Math.max(start, row.lineStart)
+      const position = text.slice(lineStart, row.position).trim() ? row.position : lineStart
+      const camera = shotCameraLabel(row.camera)
+      parts.push(text.slice(start, position), `\uE003${labels.length}\uE004`)
+      labels.push(`${shotHeadingLabel(row, precise)}\n${camera ? `${camera}\n` : ''}`)
+      start = position
     }
     for (const segment of row.segments) {
-      const { config, sourceTone, dialogueTone, voiceCue } = segment
+      const { config, sourceTone, legacyTone, dialogueNotes, dialogueCueEnd, voiceCue } = segment
       if (config.kind !== 'dialogue') continue
-      const speed = config.showSpeechRate === false ? '' : `语速${DIALOGUE_SPEECH_RATE_LABELS[config.speechRate]}`
       if (voiceCue) {
         // Protect the cue and its instructions from the standalone marker formatter.
         parts.push(text.slice(start, voiceCue.from), `\uE003${labels.length}\uE004`)
         const marker = voiceCue.marker === '手机VO' ? '手机传来的VO' : voiceCue.marker
-        const instructions = voiceAnnotation(voiceCue, config.voiceCharacterId, speed, dialogueTone ?? '')
+        const instructions = voiceAnnotation(voiceCue, config.voiceCharacterId, dialogueNotes ?? '')
         labels.push(`${marker}（${instructions}）`)
         start = voiceCue.to
+      } else {
+        const from = dialogueCueEnd?.from ?? segment.start
+        const to = dialogueCueEnd?.to ?? from
+        if (legacyTone || from < to) {
+          const notes = dialogueCueNotes(text, dialogueCueEnd)
+          parts.push(text.slice(start, from))
+          if (notes || legacyTone) {
+            // Preserve the generated instructions while formatting references in the original notes.
+            const legacy = legacyTone ? `\uE003${labels.length}\uE004` : ''
+            if (legacyTone) labels.push(legacyTone)
+            parts.push(`（${[notes, legacy].filter(Boolean).join('，')}）`)
+          }
+          start = to
+        }
       }
-      const label = voiceCue ? '' : [speed, dialogueTone].filter(Boolean).join('，')
-      if (!label && !sourceTone) continue
-      parts.push(text.slice(start, sourceTone?.from ?? segment.start))
-      if (label) {
-        // Insert the label after formatting so user-entered text stays literal.
-        parts.push(`\uE003${labels.length}\uE004`)
-        labels.push(`（${label}）`)
+      if (sourceTone) {
+        parts.push(text.slice(start, sourceTone.from))
+        start = sourceTone.to
       }
-      start = sourceTone?.to ?? segment.start
     }
   }
   return { text: parts.join('') + text.slice(start), labels }

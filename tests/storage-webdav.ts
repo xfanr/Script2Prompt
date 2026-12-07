@@ -1,5 +1,5 @@
 import { buildDataFiles, canonicalJson, groupFilePath, mergeDownloadedFiles, parseDataFile } from '../src/dataFiles'
-import { APP_VERSION, createEpisode, createEpisodeGroup, createInitialState, createShotDetail, SLASH_COMMENT_VERSION, STORAGE_KEY } from '../src/defaults'
+import { APP_VERSION, createCharacterAsset, createEpisode, createEpisodeGroup, createInitialState, createShotDetail, SLASH_COMMENT_VERSION, STORAGE_KEY } from '../src/defaults'
 import { cloneGlobalConfig, mergeGlobalConfigs, normalizeGlobalConfig } from '../src/config'
 import { LocalRepository, STORE_PREFIX, readSyncTarget, updateSyncTarget } from '../src/storage'
 import { WebDavClient, parseWebDavListing, type WebDavSettings } from '../src/webdav'
@@ -234,6 +234,37 @@ export async function runTests() {
       assert(result.detailVersions[1].id === alternate.id && result.detailVersions[1].detail === null, 'active version was not restored')
       assert(shotDetails(result).map(detail => detail.text).join('|') === '保留这个旧分镜。|备用镜头。', 'version texts were mixed')
       assert(!result.thirtySecondMode && result.timingDisplay === 'precise' && result.precisionTiming?.[0]?.camera?.scale === '近景', 'independent settings were lost')
+    }
+  })
+  await test('Dialogue notes migrate idempotently in both shot versions and preset clips', async () => {
+    const { state, repository } = await fixture()
+    const episode = state.episodes[0]
+    const shot = episode.shots[0]
+    const speaker = createCharacterAsset('林晚')
+    state.episodeGroups[0].characters = [speaker]
+    shot.text = '林晚VO（压低声音）：（紧张[钥匙]）别动。\n停下脚步。'
+    const ref = shot.text.indexOf('[钥匙]')
+    shot.inlineBlocks = [{ kind: 'reference', from: ref, to: ref + '[钥匙]'.length, showPrefix: false }]
+    shot.precisionTiming = [{ lineStart: shot.text.indexOf('\n') + 1, tenths: 33, camera: { scale: '中景' } }]
+    shot.timingSegments = [{ kind: 'dialogue', id: 'legacy-vo', sourceText: '别动。', speechRate: 'fast', durationTenths: 59, voiceCharacterId: speaker.id }]
+    shot.detailVersions.push({ id: 'alternate', detail: { ...createShotDetail(), text: '林晚（压低声音）：别动。', timingSegments: [
+      { kind: 'dialogue', id: 'legacy-ordinary', sourceText: '别动。', speechRate: 'medium', toneText: '紧张' },
+    ] } })
+    state.globalConfig.shotPresets = [{ id: 'old-clip', title: '旧预设', content: 'VO（远处）：（慌张）收到。' }]
+    await repository.save(state)
+    const files = new Map([...buildDataFiles(state)].map(([path, file]) => [path, parseDataFile(JSON.stringify(file), path)]))
+    for (const restored of [await repository.load(config), mergeDownloadedFiles(state, files)]) {
+      const [current, alternate] = shotDetails(restored.episodes.find(item => item.id === episode.id)!.shots[0])
+      assert(current.text === '林晚VO（压低声音，紧张[钥匙]）：别动。\n停下脚步。', current.text)
+      assert(alternate.text === '林晚（压低声音，紧张）：别动。' && alternate.timingSegments[0].kind === 'dialogue'
+        && alternate.timingSegments[0].toneText === undefined, 'inactive version lost its note or left a duplicate')
+      const reference = current.inlineBlocks?.[0]
+      assert(reference?.kind === 'reference' && reference.showPrefix === false && current.text.slice(reference.from, reference.to) === '[钥匙]', 'material reference did not move with its text')
+      assert(current.precisionTiming?.[0]?.lineStart === current.text.indexOf('\n') + 1 && current.precisionTiming[0].camera?.scale === '中景', 'camera block moved to the wrong line')
+      const dialogue = current.timingSegments[0]
+      assert(dialogue.kind === 'dialogue' && dialogue.speechRate === 'fast' && dialogue.durationTenths === 59 && dialogue.voiceCharacterId === speaker.id, 'non-note timing settings were lost')
+      assert(restored.globalConfig.shotPresets[0].content === 'VO（远处，慌张）：收到。', 'preset clip did not migrate')
+      assert(canonicalJson(normalizeAppState(restored, config)) === canonicalJson(restored), 'repeated normalization changed the notes')
     }
   })
   await test('Old bracket comments migrate while current project and preset text keeps literal brackets', () => {

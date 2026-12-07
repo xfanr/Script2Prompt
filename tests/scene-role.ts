@@ -94,7 +94,7 @@ export async function runSceneRoleTests() {
       if (mode === 'basic') assert(!text.includes('[民政局门口'), 'basic mode added brackets')
       assert(!text.includes('多角色位置参考'), mode + ': position reference remains')
       assert(!text.includes('[室外') && !text.includes('[白天·室外'), 'space added to scene reference name')
-      assert(text.includes(`持续0.5秒，远景， [${sceneName}] \n`), 'first frame affected by positioning or reference mode')
+      assert(text.includes(`镜头1：\n远景。\n [${sceneName}] \n`), 'first frame affected by positioning or reference mode')
     }
     current.usePositionReference = true
     const text = composePrompt(config, current, undefined, 8, [], '5-6')
@@ -152,7 +152,7 @@ export async function runSceneRoleTests() {
     const detail = composeShotDetail(config, current, undefined, 8, [], referenceName)
     const full = composePrompt(config, current, undefined, 8, [], referenceName)
     assert(full.includes('多角色位置参考 [5-3-4.png] '), 'selected position reference missing')
-    assert(detail.startsWith('持续0.5秒，远景， [场景.png] \n正文@') && full.endsWith(`三、分镜详情\n${detail}`), 'first-frame reference or shared detail mismatch')
+    assert(detail.startsWith('镜头1：\n远景。\n [5-3-4.png] \n镜头2：\n正文@') && full.endsWith(`三、分镜详情\n${detail}`), 'first-frame reference or shared detail mismatch')
     assert(detail.endsWith('正文@') && current.text === '\n正文@', 'custom at sign or source changed')
     current.referenceShotNumber = 8
     episode.shots[0].referenceShotNumber = 8
@@ -202,7 +202,7 @@ export async function runSceneRoleTests() {
     episodes[0].title = '未命名单集'
     assert(continuousEpisodes(episodes, episodes[0]).length === 1, 'invalid episode number gained cross-episode sources')
   })
-  await test('Cross-episode positioning leaves the first-frame scene fallback independent', () => {
+  await test('Cross-episode positioning uses the selected scene number in the first frame', () => {
     const current = createEpisode(2), middle = createEpisode(3), source = createEpisode(4)
     current.shots[0].usePositionReference = true
     current.shots[0].referenceEpisodeId = source.id
@@ -216,9 +216,9 @@ export async function runSceneRoleTests() {
     assert(reference === '4-2-2', 'cross-episode source numbering incorrect')
     const full = composePrompt(config, current.shots[0], undefined, 8, [], reference, 'detailed')
     const detail = composeShotDetail(config, current.shots[0], undefined, 8, [], reference, 'detailed')
-    assert(full.includes('多角色位置参考 [4-2-2.png] ') && detail.startsWith('持续0.5秒，远景， [场景.png] \n'), 'copy and preview reference mismatch')
+    assert(full.includes('多角色位置参考 [4-2-2.png] ') && detail.startsWith('镜头1：\n远景。\n [4-2-2.png] \n'), 'copy and preview reference mismatch')
     const basic = composePrompt(config, current.shots[0], undefined, 8, [], reference, 'basic')
-    assert(basic.includes('多角色位置参考@') && !basic.includes('[4-2-2'), 'basic mode no longer uses @')
+    assert(basic.includes('镜头1：\n远景。\n [4-2-2.png] \n'), 'basic mode changed the selected first-frame reference')
     assert(source.shots.every(shot => shot.referenceShotNumber === null), 'source data changed')
   })
   await test('Cross-episode choices survive storage and file roundtrips even when source has more shots', async () => {

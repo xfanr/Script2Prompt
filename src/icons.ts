@@ -4,7 +4,7 @@ import {
   Close as ParkClose, CloseSmall, Copy, Creative, Crown, DataArrival, Delete as ParkDelete, DeleteThree, Down, DownloadTwo,
   ExpandDown, FileMusic as ParkFileMusic, FileRemoval, FileSuccess as ParkFileSuccess, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Lightning, ListView, Local, Logout, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
   FolderConversion as ParkFolderConversion, Peoples, PlaybackProgress, Plus as ParkPlus, PreviewOpen, ReduceUser, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingTwo,
-  Slide, SlideTwo, SortTwo, SplitTurnDownRight as ParkSplitTurnDownRight, Star as ParkStar, StopwatchStart, SubtractSelection, SubtractSelectionOne, SunOne, Switch as ParkSwitch, Sync,
+  Slide, SlideTwo, SortTwo, SplitTurnDownRight as ParkSplitTurnDownRight, Star as ParkStar, SubtractSelection, SubtractSelectionOne, SunOne, Switch as ParkSwitch, Sync,
   Undo, Up, UploadTwo, User as ParkUser, VipOne, Voice, VoiceOff, Wallet, Write,
 } from '@icon-park/vue-next'
 import '@icon-park/vue-next/styles/index.css'
@@ -93,7 +93,6 @@ export const ShotTabIcon = icon(PlaybackProgress)
 export const Sort = icon(SortTwo)
 export const SplitTurnDownRight = icon(ParkSplitTurnDownRight)
 export const Star = icon(ParkStar)
-export const PrecisionTimingIcon = icon(StopwatchStart)
 export const PreviousEpisodeUnit = icon(SubtractSelectionOne)
 export const NextEpisodeUnit = icon(SubtractSelection)
 export const Sunny = icon(SunOne)

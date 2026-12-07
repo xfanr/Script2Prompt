@@ -22,27 +22,27 @@ const firstFrame = outputShotTiming(shot)
 assert.equal(firstFrame.bodyStart, shot.text.lastIndexOf('李四'))
 assert.equal(firstFrame.requestedTenths, 14)
 assert.deepEqual(firstFrame.rows.map(row => row.segments.map(piece => piece.sourceText)), [['你好。']])
-assert.equal(composeShotDetail(config, shot), '持续0.5秒，远景，李四：开门。\n继续向前。\n李四：（语速正常）你好。')
+assert.equal(composeShotDetail(config, shot), '镜头1：\n远景。\n李四：开门。\n继续向前。\n镜头2：\n李四：你好。')
 shot.timingDisplay = 'precise'
 const detail = composeShotDetail(config, shot)
-assert(detail.startsWith('分镜1：（0.5秒。远景。）李四：开门。\n继续向前。\n分镜2：（0.9秒。）'))
+assert.equal(detail, '镜头1：0-0.5秒\n远景。\n李四：开门。\n继续向前。\n镜头2：0.5-1.4秒\n李四：你好。')
 assert(composePrompt(config, shot).endsWith(detail))
 shot.firstFrameMode = false
 assert.equal(outputShotTiming(shot).rows[0].extras[0].tenths, 34)
-assert(composeShotDetail(config, shot).includes('李四：（语速正常）开门。'))
+assert(composeShotDetail(config, shot).includes('李四：开门。'))
 
 shot.firstFrameMode = true
 shot.timingDisplay = 'ordinary'
 shot.text = '仅有首帧。\n没有下一镜。'
 shot.precisionTiming = [{ lineStart: shot.text.indexOf('没有'), hidden: true }]
 assert.equal(outputShotTiming(shot).requestedTenths, 5)
-assert.equal(composeShotDetail(config, shot), '持续0.5秒，远景，仅有首帧。\n没有下一镜。')
+assert.equal(composeShotDetail(config, shot), '镜头1：\n远景。\n仅有首帧。\n没有下一镜。')
 
 shot.text = ' /*首帧旧注释\n仍是注释*/开门。\n进屋。'
 shot.precisionTiming = undefined
 shot.scenes = [createSceneConfig(), createSceneConfig('医院', '白天', '室内')]
 const blankFrame = composeShotDetail(config, shot, undefined, 8, [], '2-1-1', 'basic')
-assert.equal(blankFrame, '持续0.5秒，远景， [白天·医院.png] \n开门。\n进屋。')
+assert.equal(blankFrame, '镜头1：\n远景。\n [白天·医院.png] \n镜头2：\n开门。\n镜头3：\n进屋。')
 assert.equal(outputShotTiming(shot).requestedTenths, 45)
 assert.equal(parseShotComments(shot.text).timingText.length, shot.text.length)
 
@@ -57,7 +57,7 @@ assert.equal(legacy.firstFrameLayout, 'line')
 assert.equal(shotReferenceRanges(legacy.text, legacy.inlineBlocks)[0].from, legacy.text.indexOf('[杯子]'))
 assert.equal(legacy.precisionTiming[0].hidden, true)
 assert.equal(outputShotTiming(legacy).requestedTenths, 32)
-assert.equal(composeShotDetail(config, legacy), '持续0.5秒，远景，首帧开场\n抬头。 [杯子.png] \n走开。')
+assert.equal(composeShotDetail(config, legacy), '镜头1：\n远景。\n首帧开场\n抬头。 [杯子.png] \n镜头2：\n走开。')
 const migrated = JSON.stringify(legacy)
 migrateLegacyFirstFrame(legacy)
 assert.equal(JSON.stringify(legacy), migrated)
@@ -71,10 +71,10 @@ assert.equal(outputShotTiming(oldSameLine).requestedTenths, 45)
 const oldBlank = { ...createShot(), text: '原本的正文。', firstFrameMode: true, firstFrameLayout: undefined }
 migrateLegacyFirstFrame(oldBlank)
 assert.equal(oldBlank.text, '\n原本的正文。')
-assert.equal(composeShotDetail(config, oldBlank), '持续0.5秒，远景， [场景.png] \n原本的正文。')
+assert.equal(composeShotDetail(config, oldBlank), '镜头1：\n远景。\n [场景.png] \n镜头2：\n原本的正文。')
 assert.equal(outputShotTiming(oldBlank).requestedTenths, 25)
 
 shot.text = '【【正文括号】】/*普通注释*/\n继续。'
 assert.equal(parseShotComments(shot.text).ranges.length, 1)
-assert.equal(composeShotDetail(config, shot), '持续0.5秒，远景，【【正文括号】】\n继续。')
+assert.equal(composeShotDetail(config, shot), '镜头1：\n远景。\n【【正文括号】】\n镜头2：\n继续。')
 console.log('First-frame prompt, timing and migration checks passed.')

@@ -3,7 +3,7 @@ import { createCharacterConfig } from './defaults'
 import { activePromptProfile } from './config'
 import { parseShotComments } from './firstFrame'
 import { protectLiteralShotReferences, restoreLiteralShotReferences } from './shotBlocks'
-import { annotateShotTiming, FIRST_FRAME_TIMING, outputShotTiming, precisionTimingLabel, type ShotTiming } from './precisionTiming'
+import { annotateShotTiming, FIRST_FRAME_TIMING, outputShotTiming, shotHeadingLabel, type ShotTiming } from './precisionTiming'
 import type {
   CharacterConfig,
   CharacterAsset,
@@ -44,11 +44,11 @@ function formatVoiceMarkers(text: string, phoneOnly = false, characterNames: str
     const prefix = text.slice(text.lastIndexOf('\n', offset - 1) + 1, offset).trimEnd()
     const speaker = candidates.find((candidate) => prefix.endsWith(candidate.matchName))
     const label = normalizedMarker === '手机VO' ? '手机传来的VO' : normalizedMarker
-    return `${label}（${voiceInstructions(normalizedMarker, speaker?.name, '', '', chineseContent ?? englishContent ?? '')}）`
+    return `${label}（${voiceInstructions(normalizedMarker, speaker?.name, chineseContent ?? englishContent ?? '')}）`
   })
 }
 
-function voiceInstructions(marker: string, name: string | undefined, speed: string, tone: string, note: string) {
+function voiceInstructions(marker: string, name: string | undefined, note: string) {
   let reference = name ? `[${name}.mp3]` : '@'
   const tones = note.split('，').map(part => part.trim()).filter(part => {
     const voice = VOICE_NOTE.exec(part)
@@ -58,7 +58,7 @@ function voiceInstructions(marker: string, name: string | undefined, speed: stri
     }
     return part && part !== '嘴巴紧闭' && !voice
   })
-  return [...new Set([`使用${reference}的音色`, speed, ...tones, tone, marker === 'OS' ? '嘴巴紧闭' : ''].filter(Boolean))].join('，')
+  return [...new Set([`使用${reference}的音色`, marker === 'OS' ? '嘴巴紧闭' : '', ...tones].filter(Boolean))].join('，')
 }
 
 export function countNonPunctuationCharacters(text: string) {
@@ -168,20 +168,17 @@ export function composeShotDetail(
   const { ranges } = parseShotComments(protectedText)
   const crossingComment = ranges.find(range => range.start < bodyStart && bodyStart < range.end)
   const voiceCandidates = buildCharacterMatchCandidates(names)
-  const { text, labels } = annotateShotTiming(protectedText, rows, precise, (cue, selected, speed, tone) => {
+  const { text, labels } = annotateShotTiming(protectedText, rows, precise, (cue, selected, notes) => {
     const asset = selected && characterAssets.find(character => character.id === selected && !character.isEnsemble)
     const speaker = voiceCandidates.find(candidate => candidate.matchName === cue.speaker)
-    return voiceInstructions(cue.marker, (asset || speaker)?.name, speed, tone, cue.notes)
+    return voiceInstructions(cue.marker, (asset || speaker)?.name, notes)
   }, crossingComment?.end ?? bodyStart)
   const parsed = parseShotComments(formatDetail(text))
-  const detailText = precise ? parsed.detailText.replace(/\n(?:[^\S\n]*\n)+/gu, '\n') : parsed.detailText
+  const detailText = parsed.detailText.replace(/\n(?:[^\S\n]*\n)+/gu, '\n')
   const body = joinPromptBlocks([profile.shotPrefix, detailText])
   const frame = shot.firstFrameMode ? parseShotComments(protectedText.slice(0, crossingComment?.start ?? bodyStart)).detailText.trim() : ''
-  const frameContent = frame ? formatDetail(frame) : `[${firstFrameSceneReference(shot) ?? '场景.png'}]`
-  const firstFramePrefix = precise
-    ? precisionTimingLabel({ ...FIRST_FRAME_TIMING, camera: { scale: '远景' } })
-    : `持续${FIRST_FRAME_TIMING.tenths / 10}秒，远景，`
-  const firstFrame = shot.firstFrameMode ? firstFramePrefix + frameContent : ''
+  const frameContent = frame ? formatDetail(frame) : `[${firstFrameSceneReference(shot, referenceName) ?? '场景.png'}]`
+  const firstFrame = shot.firstFrameMode ? `${shotHeadingLabel(FIRST_FRAME_TIMING, precise)}\n远景。\n${frameContent}` : ''
   return restoreLiteralShotReferences(formatPromptReferences([firstFrame, body].filter(Boolean).join('\n')))
     .replace(/\uE003(\d+)\uE004/g, (placeholder, index) => labels[Number(index)] ?? placeholder)
 }
@@ -230,7 +227,8 @@ export function sceneReferenceName(scene: Pick<SceneAsset, 'name' | 'time'>) {
   return `${scene.time}·${scene.name.trim()}`
 }
 
-export function firstFrameSceneReference(shot: Pick<Shot, 'scenes'>) {
+export function firstFrameSceneReference(shot: Pick<Shot, 'scenes' | 'usePositionReference'>, referenceName?: string) {
+  if (shot.usePositionReference) return referenceName ? formatPromptReferenceName(referenceName) : undefined
   const scene = shot.scenes.find(item => item.name.trim())
   return scene ? formatPromptReferenceName(sceneReferenceName(scene)) : undefined
 }

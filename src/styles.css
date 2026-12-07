@@ -756,8 +756,7 @@ h3,
   margin-right: 16px;
 }
 
-.brand-tools,
-.script-title-stats {
+.brand-tools {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
@@ -769,8 +768,7 @@ h3,
 
 .brand-tools { justify-self: end; }
 
-.brand-tools > .el-divider--vertical,
-.script-title-stats > .el-divider--vertical {
+.brand-tools > .el-divider--vertical {
   margin: 0;
 }
 
@@ -1989,6 +1987,7 @@ h3,
 }
 
 .shot-number {
+  min-inline-size: 8ch;
   white-space: nowrap;
 }
 
@@ -2109,30 +2108,25 @@ h3,
 
 
 .script-title-stats {
+  display: inline-flex;
+  flex: none;
   margin-inline-start: auto;
 }
 
-.shot-precision-toggle.el-button {
-  width: 28px;
-  height: 24px;
+.shot-mode-trigger.el-button {
+  height: auto;
   margin: 0;
   padding: 0;
-  border-radius: 999px 0 0 999px;
-  font-size: 16px;
+  border: 0;
+  border-radius: 999px;
 }
 
-.shot-mode-trigger.el-button {
-  justify-content: flex-end;
-  height: 24px;
-  overflow: hidden;
-  margin: 0;
-  padding: 0 10px;
-  border-radius: 0 999px 999px 0;
-  font-family: var(--font-mono);
-  font-size: var(--el-font-size-small);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+.shot-mode-trigger.el-button:is(:hover, :focus-visible) {
+  --shot-duration-background: var(--el-fill-color);
+}
+
+.shot-mode-trigger.el-button--danger {
+  --shot-duration-color: var(--el-color-danger);
 }
 
 .preview-title {
@@ -2278,30 +2272,34 @@ h3,
 }
 
 .shot-editor-token.precision-timing-token {
+  display: block;
   box-sizing: border-box;
-  min-height: calc(1.25em + 2px);
-  margin-inline-end: 0;
+  width: fit-content;
+  margin: 0;
+  padding: 3px 6px;
   background: var(--el-fill-color);
-}
-
-.shot-editor-token.precision-timing-token:not(.has-label) {
-  vertical-align: text-bottom;
-}
-
-.shot-editor-token.precision-timing-token.has-label {
-  display: inline;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
-.precision-timing-token > .precision-timing-lead {
-  white-space: nowrap;
-  overflow-wrap: normal;
+.precision-timing-row {
+  padding: 0 11px 4px;
 }
 
-.precision-timing-token.has-label .shot-editor-token-icon {
-  margin-inline-end: 4px;
+.precision-timing-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.precision-timing-heading .shot-editor-token-icon {
+  opacity: 1;
+  /* Align the clock face, which sits slightly below the SVG center. */
+  transform: translateY(-0.04em);
+}
+
+.precision-timing-camera:not([hidden]) {
+  display: block;
 }
 
 .shot-editor-token.first-frame-token {
@@ -2359,28 +2357,12 @@ h3,
 .shot-reference-search-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 .shot-reference-editor .shot-insert-options { margin-top: 0; }
 
-.shot-reference-entry .shot-insert-search {
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: var(--el-border-radius-base);
-}
-
-.shot-reference-entry .shot-insert-search:focus-within {
-  border-color: var(--el-color-primary);
-}
-
 .shot-reference-entry .shot-insert-search .el-input__wrapper {
-  height: calc(var(--el-input-height) - 2px);
   padding-inline-end: 10px;
-  border-start-end-radius: 0;
-  border-end-end-radius: 0;
-  box-shadow: none;
 }
 
-.shot-reference-entry .el-input-group__append .el-button {
-  align-self: stretch;
-  width: 48px;
-  height: auto;
-  padding: 0;
+.shot-reference-entry .shot-insert-search .el-input__wrapper.is-focus {
+  box-shadow: 0 0 0 1px var(--el-input-focus-border-color) inset;
 }
 
 .shot-token-options {

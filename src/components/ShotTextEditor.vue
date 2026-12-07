@@ -8,7 +8,7 @@
     virtual-triggering
     placement="bottom-start"
     :show-arrow="false"
-    :width="activePrecision ? 344 : activeToken ? 300 : 224"
+    :width="activePrecision ? 352 : activeToken ? 300 : 224"
     :append-to="presetEditor ? dialogHost : undefined"
     :popper-class="activePrecision ? 'shot-token-popover shot-timing-popover' : 'shot-token-popover'"
     @show="focusPopover(true)"
@@ -18,7 +18,7 @@
       @keydown.esc.stop.prevent="abandonBlock" @focusout="saveReferenceOnFocusOut">
       <ShotLineTimingFields v-if="activeTimingRow" :key="activeTimingRow.lineStart" :row="activeTimingRow" :voices="voices" :camera-presets="cameraPresets"
         :preset-editor="presetEditor"
-        @change="savePrecision" @tone-change="saveDialogueTone" @camera-change="saveShotCamera" @abandon="abandonBlock"
+        @change="savePrecision" @tone-change="saveDialogueNotes" @camera-change="saveShotCamera" @abandon="abandonBlock"
         @remove="removeTimeBlock(activeTimingRow.lineStart)" />
       <div v-else-if="insertion" class="shot-insert-picker"
         @keydown.up.prevent="focusNeighbor($event, -1)" @keydown.down.prevent="focusNeighbor($event, 1)">
@@ -143,9 +143,10 @@ import { Decoration, EditorView, WidgetType, drawSelection, keymap, placeholder,
 import { defaultKeymap, history, historyField, historyKeymap, invertedEffects, isolateHistory, redoDepth, undo, undoDepth } from '@codemirror/commands'
 import { AddIcon, Search } from '../icons'
 import { createId } from '../defaults'
+import { editDialogueNotes } from '../dialogueNotes'
 import ShotBlockActions from './ShotBlockActions.vue'
 import { firstFrameBodyStart, parseShotComments } from '../firstFrame'
-import { precisionTimingLabel, type ShotTiming, type ShotTimingRow } from '../precisionTiming'
+import { shotCameraLabel, shotHeadingLabel, type ShotTiming, type ShotTimingRow } from '../precisionTiming'
 import { shotTextTokens, type ShotTextCharacter, type ShotTextToken } from '../shotTextTokens'
 import { resolveTimingSegments, type ResolvedTimingSegment } from '../timing'
 import { SHOT_CAMERA_GROUPS, type CharacterAsset, type ShotCameraPreset, type ShotCameraSettings, type ShotPreset } from '../types'
@@ -206,7 +207,7 @@ const segments = computed(() => resolveTimingSegments(editorText.value, props.ti
 const source = computed(() => ({
   ...shotTextTokens(editorText.value, props.characters, props.inlineBlocks),
   activePrecisionLine: activePrecision.value?.lineStart,
-  firstFrameLabel: props.firstFrameMode ? props.timingDisplay === 'precise' ? '分镜1：首帧' : '首帧' : '',
+  firstFrame: props.firstFrameMode ? props.timing.firstFrame : undefined,
   timingDisplay: props.timingDisplay,
   precision: props.timing.rows.filter(row => !row.hidden),
 }))
@@ -283,10 +284,16 @@ class TokenWidget extends WidgetType {
 }
 
 class PrecisionWidget extends WidgetType {
-  constructor(readonly lineStart: number | null, readonly label: string, readonly selected: boolean) { super() }
+  constructor(
+    readonly lineStart: number | null,
+    readonly label: string,
+    readonly selected: boolean,
+    readonly camera: string,
+  ) { super() }
 
   eq(other: PrecisionWidget) {
     return this.lineStart === other.lineStart && this.label === other.label && this.selected === other.selected
+      && this.camera === other.camera
   }
 
   toDOM() {
@@ -306,26 +313,30 @@ class PrecisionWidget extends WidgetType {
     icon.src = uiEmojiSources['⏰']
     icon.alt = ''
     icon.draggable = false
-    const lead = document.createElement('span')
-    lead.className = 'precision-timing-lead'
-    lead.append(icon, document.createTextNode(''))
-    const details = document.createElement('span')
-    details.className = 'script-parentheses'
-    element.append(lead, document.createTextNode(''), details)
-    this.updateDOM(element)
-    return element
+    const heading = document.createElement('span')
+    heading.className = 'precision-timing-heading'
+    heading.append(icon, document.createElement('span'))
+    const camera = document.createElement('span')
+    camera.className = 'precision-timing-camera'
+    element.append(heading, camera)
+    const row = document.createElement('div')
+    row.className = 'precision-timing-row'
+    row.append(element)
+    this.updateDOM(row)
+    return row
   }
 
-  updateDOM(element: HTMLElement) {
+  updateDOM(root: HTMLElement) {
+    const element = root.firstElementChild as HTMLElement
     const editable = this.lineStart !== null
     if (editable !== (element.getAttribute('role') === 'button')) return false
-    element.className = 'shot-editor-token precision-timing-token' + (this.label ? ' has-label' : '') + (editable ? '' : ' first-frame-token') + (this.selected ? ' is-selected' : '')
+    element.className = 'shot-editor-token precision-timing-token' + (editable ? '' : ' first-frame-token') + (this.selected ? ' is-selected' : '')
     if (editable) element.dataset.precisionLine = String(this.lineStart)
     element.setAttribute('aria-label', `${editable ? '镜头块' : '首帧镜头块'} ${this.label}`.trim())
-    const opening = this.label.indexOf('（')
-    element.firstElementChild!.lastChild!.nodeValue = this.label.slice(0, 1)
-    element.childNodes[1].nodeValue = opening < 0 ? this.label.slice(1) : this.label.slice(1, opening)
-    element.lastElementChild!.textContent = opening < 0 ? '' : this.label.slice(opening)
+    element.firstElementChild!.lastElementChild!.textContent = this.label
+    const camera = element.lastElementChild as HTMLElement
+    camera.textContent = this.camera
+    camera.hidden = !this.camera
     return true
   }
 }
@@ -339,15 +350,21 @@ function makeDecorations(input: TokenSource, state: EditorState) {
   const tokens = input.tokens.map(token => Decoration.replace({
     widget: new TokenWidget(token, state.selection.ranges.some(range => range.from <= token.from && range.to >= token.to)),
   }).range(token.from, token.to))
+  const precise = input.timingDisplay === 'precise'
   const durations = input.precision.map(row => {
     const selected = input.activePrecisionLine === row.lineStart || state.selection.ranges.some(range =>
       range.from <= row.position && row.position < range.to)
+    const label = shotHeadingLabel({ number: row.number, startTenths: row.requestedStartTenths, tenths: row.requestedTenths }, precise)
     return Decoration.widget({
-      widget: new PrecisionWidget(row.lineStart, input.timingDisplay === 'precise'
-        ? precisionTimingLabel({ ...row, tenths: row.requestedTenths }) : '', selected), side: -1,
-    }).range(row.position)
+      widget: new PrecisionWidget(row.lineStart, label, selected, shotCameraLabel(row.camera)), side: -1, block: true,
+    }).range(row.lineStart)
   })
-  if (input.firstFrameLabel) durations.push(Decoration.widget({ widget: new PrecisionWidget(null, input.firstFrameLabel, false), side: -1 }).range(0))
+  if (input.firstFrame) {
+    const label = shotHeadingLabel(input.firstFrame, precise) + (precise ? ' · 首帧' : '首帧')
+    durations.push(Decoration.widget({
+      widget: new PrecisionWidget(null, label, false, '远景。'), side: -1, block: true,
+    }).range(0))
+  }
   return { input, decorations: Decoration.set([...marks, ...tokens, ...durations], true), atomic: Decoration.set(tokens, true) }
 }
 
@@ -429,12 +446,20 @@ onMounted(() => {
         const before = transaction.startState.doc
         const after = transaction.newDoc
         const hidden = new Set<number>()
-        transaction.changes.iterChanges((from, to, _start, end, inserted) => {
-          const split = inserted.lines > 1
-          const input = inserted.toString()
-          if (split ? input.trim() : !/^\s*[@＠]/u.test(input)) return
+        transaction.changes.iterChanges((from, to, start, end, inserted) => {
           const line = before.lineAt(from)
           if (to > line.to) return
+          const input = inserted.toString()
+          if (!props.presetEditor && !line.text.trim() && input.trim()) {
+            const last = after.lineAt(end).number
+            for (let number = after.lineAt(start).number; number <= last; number++) {
+              const insertedLine = after.line(number)
+              if (insertedLine.text.trim()) hidden.add(insertedLine.from)
+            }
+            return
+          }
+          const split = inserted.lines > 1
+          if (split ? input.trim() : !/^\s*[@＠]/u.test(input)) return
           const left = before.sliceString(line.from, from).trim()
           const right = before.sliceString(to, line.to).trim()
           if (split ? left && right : !left && !right) hidden.add(after.lineAt(end).from)
@@ -650,25 +675,20 @@ function savePrecision(edited: ResolvedTimingSegment[], extras: ShotTimingRow['e
   })
 }
 
-function saveDialogueTone(segmentStart: number, text: string) {
-  const piece = activeTimingRow.value?.segments.find(segment => segment.start === segmentStart)
-  if (!piece || piece.config.kind !== 'dialogue') return
-  const { config, sourceTone, dialoguePrefix, start } = piece
-  const toneText = dialoguePrefix ? undefined : text || undefined
-  if (text === piece.dialogueTone) return
-
+function saveDialogueNotes(segmentStart: number, text: string) {
   const view = editor!
-  const change = sourceTone
-    ? text ? { from: sourceTone.from + 1, to: sourceTone.end - 1, insert: text } : { from: sourceTone.from, to: sourceTone.end }
-    : dialoguePrefix && text ? { from: start, insert: `（${text}）` } : undefined
-  const settings = segments.value.map(segment => {
-    if (segment.start !== start) return segment.config
-    const sourceText = change && change.from >= start
-      ? segment.sourceText.slice(0, change.from - start) + (change.insert ?? '') + segment.sourceText.slice((change.to ?? change.from) - start)
-      : segment.sourceText
-    return { ...config, sourceText: sourceText.trim(), toneText, tonePresets: undefined }
+  const updated = editDialogueNotes({
+    text: view.state.doc.toString(),
+    inlineBlocks: view.state.field(inlineBlocks),
+    precisionTiming: view.state.field(timeBlocks),
+    timingSegments: view.state.field(timingSettings),
+  }, props.timingCharacterNames, segments.value, segment => segment.start === segmentStart ? text : undefined)
+  if (!updated) return
+  view.dispatch({
+    changes: updated.changes,
+    effects: [setTimingSegments.of(updated.timingSegments), setBlocks.of(updated.inlineBlocks ?? []), setPrecision.of(updated.precisionTiming ?? [])],
+    annotations: isolateHistory.of('full'),
   })
-  view.dispatch({ changes: change, effects: setTimingSegments.of(settings), annotations: isolateHistory.of('full') })
 }
 
 function saveShotCamera(camera?: ShotCameraSettings) {

@@ -16,7 +16,8 @@ import { normalizeShotTimeSettings } from './precisionTiming'
 import { migrateBracketComments, migrateLegacyFirstFrame } from './firstFrame'
 import { initializeSharedCharacters } from './sharedCharacters'
 import { normalizeSceneAssets, preparedSceneAssets } from './sceneAssets'
-import { analyzeTimingRange, reconcileTimingSegments } from './timing'
+import { analyzeTimingRange, reconcileTimingSegments, resolveTimingSegments } from './timing'
+import { editDialogueNotes } from './dialogueNotes'
 import { activeShotVersion, primaryShotDetail, selectShotVersion, shotDetailFields, shotDetails } from './shotVersions'
 import type {
   AppState,
@@ -351,6 +352,7 @@ export function normalizePreparation(value: unknown, legacyComments = false): Sc
     asset.note = normalizeOutfitName(asset.note)
     for (const outfit of asset.outfits) outfit.note = normalizeOutfitName(outfit.note)
   }
+  const timingNames = batch.characters.map(character => character.name)
   batch.episodes.forEach((ep) => {
     ep.issues ??= []
     if (ep.scenes !== undefined) ep.scenes = normalizeSceneAssets(ep.scenes)
@@ -361,6 +363,14 @@ export function normalizePreparation(value: unknown, legacyComments = false): Sc
         if (legacyComments && typeof shot.text === 'string') shot.text = migrateBracketComments(shot.text)
         if (shot.precisionTiming || shot.timingDisplay) Object.assign(shot, normalizeShotTimeSettings(shot, shot.precisionTiming))
         migrateLegacyFirstFrame(shot)
+        const segments = resolveTimingSegments(shot.text, timingNames, shot.timingSegments, shot.inlineBlocks)
+        const notes = editDialogueNotes(shot, timingNames, segments, segment => segment.dialogueNotes)
+        if (notes) {
+          shot.text = notes.text
+          shot.inlineBlocks = notes.inlineBlocks
+          shot.precisionTiming = notes.precisionTiming
+          shot.timingSegments = notes.timingSegments
+        }
       }
       u.issues ??= []
       if (typeof u.initialNumber !== 'string' || !/^\d+-\d+$/.test(u.initialNumber)) u.initialNumber = `${ep.number}-${u.unitNumber}`

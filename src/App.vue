@@ -328,6 +328,8 @@
                     <span class="shot-order">{{ order }}</span>
                     <span class="shot-number">{{ formatShotNumber(episode, index) }}{{ shotDetailSuffix(shot) }}{{ linkedCurrentShotIds.has(shot.id) ? '（衔接中）' : '' }}</span>
                   </span>
+                  <el-button v-if="isShotMounted(shot.id) && !isShotCollapsed(shot)" class="title-copy-button" :icon="AddIcon"
+                    text type="primary" title="添加版本" aria-label="添加版本" @click="addShotVersion(shot, $event)" />
                 </div>
                 <div v-if="isShotMounted(shot.id)" class="shot-tools">
                   <el-button class="shot-completion-button" :icon="CheckCorrectIcon" type="primary" size="small" text :bg="shot.status === 'complete'"
@@ -374,7 +376,6 @@
                       />
                       <div class="script-title-actions">
                         <el-button class="title-copy-button" :icon="Search" text type="primary" title="识别角色" aria-label="识别角色" @click="detectShotCharacters(shot)" />
-                        <el-button class="title-copy-button" :icon="AddIcon" text type="primary" title="添加版本" aria-label="添加版本" @click="addShotVersion(shot, $event)" />
                         <el-button
                           type="primary"
                           text
@@ -387,13 +388,6 @@
                       </div>
                     </div>
                     <div class="script-title-stats" role="group" aria-label="分镜时长">
-                      <el-button class="shot-precision-toggle" :icon="PrecisionTimingIcon" text
-                        :type="shot.timingDisplay === 'precise' ? 'primary' : 'default'"
-                        :aria-pressed="shot.timingDisplay === 'precise'"
-                        :aria-label="shot.timingDisplay === 'precise' ? '切换到普通模式' : '切换到精准模式'"
-                        :title="shot.timingDisplay === 'precise' ? '精准模式 · 切换到普通模式' : '普通模式 · 切换到精准模式'"
-                        @click="shot.timingDisplay = shot.timingDisplay === 'precise' ? 'ordinary' : 'precise'" />
-                      <el-divider direction="vertical" />
                       <el-dropdown trigger="click" @command="shot.thirtySecondMode = $event === 'SD2.5'" @dblclick.stop>
                         <el-button
                           class="shot-mode-trigger"
@@ -403,7 +397,7 @@
                           title="点击切换模式；右键应用到本集每条分镜的当前版本"
                           @contextmenu.prevent.stop="toggleEpisodeThirtySecondModeFromShot(shot)"
                         >
-                          {{ (shotDisplay(shot).timing.value.requestedTenths / 10).toFixed(1) }}S
+                          <ShotDurationBadge :tenths="shotDisplay(shot).timing.value.requestedTenths" />
                         </el-button>
                         <template #dropdown>
                           <el-dropdown-menu>
@@ -651,6 +645,10 @@
                         aria-label="复制完整提示词"
                         @click="copyPrompt(shot)"
                       />
+                      <el-button type="primary" text :bg="shot.timingDisplay === 'precise'"
+                        :aria-pressed="shot.timingDisplay === 'precise'"
+                        :title="shot.timingDisplay === 'precise' ? '隐藏镜头秒数' : '显示镜头秒数'"
+                        @click="shot.timingDisplay = shot.timingDisplay === 'precise' ? 'ordinary' : 'precise'">秒数</el-button>
                     </span>
                     <el-button
                       type="primary"
@@ -1334,7 +1332,7 @@ import EpisodeSplitNumberCell from './components/EpisodeSplitNumberCell.vue'
 import { activePromptProfile, cloneGlobalConfig, mergeGlobalConfigs, normalizeGlobalConfigSnapshot, normalizeReferenceMode } from './config'
 import { resolveShotColors } from './shotAppearance'
 import { ElMessageBox, type CascaderValue, type DropdownInstance } from 'element-plus'
-import { AddIcon, ArrowDown, Check, CheckCorrectIcon, CircleCheckFilled, CloseBold, Coin, CopyDocument, DataAnalysis, DataLine, Delete, DialogueTabIcon, Download, Grape, Location, MainCharacter, ScriptAnalysisIcon, Microphone, Moon, MoreFilled, Mute, Notebook, NextEpisodeUnit, OverwriteIcon, Position, PositionReference, PrecisionTimingIcon, PreviousEpisodeUnit, Search, Setting, Sort, Star, Sunny, Switch, Upload, User, WarningFilled, WriteIcon } from './icons'
+import { AddIcon, ArrowDown, Check, CheckCorrectIcon, CircleCheckFilled, CloseBold, Coin, CopyDocument, DataAnalysis, DataLine, Delete, DialogueTabIcon, Download, Grape, Location, MainCharacter, ScriptAnalysisIcon, Microphone, Moon, MoreFilled, Mute, Notebook, NextEpisodeUnit, OverwriteIcon, Position, PositionReference, PreviousEpisodeUnit, Search, Setting, Sort, Star, Sunny, Switch, Upload, User, WarningFilled, WriteIcon } from './icons'
 import { extractDialogueText, replaceDialogueText } from './dialogue'
 import { normalizeSplitScriptText, organizeScriptText, splitBatchShotText, type BatchShotSegment } from './episodeScript'
 import { clearInteriorEpisodeContacts, contactEditableEpisodeIds, renameEpisodeContacts } from './episodeContacts'
@@ -1397,6 +1395,7 @@ import { DeleteCharacterIcon, HomeBackIcon, GoStart, GoEnd, OutfitDescriptionIco
 import { ProjectFolder, ProjectFolderFilled, ArchiveFolder, HistoryFolder, HistoryFolderFilled, MoreOneIcon } from './icons'
 import MaterialCard from './components/MaterialCard.vue'
 import ShotOverwriteMenu from './components/ShotOverwriteMenu.vue'
+import ShotDurationBadge from './components/ShotDurationBadge.vue'
 import ShotTextEditor from './components/ShotTextEditor.vue'
 import UiEmoji from './components/UiEmoji.vue'
 import CharacterAddMenu from './components/CharacterAddMenu.vue'
@@ -1755,7 +1754,7 @@ function materialReferencesForShot(shot: Shot) {
       const next = [...new Set(shotDetails(shot).flatMap(detail => {
         const { detailText, timingText } = parseShotComments(protectLiteralShotReferences(detail.text, detail.inlineBlocks))
         const names = bracketMaterialReferences(detailText)
-        if (detail.firstFrameMode && !timingText.slice(0, firstFrameBodyStart(timingText, detail.precisionTiming)).trim()) {
+        if (!shot.usePositionReference && detail.firstFrameMode && !timingText.slice(0, firstFrameBodyStart(timingText, detail.precisionTiming)).trim()) {
           const scene = firstFrameSceneReference(shot)
           if (scene) names.unshift(scene)
         }
@@ -3981,7 +3980,7 @@ function hasModifiedShots(episode: Episode) {
     || shot.characters.length > 0
     || shot.timingSegments.some((segment) => (
       segment.kind === 'dialogue'
-        ? segment.speechRate !== 'medium' || segment.showSpeechRate === false || segment.durationTenths !== undefined
+        ? segment.speechRate !== 'medium' || segment.durationTenths !== undefined
           || segment.toneText !== undefined || Boolean(segment.tonePresets?.length) || Boolean(segment.voiceCharacterId)
         : segment.shotCount !== 1 || segment.secondsPerShot !== 2
     ))
@@ -5046,11 +5045,13 @@ function copyPromptFromShotBlank(event: MouseEvent, shot: Shot) {
   }
 
   event.preventDefault()
-  void copyPrompt(shot)
+  const duration = Math.max(4, Math.ceil(shotDisplay(shot).timing.value.totalTenths / 10))
+  const text = `---\ntitle:${shotCopyLabel(shot)}\nduration:${duration}\n---\n${promptFor(shot)}`
+  void copyPrompt(shot, text)
 }
 
-async function copyPrompt(shot: Shot) {
-  const copied = await copyText(promptFor(shot))
+async function copyPrompt(shot: Shot, text = promptFor(shot)) {
+  const copied = await copyText(text)
 
   if (copied) {
     const status = promptPreviewStatus(shot)
@@ -5312,7 +5313,10 @@ function applyImportBatches(batches: ImportBatch[], importMode: ImportMode, stat
       batch.legacyComments,
     )
     const groupIdMap = new Map(importedGroups.map((group) => [group.sourceId, group.group.id]))
-    const importedEpisodes = batch.episodes.map((episode) => normalizeImportedEpisode(episode, groupIdMap, batch.legacyComments))
+    const importedEpisodes = batch.episodes.map((episode) => {
+      const group = importedGroups.find(item => item.sourceId === episode.groupId)?.group
+      return normalizeImportedEpisode(episode, groupIdMap, batch.legacyComments, group?.characters ?? normalizeCharacterAssets(episode.characters))
+    })
     const episodeIds = new Map(batch.episodes.map((episode, index) => [episode.id, importedEpisodes[index].id]))
     for (const group of importedGroups) remapPreparation(group.group.preparation, episodeIds, importedEpisodes)
     for (const episode of importedEpisodes) remapPreparation(episode.preparation, episodeIds, importedEpisodes)
@@ -5548,7 +5552,6 @@ function episodeComparableSignature(episode: Episode, contactPerson: string, spl
               kind: segment.kind,
               sourceText: segment.sourceText,
               speechRate: segment.speechRate,
-              showSpeechRate: segment.showSpeechRate,
               toneText: segment.toneText,
               tonePresets: segment.tonePresets,
               voiceCharacter: assets.find(asset => asset.id === segment.voiceCharacterId)?.name,
@@ -5660,7 +5663,7 @@ function normalizeImportedEpisodeGroups(
     .filter((group): group is { sourceId: string; group: EpisodeGroup } => Boolean(group))
 }
 
-function normalizeImportedEpisode(episode: Episode, groupIdMap: Map<string, string>, legacyComments: boolean): Episode {
+function normalizeImportedEpisode(episode: Episode, groupIdMap: Map<string, string>, legacyComments: boolean, timingAssets: CharacterAsset[]): Episode {
   const scenes = normalizeSceneAssets(episode.scenes)
   const shots = Array.isArray(episode.shots) ? episode.shots : []
   const groupId = typeof episode.groupId === 'string' ? groupIdMap.get(episode.groupId) ?? null : null
@@ -5668,7 +5671,7 @@ function normalizeImportedEpisode(episode: Episode, groupIdMap: Map<string, stri
     const characters = Array.isArray(shot.characters)
       ? shot.characters.map((character) => ({ ...character, id: createId('character') }))
       : []
-    const timingNames = [...normalizeCharacterAssets(episode.characters).map(character => character.name), ...characters.map(character => character.name)]
+    const timingNames = [...timingAssets.map(character => character.name), ...characters.map(character => character.name)]
 
     const normalized = stripLegacyShotConnections({
       ...createShot(),

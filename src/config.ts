@@ -4,7 +4,8 @@ import { mergeContactPersonOptions } from './episodeContacts'
 import { migrateBracketComments } from './firstFrame'
 import { normalizeShotTimeSettings } from './precisionTiming'
 import { normalizeShotColors } from './shotAppearance'
-import { normalizeTimingSegments } from './timing'
+import { normalizeTimingSegments, resolveTimingSegments } from './timing'
+import { editDialogueNotes } from './dialogueNotes'
 import { SHOT_CAMERA_GROUPS, type ContactPersonOption, type DialogueReplacementRule, type EnsembleAppearanceTemplate, type GlobalConfig, type PromptProfile, type ReferenceMode, type ReviewNotePrefixOption, type ShotCameraPreset, type ShotCameraSettings, type ShotPreset } from './types'
 
 const RUNTIME_CONFIG_SCHEMA_VERSION = 1
@@ -439,9 +440,13 @@ function normalizeShotPresets(value: unknown, legacyComments: boolean): ShotPres
     const content = legacyComments ? migrateBracketComments(text) : text
     const { precisionTiming } = normalizeShotTimeSettings({ text: content, firstFrameMode: false, timingDisplay: 'precise' }, item.precisionTiming)
     const timingSegments = normalizeTimingSegments(item.timingSegments)
-    presets.push({ id, title, content,
-      ...(precisionTiming?.length ? { precisionTiming } : {}),
-      ...(timingSegments.length ? { timingSegments } : {}),
+    const notes = editDialogueNotes({ text: content, precisionTiming, timingSegments }, [],
+      resolveTimingSegments(content, [], timingSegments), segment => segment.dialogueNotes)
+    const durations = notes?.precisionTiming ?? precisionTiming
+    const settings = notes?.timingSegments ?? timingSegments
+    presets.push({ id, title, content: notes?.text ?? content,
+      ...(durations?.length ? { precisionTiming: durations } : {}),
+      ...(settings.length ? { timingSegments: settings } : {}),
     })
   }
   return new Set(presets.map(preset => preset.id)).size === presets.length ? presets : null

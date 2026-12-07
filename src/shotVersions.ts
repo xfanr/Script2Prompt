@@ -1,7 +1,8 @@
 import { migrateBracketComments, migrateLegacyFirstFrame } from './firstFrame'
 import { normalizeShotTimeSettings } from './precisionTiming'
 import { normalizeShotInlineBlocks } from './shotBlocks'
-import { identifyLegacyShotBlocks, reconcileTimingSegments } from './timing'
+import { identifyLegacyShotBlocks } from './timing'
+import { normalizeDialogueNotes } from './dialogueNotes'
 import type { Shot, ShotDetail, ShotDetailVersion } from './types'
 
 export function activeShotVersion(shot: Shot) {
@@ -61,6 +62,6 @@ export function normalizeShotDetails(shot: Shot, timingNames: string[], legacyCo
       : normalizeShotInlineBlocks(detail.inlineBlocks, detail.text)
     Object.assign(detail, normalizeShotTimeSettings(detail, detail.precisionTiming))
     migrateLegacyFirstFrame(detail)
-    detail.timingSegments = reconcileTimingSegments(detail.text, timingNames, detail.timingSegments, detail.inlineBlocks)
+    Object.assign(detail, normalizeDialogueNotes(detail, timingNames))
   }
 }
