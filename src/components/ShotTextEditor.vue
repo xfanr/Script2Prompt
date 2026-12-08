@@ -123,7 +123,10 @@ function mapTimeBlocks(blocks: ShotTimeBlock[], changes: ChangeDesc, before: Tex
   const next: ShotTimeBlock[] = []
   for (const block of blocks) {
     const line = before.lineAt(block.lineStart)
-    if (erased.some(change => change.from <= line.from && line.to <= change.to)) continue
+    if (erased.some(change => {
+      const joinsFollowingLine = block.keepOnEmpty && !block.hidden && change.from === line.to && change.to === line.to + 1
+      return change.from <= line.from && line.to <= change.to && !joinsFollowingLine
+    })) continue
     const target = after.lineAt(changes.mapPos(block.lineStart, 1))
     if (occupied.has(target.from) || before.lineAt(inverse.mapPos(target.from, 1)).from < line.from) continue
     // A merged line keeps the setting of its original first line.
@@ -146,10 +149,10 @@ import { createId } from '../defaults'
 import { editDialogueNotes } from '../dialogueNotes'
 import ShotBlockActions from './ShotBlockActions.vue'
 import { firstFrameBodyStart, parseShotComments } from '../firstFrame'
-import { shotCameraLabel, shotHeadingLabel, type ShotTiming, type ShotTimingRow } from '../precisionTiming'
+import { shotTimingLabel, type ShotTiming, type ShotTimingRow } from '../precisionTiming'
 import { shotTextTokens, type ShotTextCharacter, type ShotTextToken } from '../shotTextTokens'
 import { resolveTimingSegments, type ResolvedTimingSegment } from '../timing'
-import { SHOT_CAMERA_GROUPS, type CharacterAsset, type ShotCameraPreset, type ShotCameraSettings, type ShotPreset } from '../types'
+import { SHOT_CAMERA_GROUPS, type CharacterAsset, type ShotCameraPreset, type ShotCameraSettings, type ShotDetail, type ShotPreset } from '../types'
 import { uiEmojiSources } from '../uiEmoji'
 import UiEmoji from './UiEmoji.vue'
 import ShotLineTimingFields from './ShotLineTimingFields.vue'
@@ -165,7 +168,7 @@ const props = defineProps<{
   precisionTiming?: ShotTimeBlock[]
   timing: ShotTiming
   voices: Pick<CharacterAsset, 'id' | 'name' | 'isMain'>[]
-  timingDisplay: 'ordinary' | 'precise'
+  timingDisplay: NonNullable<ShotDetail['timingDisplay']>
   shotPresets: ShotPreset[]
   cameraPresets: ShotCameraPreset[]
   referenceChoices?: () => string[]
@@ -288,12 +291,10 @@ class PrecisionWidget extends WidgetType {
     readonly lineStart: number | null,
     readonly label: string,
     readonly selected: boolean,
-    readonly camera: string,
   ) { super() }
 
   eq(other: PrecisionWidget) {
     return this.lineStart === other.lineStart && this.label === other.label && this.selected === other.selected
-      && this.camera === other.camera
   }
 
   toDOM() {
@@ -316,9 +317,7 @@ class PrecisionWidget extends WidgetType {
     const heading = document.createElement('span')
     heading.className = 'precision-timing-heading'
     heading.append(icon, document.createElement('span'))
-    const camera = document.createElement('span')
-    camera.className = 'precision-timing-camera'
-    element.append(heading, camera)
+    element.append(heading)
     const row = document.createElement('div')
     row.className = 'precision-timing-row'
     row.append(element)
@@ -334,9 +333,6 @@ class PrecisionWidget extends WidgetType {
     if (editable) element.dataset.precisionLine = String(this.lineStart)
     element.setAttribute('aria-label', `${editable ? '镜头块' : '首帧镜头块'} ${this.label}`.trim())
     element.firstElementChild!.lastElementChild!.textContent = this.label
-    const camera = element.lastElementChild as HTMLElement
-    camera.textContent = this.camera
-    camera.hidden = !this.camera
     return true
   }
 }
@@ -353,16 +349,16 @@ function makeDecorations(input: TokenSource, state: EditorState) {
   const precise = input.timingDisplay === 'precise'
   const durations = input.precision.map(row => {
     const selected = input.activePrecisionLine === row.lineStart || state.selection.ranges.some(range =>
-      range.from <= row.position && row.position < range.to)
-    const label = shotHeadingLabel({ number: row.number, startTenths: row.requestedStartTenths, tenths: row.requestedTenths }, precise)
+      range.from < row.lineStart && row.lineStart < range.to)
+    const label = shotTimingLabel({ startTenths: row.requestedStartTenths, tenths: row.requestedTenths, camera: row.camera }, precise)
     return Decoration.widget({
-      widget: new PrecisionWidget(row.lineStart, label, selected, shotCameraLabel(row.camera)), side: -1, block: true,
+      widget: new PrecisionWidget(row.lineStart, label, selected), side: -1, block: true,
     }).range(row.lineStart)
   })
   if (input.firstFrame) {
-    const label = shotHeadingLabel(input.firstFrame, precise) + (precise ? ' · 首帧' : '首帧')
+    const label = shotTimingLabel({ ...input.firstFrame, camera: { scale: '远景' } }, precise)
     durations.push(Decoration.widget({
-      widget: new PrecisionWidget(null, label, false, '远景。'), side: -1, block: true,
+      widget: new PrecisionWidget(null, label, false), side: -1, block: true,
     }).range(0))
   }
   return { input, decorations: Decoration.set([...marks, ...tokens, ...durations], true), atomic: Decoration.set(tokens, true) }
@@ -442,32 +438,27 @@ onMounted(() => {
       session ? historyField.init(() => session.history) : [],
       decorated, inlineBlocks, timeBlocks, timingSettings, blockHistory, history(), drawSelection(), textSelection, EditorView.lineWrapping, EditorState.tabSize.of(4),
       EditorState.transactionExtender.of(transaction => {
-        if (!transaction.docChanged || !transaction.isUserEvent('input') || transaction.effects.some(effect => effect.is(setPrecision))) return null
+        if (!transaction.docChanged || !transaction.isUserEvent('delete') || transaction.effects.some(effect => effect.is(setPrecision))) return null
         const before = transaction.startState.doc
         const after = transaction.newDoc
-        const hidden = new Set<number>()
-        transaction.changes.iterChanges((from, to, start, end, inserted) => {
+        const retained = new Map<number, ShotTimeBlock>()
+        const previous = transaction.startState.field(timeBlocks)
+        transaction.changes.iterChangedRanges((from, to, start, end) => {
+          if (from === to || start !== end) return
           const line = before.lineAt(from)
-          if (to > line.to) return
-          const input = inserted.toString()
-          if (!props.presetEditor && !line.text.trim() && input.trim()) {
-            const last = after.lineAt(end).number
-            for (let number = after.lineAt(start).number; number <= last; number++) {
-              const insertedLine = after.line(number)
-              if (insertedLine.text.trim()) hidden.add(insertedLine.from)
-            }
-            return
-          }
-          const split = inserted.lines > 1
-          if (split ? input.trim() : !/^\s*[@＠]/u.test(input)) return
-          const left = before.sliceString(line.from, from).trim()
-          const right = before.sliceString(to, line.to).trim()
-          if (split ? left && right : !left && !right) hidden.add(after.lineAt(end).from)
+          const row = transaction.startState.field(decorated).input.precision.find(row => row.lineStart === line.from)
+          if (!row) return
+          const target = after.lineAt(start)
+          const empty = !target.text.trim()
+          if (to > line.to ? from > row.position : !empty) return
+          const existing = previous.find(block => block.lineStart === line.from)
+          if (!existing) return
+          retained.set(target.from, { ...existing, lineStart: target.from, keepOnEmpty: empty ? true : existing.keepOnEmpty })
         })
-        if (!hidden.size) return null
-        const next = transaction.state.field(timeBlocks).map(block => hidden.delete(block.lineStart) ? { ...block, hidden: true as const } : block)
-        for (const lineStart of hidden) next.push({ lineStart, hidden: true })
-        return { effects: setPrecision.of(next.sort((a, b) => a.lineStart - b.lineStart)) }
+        if (!retained.size) return null
+        const next = new Map(transaction.state.field(timeBlocks).map(block => [block.lineStart, block]))
+        for (const [lineStart, block] of retained) next.set(lineStart, block)
+        return { effects: setPrecision.of([...next.values()].sort((a, b) => a.lineStart - b.lineStart)) }
       }),
       EditorState.transactionExtender.of(transaction => {
         if (!transaction.docChanged || transaction.effects.some(effect => effect.is(setTimingSegments))) return null
@@ -501,11 +492,13 @@ onMounted(() => {
           config.kind === 'dialogue' && changed.has(config.id) ? { ...config, toneText: undefined } : config)) } : null
       }),
       EditorView.contentAttributes.of({ 'aria-label': props.presetEditor ? '预设片段正文' : '分镜正文', spellcheck: 'false' }),
-      placeholder(props.presetEditor ? '输入预设正文，点击行首镜头块设置镜头与时长。' : '输入或粘贴分镜正文，建议控制在 40～120 字。点击“识别”可匹配本集角色。'),
+      placeholder(props.presetEditor ? '输入预设正文，在行首输入 @ 可添加镜头块。' : '输入或粘贴分镜正文，建议控制在 40～120 字。点击“识别”可匹配本集角色。'),
       keymap.of([{ key: 'Backspace', run: view => {
         const { ranges, main } = view.state.selection
         if (ranges.length !== 1 || !main.empty) return false
-        const row = view.state.field(decorated).input.precision.find(row => row.position === main.head || row.lineStart === main.head)
+        const line = view.state.doc.lineAt(main.head)
+        if (main.head !== 0 && line.text.trim()) return false
+        const row = view.state.field(decorated).input.precision.find(row => row.lineStart === line.from)
         if (!row) return false
         removeTimeBlock(row.lineStart)
         return true
@@ -667,7 +660,7 @@ function savePrecision(edited: ResolvedTimingSegment[], extras: ShotTimingRow['e
   const overrides = view.state.field(timeBlocks).flatMap(block => {
     if (block.lineStart < lineStart || block.lineStart > end) return [block]
     const tenths = extraByLine.get(block.lineStart)
-    return block.hidden || tenths || block.camera ? [{ ...block, tenths: tenths || undefined }] : []
+    return [{ ...block, tenths: tenths || undefined }]
   })
   view.dispatch({
     effects: [setTimingSegments.of(settings), setBlocks.of(inline), setPrecision.of(overrides)],
@@ -699,7 +692,7 @@ function saveShotCamera(camera?: ShotCameraSettings) {
   const current = overrides.find(block => block.lineStart === row.lineStart)
   if (camera?.text === current?.camera?.text && SHOT_CAMERA_GROUPS.every(({ key }) => camera?.[key] === current?.camera?.[key])) return
   const next = overrides.filter(block => block.lineStart !== row.lineStart)
-  if (camera || current?.tenths !== undefined) next.push({ ...current, lineStart: row.lineStart, camera })
+  next.push({ ...current, lineStart: row.lineStart, camera })
   view.dispatch({ effects: setPrecision.of(next.sort((a, b) => a.lineStart - b.lineStart)), annotations: isolateHistory.of('full') })
 }
 
@@ -732,11 +725,12 @@ function openInsertion(view: EditorView, from: number, to: number) {
   const { doc } = view.state
   const line = doc.lineAt(from)
   const overrides = view.state.field(timeBlocks)
-  const hidden = overrides.some(block => block.lineStart === line.from && block.hidden)
-  const blankLine = !doc.sliceString(line.from, from).trim() && !doc.sliceString(to, line.to).trim()
-  const comments = hidden || blankLine ? parseShotComments(doc.toString()) : undefined
+  const marked = overrides.some(block => block.lineStart === line.from && !block.hidden)
+  const atLineStart = !doc.sliceString(line.from, from).trim()
+  const blankLine = atLineStart && !doc.sliceString(to, line.to).trim()
+  const comments = !marked || blankLine ? parseShotComments(doc.toString()) : undefined
   const insideComment = comments?.ranges.some(range => range.start < to && range.end > from)
-  const canAddTime = hidden && !insideComment && (!props.firstFrameMode || line.from !== 0)
+  const canAddTime = atLineStart && !marked && !insideComment && (!props.firstFrameMode || line.from !== 0)
   if (props.presetEditor && !canAddTime) return
   const coordinates = view.coordsAtPos(to)
   if (!coordinates) return
@@ -769,10 +763,17 @@ function insertPreset(preset: ShotPreset) {
   blocks.push({ kind: 'preset-timing', from: range.from, to: range.from + text.length })
   blocks.sort((a, b) => a.from - b.from)
 
-  const otherDurations = view.state.field(timeBlocks).filter(block => block.lineStart !== range.from)
+  const previousDurations = view.state.field(timeBlocks)
+  const existing = previousDurations.find(block => block.lineStart === range.from)
+  const firstPresetBlock = preset.precisionTiming?.find(block => block.lineStart === 0)
+  const otherDurations = previousDurations.filter(block => block.lineStart !== range.from)
   const durations = mapTimeBlocks(otherDurations, changes, doc, after)
-    .concat((preset.precisionTiming ?? []).map(block => ({ ...block, lineStart: range.from + block.lineStart, camera: block.camera && { ...block.camera } })))
-    .sort((a, b) => a.lineStart - b.lineStart)
+  if (existing) durations.push({ ...existing, tenths: firstPresetBlock?.tenths ?? existing.tenths, camera: firstPresetBlock?.camera ?? existing.camera })
+  for (const block of preset.precisionTiming ?? []) {
+    if (block.tenths !== undefined && (block.lineStart !== 0 || !existing))
+      durations.push({ lineStart: range.from + block.lineStart, tenths: block.tenths, hidden: true })
+  }
+  durations.sort((a, b) => a.lineStart - b.lineStart)
 
   // Position matching keeps repeated text from borrowing another occurrence's settings.
   const byStart = new Map(segments.value.filter(piece => piece.start < range.from || piece.start >= range.to)
@@ -795,10 +796,12 @@ function startPrecision() {
   const view = editor!
   const { from, to, timeLineStart } = insertion.value!
   const changes = view.state.changes({ from, to })
-  const overrides = view.state.field(timeBlocks).flatMap(block => {
-    if (block.lineStart !== timeLineStart) return [block]
-    return block.tenths === undefined && !block.camera ? [] : [{ ...block, hidden: undefined }]
-  })
+  const lineStart = timeLineStart!
+  const previous = view.state.field(timeBlocks)
+  const existing = previous.find(block => block.lineStart === lineStart)
+  const overrides: ShotTimeBlock[] = [...previous.filter(block => block.lineStart !== lineStart),
+    { ...existing, lineStart, hidden: undefined, keepOnEmpty: true }]
+  overrides.sort((a, b) => a.lineStart - b.lineStart)
   view.dispatch({ changes, effects: setPrecision.of(overrides).map(changes)!, annotations: isolateHistory.of('full') })
   closeToken(true)
 }

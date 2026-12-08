@@ -1,14 +1,13 @@
 import { FIRST_FRAME_SECONDS, firstFrameBodyStart, parseShotComments } from './firstFrame'
 import { analyzeDialogueTiming, dialogueCueNotes, resolveTimingSegments, type DialogueVoiceCue, type ResolvedTimingSegment } from './timing'
 import { SHOT_CAMERA_GROUPS } from './types'
-import type { Shot, ShotCameraSettings, ShotTimeBlock, ShotTimingSegment } from './types'
+import type { Shot, ShotCameraSettings, ShotDetail, ShotTimeBlock, ShotTimingSegment } from './types'
 
-export const FIRST_FRAME_TIMING = { number: 1, startTenths: 0, tenths: FIRST_FRAME_SECONDS * 10 }
+export const FIRST_FRAME_TIMING = { startTenths: 0, tenths: FIRST_FRAME_SECONDS * 10 }
 
-type TimingSource = Pick<Shot, 'text' | 'inlineBlocks' | 'firstFrameMode' | 'precisionTiming' | 'timingDisplay' | 'thirtySecondMode' | 'timingSegments'>
+type TimingSource = Pick<Shot, 'text' | 'inlineBlocks' | 'firstFrameMode' | 'precisionTiming' | 'timingDisplay' | 'timingBlocks' | 'thirtySecondMode' | 'timingSegments'>
 
 export interface ShotTimingRow {
-  number: number
   lineStart: number
   end: number
   position: number
@@ -43,24 +42,20 @@ export function rowDuration(segments: ResolvedTimingSegment[], extras: ShotTimin
   return segments.reduce((sum, piece) => sum + segmentTenths(piece.config), extras.reduce((sum, extra) => sum + extra.tenths, 0))
 }
 
-function bodyLines(timingText: string, from = 0) {
+function bodyLines(timingText: string, from = 0, keptEmpty?: ReadonlySet<number>) {
   let offset = from
   return timingText.slice(from).split('\n').flatMap(line => {
     const start = offset
     const end = start + line.length
     offset = end + 1
     const position = line.search(/\S/u)
-    return position < 0 ? [] : [{ start, end, position: start + position }]
+    return position < 0 && !keptEmpty?.has(start) ? [] : [{ start, end, position: start + Math.max(0, position) }]
   })
 }
 
 function timingRows(shot: TimingSource, lines: ReturnType<typeof bodyLines>, segments: ResolvedTimingSegment[]) {
   const overrides = new Map(shot.precisionTiming?.map(block => [block.lineStart, block]))
-  const presets = shot.inlineBlocks?.filter(block => block.kind === 'preset-timing') ?? []
-  let presetIndex = 0
-  let previousPreset: typeof presets[number] | undefined
   let cursor = 0
-  let number = Number(shot.firstFrameMode)
   const rows: ShotTimingRow[] = []
   for (const { start, end, position } of lines) {
     while (segments[cursor]?.start < start) cursor += 1
@@ -79,22 +74,19 @@ function timingRows(shot: TimingSource, lines: ReturnType<typeof bodyLines>, seg
       } : piece)
       extraTenths = 0
     }
-    const hidden = override?.hidden === true
+    const hidden = !override || override.hidden === true
     const previous = rows.at(-1)
     const extras = extraTenths ? [{ lineStart: start, tenths: extraTenths }] : []
-    while (presets[presetIndex]?.to <= start) presetIndex += 1
-    const preset = presets[presetIndex]?.from < end ? presets[presetIndex] : undefined
-    if (hidden && previous && preset === previousPreset) {
+    if (hidden && previous) {
       previous.end = end
       previous.segments.push(...pieces)
       previous.extras.push(...extras)
     } else {
       rows.push({
-        number: hidden ? 0 : ++number, lineStart: start, end, position, hidden, camera: override?.camera,
+        lineStart: start, end, position, hidden, camera: override?.camera,
         segments: pieces, extras, requestedTenths: 0, requestedStartTenths: 0, startTenths: 0, tenths: 0,
       })
     }
-    previousPreset = preset
   }
   for (const row of rows) row.requestedTenths = rowDuration(row.segments, row.extras)
   return rows
@@ -126,7 +118,9 @@ function fitShotTiming(rows: ShotTimingRow[], firstFrameMode: boolean, thirtySec
 export function outputShotTiming(shot: TimingSource & Pick<Shot, 'characters'>, segments = resolveTimingSegments(shot.text, shot.characters.map(character => character.name), shot.timingSegments, shot.inlineBlocks)) {
   const { timingText } = parseShotComments(shot.text)
   const bodyStart = shot.firstFrameMode ? firstFrameBodyStart(timingText, shot.precisionTiming) : 0
-  return { ...fitShotTiming(timingRows(shot, bodyLines(timingText, bodyStart), segments), shot.firstFrameMode, shot.thirtySecondMode), bodyStart }
+  const keptEmpty = new Set(shot.precisionTiming?.flatMap(block => block.keepOnEmpty && !block.hidden
+    && (!shot.firstFrameMode || block.lineStart !== 0) ? [block.lineStart] : []))
+  return { ...fitShotTiming(timingRows(shot, bodyLines(timingText, bodyStart, keptEmpty), segments), shot.firstFrameMode, shot.thirtySecondMode), bodyStart }
 }
 
 export type ShotTiming = ReturnType<typeof outputShotTiming>
@@ -135,14 +129,19 @@ export function shotCameraParts(camera?: ShotCameraSettings) {
   return camera ? [...SHOT_CAMERA_GROUPS.map(group => camera[group.key]), camera.text].filter((part): part is string => Boolean(part)) : []
 }
 
-export function shotCameraLabel(camera?: ShotCameraSettings) {
-  const text = shotCameraParts(camera).join('，').replace(/[，、。,.]+$/u, '')
+function shotCameraLabel(camera?: ShotCameraSettings) {
+  const text = shotCameraParts(camera).join('｜').replace(/[，、。,.｜]+$/u, '')
   return text ? `${text}。` : ''
 }
 
-export function shotHeadingLabel({ number, startTenths, tenths }: Pick<ShotTimingRow, 'number' | 'startTenths' | 'tenths'>, precise = true) {
-  const timestamp = precise ? `${startTenths / 10}-${(startTenths + tenths) / 10}秒` : ''
-  return `镜头${number}：${timestamp}`
+export function shotTimingLabel(
+  { startTenths, tenths, camera }: Pick<ShotTimingRow, 'startTenths' | 'tenths' | 'camera'>,
+  precise: boolean,
+) {
+  const settings = shotCameraLabel(camera)
+  if (!precise) return settings
+  const timestamp = `${startTenths / 10}-${(startTenths + tenths) / 10}秒`
+  return settings ? `${timestamp}：${settings}` : timestamp
 }
 
 export function annotateShotTiming(
@@ -151,17 +150,24 @@ export function annotateShotTiming(
   bodyStart = 0,
 ) {
   let start = bodyStart
+  let hasPreviousShot = false
   const parts: string[] = []
   const labels: string[] = []
   for (const row of rows) {
+    const hasBody = Boolean(row.segments.length || text.slice(row.lineStart, row.end).trim())
     if (!row.hidden) {
-      const lineStart = Math.max(start, row.lineStart)
-      const position = text.slice(lineStart, row.position).trim() ? row.position : lineStart
-      const camera = shotCameraLabel(row.camera)
-      parts.push(text.slice(start, position), `\uE003${labels.length}\uE004`)
-      labels.push(`${shotHeadingLabel(row, precise)}\n${camera ? `${camera}\n` : ''}`)
-      start = position
+      const heading = shotTimingLabel(row, precise)
+      if (heading || hasBody) {
+        const lineStart = Math.max(start, row.lineStart)
+        const position = text.slice(lineStart, row.position).trim() ? row.position : lineStart
+        const bodyStartsHere = /^[^\S\n]*\S/u.test(text.slice(position, row.end))
+        parts.push(text.slice(start, position), `\uE003${labels.length}\uE004`)
+        labels.push(`${hasPreviousShot ? '\n' : ''}${heading}${heading && bodyStartsHere ? '\n' : ''}`)
+        start = position
+        hasPreviousShot = true
+      }
     }
+    if (hasBody) hasPreviousShot = true
     for (const segment of row.segments) {
       const { config, sourceTone, legacyTone, dialogueNotes, dialogueCueEnd, voiceCue } = segment
       if (config.kind !== 'dialogue') continue
@@ -196,19 +202,23 @@ export function annotateShotTiming(
   return { text: parts.join('') + text.slice(start), labels }
 }
 
-export function normalizeShotTimeSettings(shot: Pick<TimingSource, 'text' | 'inlineBlocks' | 'firstFrameMode' | 'timingDisplay'>, value: unknown) {
-  const explicitMode = shot.timingDisplay === 'precise' || shot.timingDisplay === 'ordinary' ? shot.timingDisplay : undefined
-  if (value == null) return { timingDisplay: explicitMode ?? 'ordinary', precisionTiming: undefined } as const
+export function normalizeShotTimeSettings(shot: Pick<TimingSource, 'text' | 'inlineBlocks' | 'firstFrameMode' | 'timingBlocks'> & { timingDisplay?: unknown }, value: unknown) {
+  const timingDisplay = shot.timingDisplay === 'hidden' ? 'hidden' : 'precise'
+  if (value == null) return { timingDisplay, precisionTiming: undefined } as const
   const legacy = value as { enabled?: unknown; overrides?: unknown } | undefined
   const records = Array.isArray(value) ? value : legacy?.overrides
   const byLine = new Map<number, ShotTimeBlock>()
   const lines = bodyLines(parseShotComments(shot.text).timingText)
   const lineStarts = new Set(lines.map(line => line.start))
   if (Array.isArray(records)) for (const entry of records) {
-    if (!entry || !lineStarts.has(entry.lineStart)) continue
+    if (!entry) continue
     const { lineStart } = entry
+    const keepOnEmpty = entry.keepOnEmpty === true && Number.isSafeInteger(lineStart) && lineStart <= shot.text.length
+      && (lineStart === 0 || shot.text[lineStart - 1] === '\n')
+    if (!lineStarts.has(lineStart) && !keepOnEmpty) continue
     const block: ShotTimeBlock = { lineStart }
     if (entry.hidden === true) block.hidden = true
+    if (keepOnEmpty) block.keepOnEmpty = true
     if (Number.isSafeInteger(entry.tenths) && entry.tenths >= 0) block.tenths = entry.tenths
     const camera: ShotCameraSettings = {}
     if (entry.camera) for (const key of [...SHOT_CAMERA_GROUPS.map(group => group.key), 'text'] as const) {
@@ -218,15 +228,84 @@ export function normalizeShotTimeSettings(shot: Pick<TimingSource, 'text' | 'inl
     if (camera.movement === '固定镜头') camera.movement = '镜头静止'
     else if (camera.movement === '跟拍拍摄') camera.movement = '跟随拍摄'
     if (Object.keys(camera).length) block.camera = camera
-    if (block.hidden || block.tenths !== undefined || block.camera) byLine.set(lineStart, block)
+    if (shot.timingBlocks || block.hidden || block.keepOnEmpty || block.tenths !== undefined || block.camera) byLine.set(lineStart, block)
   }
   const legacyGenerated = !Array.isArray(value) && legacy?.enabled === true && lines.length > 0
   const hasLegacyTimeBlocks = [...byLine.values()].some(block => block.hidden || block.tenths !== undefined)
-  const timingDisplay = explicitMode ?? (hasLegacyTimeBlocks || legacyGenerated ? 'precise' : 'ordinary')
-  if (!explicitMode && timingDisplay === 'precise') for (const line of lines) {
+  // Older saves used ordinary as the default. Keep their block data while enabling seconds.
+  const hasStoredMode = shot.timingDisplay === 'ordinary' || shot.timingDisplay === 'precise' || shot.timingDisplay === 'hidden'
+  if (!hasStoredMode && !shot.timingBlocks && (hasLegacyTimeBlocks || legacyGenerated)) for (const line of lines) {
     if (byLine.has(line.start)) continue
     const hasDialogue = shot.inlineBlocks?.some(block => block.kind === 'dialogue' && block.from >= line.start && block.to <= line.end)
     byLine.set(line.start, legacyGenerated ? { lineStart: line.start, tenths: hasDialogue ? 0 : 20 } : { lineStart: line.start, hidden: true })
   }
   return { timingDisplay, precisionTiming: byLine.size ? [...byLine.values()].sort((a, b) => a.lineStart - b.lineStart) : undefined } as const
+}
+
+export function migrateTimingBlocks(detail: Pick<ShotDetail, 'text' | 'precisionTiming' | 'timingBlocks' | 'firstFrameMode'>) {
+  if (detail.timingBlocks === 'pending' || detail.timingBlocks === 'initialized') return
+  const byLine = new Map(detail.precisionTiming?.map(block => [block.lineStart, block]))
+  const { timingText } = parseShotComments(detail.text)
+  const firstEnd = timingText.indexOf('\n')
+  const from = detail.firstFrameMode ? (firstEnd < 0 ? timingText.length : firstEnd + 1) : 0
+  for (const { start } of bodyLines(timingText, from)) {
+    if (!byLine.has(start)) byLine.set(start, { lineStart: start })
+  }
+  detail.precisionTiming = byLine.size ? [...byLine.values()].sort((a, b) => a.lineStart - b.lineStart) : undefined
+  detail.timingBlocks = detail.text.trim() || byLine.size ? 'initialized' : 'pending'
+}
+
+export function applyScriptTiming(detail: ShotDetail, previous: ShotDetail, text: string) {
+  let blocks = previous.precisionTiming ?? []
+  if (text !== previous.text && blocks.length) {
+    const linesWithOffsets = (source: string) => {
+      let offset = 0
+      return source.split('\n').map(line => {
+        const start = offset
+        offset += line.length + 1
+        return { line, start }
+      })
+    }
+    const before = linesWithOffsets(previous.text)
+    const after = linesWithOffsets(text)
+    const targets = new Map<number, number>()
+    let start = 0
+    let oldEnd = before.length
+    let newEnd = after.length
+    // Keep unchanged lines in place, and match rewrites by position when the changed span stays the same length.
+    while (start < oldEnd && start < newEnd && before[start].line === after[start].line) {
+      targets.set(before[start].start, after[start].start)
+      start++
+    }
+    while (oldEnd > start && newEnd > start && before[oldEnd - 1].line === after[newEnd - 1].line) {
+      targets.set(before[--oldEnd].start, after[--newEnd].start)
+    }
+    let beforeIndex = start
+    let afterIndex = start
+    for (let index = start; index <= oldEnd; index++) {
+      const target = index === oldEnd ? newEnd
+        : after.findIndex(({ line }, position) => position >= afterIndex && position < newEnd && line === before[index].line)
+      if (target < 0) continue
+      if (index - beforeIndex === target - afterIndex) {
+        while (beforeIndex < index) targets.set(before[beforeIndex++].start, after[afterIndex++].start)
+      }
+      if (index < oldEnd) targets.set(before[index].start, after[target].start)
+      beforeIndex = index + 1
+      afterIndex = target + 1
+    }
+    blocks = blocks.flatMap(block => {
+      const lineStart = targets.get(block.lineStart)
+      return lineStart === undefined ? [] : [{ ...block, lineStart }]
+    })
+  }
+  if (previous.timingBlocks !== 'initialized') {
+    const byLine = new Map(blocks.map(block => [block.lineStart, block]))
+    for (const { start } of bodyLines(parseShotComments(text).timingText)) {
+      if (!byLine.has(start)) byLine.set(start, { lineStart: start })
+    }
+    blocks = [...byLine.values()].sort((a, b) => a.lineStart - b.lineStart)
+  }
+  detail.text = text
+  detail.timingBlocks = 'initialized'
+  detail.precisionTiming = blocks.length ? blocks : undefined
 }

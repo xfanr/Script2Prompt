@@ -197,7 +197,7 @@ watch(() => props.row, row => {
   extras.value = row.extras.map(extra => ({ ...extra }))
 }, { immediate: true })
 const requestedTenths = computed(() => rowDuration(segments.value, extras.value))
-const actionPresets = [0, 1.5, 2, 2.5, 3].map(value => ({ value, label: String(value) }))
+const actionPresets = [0, 1, 1.5, 2, 2.5, 3, 4].map(value => ({ value, label: String(value) }))
 const speechRateOptions = (Object.keys(DIALOGUE_SPEECH_RATE_LABELS) as DialogueSpeechRate[])
   .map(value => ({ value, label: DIALOGUE_SPEECH_RATE_LABELS[value] }))
 const voiceGroups = computed(() => [

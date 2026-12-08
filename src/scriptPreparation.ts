@@ -12,7 +12,7 @@ import {
 } from './defaults'
 import { normalizeSplitScriptText, splitBatchShotText } from './episodeScript'
 import { detectCharacters } from './prompt'
-import { normalizeShotTimeSettings } from './precisionTiming'
+import { applyScriptTiming, normalizeShotTimeSettings } from './precisionTiming'
 import { migrateBracketComments, migrateLegacyFirstFrame } from './firstFrame'
 import { initializeSharedCharacters } from './sharedCharacters'
 import { normalizeSceneAssets, preparedSceneAssets } from './sceneAssets'
@@ -712,6 +712,7 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
           ...JSON.parse(JSON.stringify(draft)),
           id: previous?.id ?? draft.id,
           detailVersions: previous ? base.detailVersions : draft.detailVersions,
+          timingDisplay: previous ? base.timingDisplay : draft.timingDisplay,
           unitId: unit.id,
           unitNumber: unit.unitNumber,
         }
@@ -757,7 +758,7 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
           }
         })
         const timingNames = [...nameMap.keys(), ...shot.characters.map(c => c.name)]
-        if (!previous || base.text !== shot.text) shot.precisionTiming = undefined
+        applyScriptTiming(shot, base, shot.text)
         shot.inlineBlocks = previous && base.text === shot.text ? base.inlineBlocks ?? [] : []
         shot.timingSegments = reconcileTimingSegments(
           shot.text,

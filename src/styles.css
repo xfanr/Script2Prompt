@@ -1924,6 +1924,9 @@ h3,
 }
 
 .shot-row {
+  --shot-heading-font-size: 16px;
+  --shot-detail-label-width: calc(4 * var(--shot-heading-font-size));
+  --shot-detail-action-gap: 8px;
   position: relative;
   flex: 0 0 420px;
   height: 420px;
@@ -1957,25 +1960,23 @@ h3,
   transition: none;
 }
 
-.shot-index {
+.shot-index-area {
   display: inline-flex;
   align-items: center;
-  height: 24px;
-  margin-right: 8px;
-  gap: 8px;
-  color: var(--el-color-primary);
-  font-family: var(--font-mono);
-  font-size: 18px;
-  font-weight: 900;
-  line-height: 24px;
+  height: 32px;
+  gap: var(--shot-detail-action-gap);
+}
+
+.shot-order,
+.shot-number {
   cursor: copy;
   user-select: none;
 }
 
 .shot-order {
   display: inline-flex;
-  flex: 0 0 3ch;
-  width: 3ch;
+  flex: 0 0 var(--shot-detail-label-width);
+  min-inline-size: 0;
   align-items: center;
   justify-content: center;
   align-self: center;
@@ -1987,15 +1988,12 @@ h3,
 }
 
 .shot-number {
-  min-inline-size: 8ch;
+  color: var(--el-color-primary);
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 900;
+  line-height: 24px;
   white-space: nowrap;
-}
-
-.shot-index-area {
-  display: inline-flex;
-  align-items: center;
-  min-width: 68px;
-  height: 32px;
 }
 
 .shot-tools {
@@ -2048,7 +2046,7 @@ h3,
 .cell-title,
 .config-heading {
   margin-bottom: 10px;
-  font-size: 16px;
+  font-size: var(--shot-heading-font-size, 16px);
   font-weight: 900;
 }
 
@@ -2064,11 +2062,11 @@ h3,
   min-width: 0;
   flex: 1 1 auto;
   align-items: center;
-  gap: 8px;
+  gap: var(--shot-detail-action-gap);
 }
 
 .script-title-label {
-  flex: 0 0 auto;
+  flex: 0 0 var(--shot-detail-label-width);
   white-space: nowrap;
 }
 
@@ -2277,7 +2275,7 @@ h3,
   width: fit-content;
   margin: 0;
   padding: 3px 6px;
-  background: var(--el-fill-color);
+  background: var(--shot-color-shot-block, var(--el-fill-color));
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -2293,13 +2291,11 @@ h3,
 }
 
 .precision-timing-heading .shot-editor-token-icon {
+  align-self: flex-start;
+  margin-block-start: calc((1lh - 1em) / 2);
   opacity: 1;
   /* Align the clock face, which sits slightly below the SVG center. */
   transform: translateY(-0.04em);
-}
-
-.precision-timing-camera:not([hidden]) {
-  display: block;
 }
 
 .shot-editor-token.first-frame-token {

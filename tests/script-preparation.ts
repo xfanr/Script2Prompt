@@ -15,6 +15,7 @@ import { extractDialogueText } from '../src/dialogue'
 import { normalizeAppState } from '../src/stateNormalization'
 import { buildDataFiles, assembleDataFiles, parseDataFile } from '../src/dataFiles'
 import { composePrompt } from '../src/prompt'
+import { outputShotTiming } from '../src/precisionTiming'
 import { primaryShotDetail, selectShotVersion } from '../src/shotVersions'
 import { LocalRepository } from '../src/storage'
 import { testDatabaseName } from './indexeddb-helper'
@@ -362,6 +363,37 @@ export async function runScriptPreparationTests() {
     )
     assert(state.episodes[0].shots[0].text === '林晚：旧正文', 'candidate apply mutated original')
   })
+  await test('Script application initializes each shot once and reapplying preserves deleted and edited markers', () => {
+    const { state, group } = setup()
+    const episode = state.episodes[0]
+    const batch = analyzeScript('第1集\n1-1 日 内 客厅\n灯亮。\n门开。', state, group.id, [])
+    const prepared = batch.episodes[0]
+    prepared.action = 'update'
+    const draft = prepared.units[0].shots[0]
+    assert(!draft.precisionTiming && !outputShotTiming(draft).rows.some(row => !row.hidden), 'import generated markers before applying')
+
+    const applied = preparationState(state, batch, group.id, episode.id)
+    const shot = applied.episodes[0].shots[0]
+    const secondLine = shot.text.indexOf('门开')
+    assert(shot.timingBlocks === 'initialized' && shot.precisionTiming?.map(block => block.lineStart).join() === `0,${secondLine}`, 'first application did not create the markers')
+    shot.precisionTiming = [{ lineStart: 0, hidden: true }, { lineStart: secondLine, camera: { scale: '近景' } }]
+
+    const repeated = createPreparation(applied, applied.episodes[0])
+    const edited = repeated.episodes[0].units[0].shots[0]
+    edited.text = '灯亮。\n脚步声响起。\n门开。'
+    shot.timingDisplay = 'hidden'
+    const reapplied = preparationState(applied, repeated, group.id, episode.id)
+    const result = reapplied.episodes[0].shots[0]
+    assert(result.timingDisplay === 'hidden', 'reapplying reset the display preference')
+    const timing = outputShotTiming(result)
+    assert(timing.requestedTenths === 60 && timing.rows[0].hidden, 'unmarked text stopped contributing to the duration')
+    const visible = timing.rows.filter(row => !row.hidden)
+    assert(visible.length === 1 && visible[0].lineStart === edited.text.indexOf('门开') && visible[0].camera?.scale === '近景'
+      && visible[0].requestedStartTenths === 40, 'reapplying duplicated a marker or misplaced its settings')
+    result.precisionTiming = undefined
+    const reloaded = normalizeAppState(reapplied, config).episodes[0].shots[0]
+    assert(!reloaded.precisionTiming && outputShotTiming(reloaded).requestedTenths === 60, 'loading resurrected absent markers')
+  })
   await test('Unit defaults and per-shot outfit overrides share the same prompt renderer', () => {
     const { state, group, role } = setup()
     role.outfits = [
@@ -462,7 +494,8 @@ export async function runScriptPreparationTests() {
 
     const batch = createPreparation(formal, episode)
     const draft = batch.episodes[0].units[0].shots[0]
-    assert(draft.text === mainText && !draft.precisionTiming && draft.detailVersions.length === 1, 'the active alternate leaked into the prepared draft')
+    assert(draft.text === mainText && draft.precisionTiming?.[0]?.lineStart === 0
+      && !draft.precisionTiming[0].camera && draft.detailVersions.length === 1, 'the active alternate leaked into the prepared draft')
     draft.text = '更新第一版。'
     const result = preparationState(formal, batch, group.id, episode.id).episodes[0].shots[0]
     assert(primaryShotDetail(result).text === draft.text, 'the primary version was not updated')

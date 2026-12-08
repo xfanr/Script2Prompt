@@ -211,6 +211,7 @@ export function createShotDetail(): ShotDetail {
     firstFrameMode: false,
     firstFrameLayout: 'line',
     timingSegments: [],
+    timingBlocks: 'pending',
   }
 }
 

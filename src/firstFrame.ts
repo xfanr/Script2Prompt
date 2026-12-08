@@ -23,11 +23,12 @@ export function firstFrameBodyStart(timingText: string, overrides: ShotTimeBlock
   if (firstEnd < 0) return timingText.length
   if (!timingText.slice(0, firstEnd).trim()) return firstEnd + 1
 
-  const hidden = new Set(overrides.filter(block => block.hidden).map(block => block.lineStart))
-  for (let start = firstEnd + 1; start < timingText.length;) {
+  const byLine = new Map(overrides.map(block => [block.lineStart, block]))
+  for (let start = firstEnd + 1; start <= timingText.length;) {
     const nextBreak = timingText.indexOf('\n', start)
     const end = nextBreak < 0 ? timingText.length : nextBreak
-    if (!hidden.has(start) && timingText.slice(start, end).trim()) return start
+    const block = byLine.get(start)
+    if (block && !block.hidden && (block.keepOnEmpty || timingText.slice(start, end).trim())) return start
     start = end + 1
   }
   return timingText.length

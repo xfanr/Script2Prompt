@@ -321,15 +321,10 @@
             >
               <div class="shot-meta">
                 <div class="shot-index-area">
-                  <span
-                    class="shot-index"
-                    @dblclick.stop.prevent="copyShotNumber(shot)"
-                  >
-                    <span class="shot-order">{{ order }}</span>
-                    <span class="shot-number">{{ formatShotNumber(episode, index) }}{{ shotDetailSuffix(shot) }}{{ linkedCurrentShotIds.has(shot.id) ? '（衔接中）' : '' }}</span>
-                  </span>
+                  <span class="shot-order" @dblclick.stop.prevent="copyShotNumber(shot)">{{ order }}</span>
                   <el-button v-if="isShotMounted(shot.id) && !isShotCollapsed(shot)" class="title-copy-button" :icon="AddIcon"
                     text type="primary" title="添加版本" aria-label="添加版本" @click="addShotVersion(shot, $event)" />
+                  <span class="shot-number" @dblclick.stop.prevent="copyShotNumber(shot)">{{ formatShotNumber(episode, index) }}{{ shotDetailSuffix(shot) }}{{ linkedCurrentShotIds.has(shot.id) ? '（衔接中）' : '' }}</span>
                 </div>
                 <div v-if="isShotMounted(shot.id)" class="shot-tools">
                   <el-button class="shot-completion-button" :icon="CheckCorrectIcon" type="primary" size="small" text :bg="shot.status === 'complete'"
@@ -422,7 +417,7 @@
                         :precision-timing="shot.precisionTiming"
                         :timing="shotDisplay(shot).timing.value"
                         :voices="shotDisplay(shot).voices.value"
-                        :timing-display="shot.timingDisplay ?? 'ordinary'"
+                        :timing-display="shot.timingDisplay ?? 'precise'"
                         :shot-presets="state.globalConfig.shotPresets"
                         :camera-presets="state.globalConfig.shotCameraPresets"
                         :reference-choices="shotDisplay(shot).referenceChoices"
@@ -645,10 +640,10 @@
                         aria-label="复制完整提示词"
                         @click="copyPrompt(shot)"
                       />
-                      <el-button type="primary" text :bg="shot.timingDisplay === 'precise'"
-                        :aria-pressed="shot.timingDisplay === 'precise'"
-                        :title="shot.timingDisplay === 'precise' ? '隐藏镜头秒数' : '显示镜头秒数'"
-                        @click="shot.timingDisplay = shot.timingDisplay === 'precise' ? 'ordinary' : 'precise'">秒数</el-button>
+                      <el-button type="primary" text :bg="shot.timingDisplay !== 'hidden'"
+                        :aria-pressed="shot.timingDisplay !== 'hidden'"
+                        :title="shot.timingDisplay === 'hidden' ? '显示镜头秒数' : '隐藏镜头秒数'"
+                        @click="shot.timingDisplay = shot.timingDisplay === 'hidden' ? 'precise' : 'hidden'">秒数</el-button>
                     </span>
                     <el-button
                       type="primary"
@@ -1384,7 +1379,7 @@ import {
 } from './timing'
 import type { AppState, CharacterConfig, CharacterUnit, Episode, EpisodeGroup, EpisodeProductionData, ExportPayload, GlobalConfig, PendingDetection, PromptReview, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot, ShotDetailVersion, ShotInlineBlock, ShotTimeBlock, ShotTimingSegment } from './types'
 import { protectLiteralShotReferences, shotReferenceRanges } from './shotBlocks'
-import { outputShotTiming, type ShotTiming } from './precisionTiming'
+import { applyScriptTiming, outputShotTiming, type ShotTiming } from './precisionTiming'
 import { activeShotVersion, normalizeShotDetails, primaryShotDetail, selectShotVersion, shotDetails, shotVersionLetter } from './shotVersions'
 import { normalizeSceneAssets, preparedSceneAssets, remapSceneUnitNumbers, renameSceneSelection, saveSceneAsset } from './sceneAssets'
 import { characterAssetsFor as assetsFor, initializeSharedCharacters, characterAppearance, characterTypeEmoji, characterUnits, missingEnsembleAppearance, shotOutfitSelection, validateCharacterOutfits } from './sharedCharacters'
@@ -3116,12 +3111,9 @@ async function syncEpisodeShots(episode: Episode, segments: BatchShotSegment[], 
     const previous = episode.shots[index]
     const shot = previous ? JSON.parse(JSON.stringify(previous)) as Shot : createShot(segment.unitNumber)
     const detail = primaryShotDetail(shot)
-    if (detail.text !== segment.text) {
-      detail.precisionTiming = undefined
-      detail.inlineBlocks = []
-    }
+    if (detail.text !== segment.text) detail.inlineBlocks = []
     detail.inlineBlocks ??= []
-    detail.text = segment.text
+    applyScriptTiming(detail, detail, segment.text)
     shot.remark = segment.remark
     detail.thirtySecondMode = true
     shot.unitNumber = segment.unitNumber
@@ -3985,7 +3977,7 @@ function hasModifiedShots(episode: Episode) {
         : segment.shotCount !== 1 || segment.secondsPerShot !== 2
     ))
     || shot.firstFrameMode
-    || shot.timingDisplay === 'precise'
+    || shot.timingDisplay === 'hidden'
     || Boolean(shot.precisionTiming?.length)
     || shot.referenceShotNumber !== null
     || shot.referenceEpisodeId !== null
@@ -5033,7 +5025,6 @@ function isBlankShotCopyTarget(target: EventTarget | null) {
     '.empty-note',
     '.shot-text-editor',
     '.script-inline-stats',
-    '.shot-index',
     '.shot-index-area',
     '.shot-tools',
   ].join(','))
@@ -5565,7 +5556,8 @@ function episodeComparableSignature(episode: Episode, contactPerson: string, spl
             }),
         inlineBlocks: detail.inlineBlocks,
         precisionTiming: detail.precisionTiming,
-        timingDisplay: detail.timingDisplay ?? 'ordinary',
+        timingBlocks: detail.timingBlocks,
+        timingDisplay: detail.timingDisplay ?? 'precise',
       })),
       status: shot.status,
       review: normalizePromptReview(shot.review),

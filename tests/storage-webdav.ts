@@ -125,10 +125,10 @@ export async function runTests() {
 
   await test('Custom and cleared shot colors survive settings downloads', () => {
     const state = createInitialState(config)
-    const savedConfig = { ...config, appearance: { shotColors: { dialogue: '#FFECCE', 'character-with-voice': '#DBECFE', 'manual-reference': null, 'note-text': null, selection: null, context: '#ebedf0', 'voice-marker': 'invalid' } } }
+    const savedConfig = { ...config, appearance: { shotColors: { dialogue: '#FFECCE', 'character-with-voice': '#DBECFE', 'shot-block': '#AABBCC', 'manual-reference': null, 'note-text': null, selection: null, context: '#ebedf0', 'voice-marker': 'invalid' } } }
     state.globalConfig = normalizeGlobalConfig(savedConfig)!
     const colors = state.globalConfig.appearance.shotColors
-    assert(canonicalJson(colors) === '{"character-with-voice":"#dbecfe","manual-reference":null,"note-text":null,"selection":null}', 'saved colors were not normalized')
+    assert(canonicalJson(colors) === '{"character-with-voice":"#dbecfe","manual-reference":null,"note-text":null,"selection":null,"shot-block":"#aabbcc"}', 'saved colors were not normalized')
     const palette = resolveShotColors(colors)
     assert(palette['character-with-voice'] === '#dbecfe' && palette['editor-text'] === '#303133', 'default or custom color changed')
     assert(palette['manual-reference'] === 'transparent' && palette['note-text'] === 'inherit', 'cleared fill or text still has a color override')
@@ -149,11 +149,11 @@ export async function runTests() {
   await test('Shot presets survive settings downloads and legacy settings preserve local presets', () => {
     const state = createInitialState(config)
     state.globalConfig.shotPresets = [
-      { id: 'wide', title: '全景', content: ' 全景。\n镜头缓慢推进。',
+      { id: 'wide', title: '全景', content: ' 全景。\n镜头缓慢推进。', timingBlocks: 'initialized',
         precisionTiming: [{ lineStart: 0, camera: { scale: '全景', movement: '缓慢推进' } }, { lineStart: 5, hidden: true }],
         timingSegments: [{ id: 'advance', kind: 'action', sourceText: '镜头缓慢推进。', shotCount: 1, secondsPerShot: 3.7 }],
       },
-      { id: 'close', title: '特写', content: '切至手部特写。 ' },
+      { id: 'close', title: '特写', content: '切至手部特写。 ', timingBlocks: 'initialized' },
     ]
     const settings = buildDataFiles(state).get('settings.json')!
     assert(settings.kind === 'settings', 'settings file missing')
@@ -166,6 +166,9 @@ export async function runTests() {
     assert(canonicalJson(restore(settings.globalConfig, createInitialState(config))) === canonicalJson(shotPresets), 'download changed preset order or content')
     const withVisibility = { ...settings.globalConfig, shotPresets: shotPresets.map((preset, index) => ({ ...preset, showOnHome: index === 0 })) }
     assert(canonicalJson(restore(withVisibility, state)) === canonicalJson(shotPresets), 'legacy visibility removed a preset or survived normalization')
+    const oldPresets = shotPresets.map(preset => ({ ...preset, timingBlocks: undefined }))
+    const migrated = restore({ ...settings.globalConfig, shotPresets: oldPresets }, state)
+    assert(migrated[0].precisionTiming?.[1]?.hidden && migrated[1].precisionTiming?.[0]?.lineStart === 0, 'legacy preset markers did not migrate')
     assert(canonicalJson(restore(legacyConfig, state)) === canonicalJson(shotPresets), 'old settings overwrote local presets')
     assert(restore({ ...settings.globalConfig, shotPresets: [] }, state).length === 0, 'explicit empty list did not clear presets')
     const jsonBackup = JSON.parse(JSON.stringify({ globalConfigSnapshot: state.globalConfig }))

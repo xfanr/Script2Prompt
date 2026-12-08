@@ -1,5 +1,5 @@
 import { normalizeGlobalConfig } from '../src/config'
-import { createEpisode, createEpisodeGroup, createInitialState, createSceneAsset, createSceneConfig, createShot, normalizeShotSceneSelection, sceneAssetKey, STORAGE_KEY } from '../src/defaults'
+import { createEpisode, createEpisodeGroup, createInitialState, createSceneAsset, createSceneConfig, createShot, createShotDetail, normalizeShotSceneSelection, sceneAssetKey, STORAGE_KEY } from '../src/defaults'
 import { buildDataFiles, assembleDataFiles, mergeDownloadedFiles, parseDataFile } from '../src/dataFiles'
 import { composePrompt, composeSceneSettings, composeShotDetail } from '../src/prompt'
 import { continuousEpisodes, formatShotNumber, formatShotReference, reconcileShotReferences } from '../src/shotNumber'
@@ -56,6 +56,7 @@ export async function runSceneRoleTests() {
     const stored = createInitialState(config)
     const current = stored.episodes[0].shots[0]
     current.text = '门打开。\n走进室内。'
+    current.timingBlocks = undefined
     current.precisionTiming = [{ lineStart: 5, tenths: 17 }]
     const repository = new LocalRepository(new MemoryStorage(), testDatabaseName())
     await repository.save(stored)
@@ -70,6 +71,20 @@ export async function runSceneRoleTests() {
       const expected = [enabled ? { lineStart: 0, tenths: 20 } : { lineStart: 0, hidden: true }, { lineStart: 5, tenths: 17 }]
       assert(JSON.stringify(migrated.precisionTiming) === JSON.stringify(expected), 'legacy timing did not retain the configured durations')
     }
+  })
+  await test('Saved shots and alternate versions enable seconds by default and keep later opt-outs', async () => {
+    const stored = createInitialState(config)
+    const shot = stored.episodes[0].shots[0]
+    Object.assign(shot, { timingDisplay: 'ordinary' })
+    shot.detailVersions.push({ id: 'alternate', detail: Object.assign(createShotDetail(), { text: '备用版本。', timingDisplay: 'ordinary' }) })
+    const migrated = normalizeAppState(stored, config)
+    const current = migrated.episodes[0].shots[0]
+    const alternate = current.detailVersions[1].detail!
+    assert(current.timingDisplay === 'precise' && alternate.timingDisplay === 'precise', 'an old version did not enable seconds')
+    current.timingDisplay = 'hidden'
+    alternate.timingDisplay = 'hidden'
+    const reloaded = normalizeAppState(assembleDataFiles(buildDataFiles(migrated), migrated), config).episodes[0].shots[0]
+    assert(reloaded.timingDisplay === 'hidden' && reloaded.detailVersions[1].detail?.timingDisplay === 'hidden', 'an explicit opt-out was reset')
   })
   await test('Disabled positioning adds the scene time and name reference and preserves existing scene state', async () => {
     const text = composeSceneSettings({ ...shot, scenes: [selected] })
@@ -94,7 +109,7 @@ export async function runSceneRoleTests() {
       if (mode === 'basic') assert(!text.includes('[民政局门口'), 'basic mode added brackets')
       assert(!text.includes('多角色位置参考'), mode + ': position reference remains')
       assert(!text.includes('[室外') && !text.includes('[白天·室外'), 'space added to scene reference name')
-      assert(text.includes(`镜头1：\n远景。\n [${sceneName}] \n`), 'first frame affected by positioning or reference mode')
+      assert(text.includes(`远景。\n[${sceneName}] \n`), 'first frame affected by positioning or reference mode')
     }
     current.usePositionReference = true
     const text = composePrompt(config, current, undefined, 8, [], '5-6')
@@ -152,7 +167,7 @@ export async function runSceneRoleTests() {
     const detail = composeShotDetail(config, current, undefined, 8, [], referenceName)
     const full = composePrompt(config, current, undefined, 8, [], referenceName)
     assert(full.includes('多角色位置参考 [5-3-4.png] '), 'selected position reference missing')
-    assert(detail.startsWith('镜头1：\n远景。\n [5-3-4.png] \n镜头2：\n正文@') && full.endsWith(`三、分镜详情\n${detail}`), 'first-frame reference or shared detail mismatch')
+    assert(detail.startsWith('0-0.5秒：远景。\n[5-3-4.png] \n\n正文@') && full.endsWith(`三、分镜详情\n${detail}`), 'first-frame reference or shared detail mismatch')
     assert(detail.endsWith('正文@') && current.text === '\n正文@', 'custom at sign or source changed')
     current.referenceShotNumber = 8
     episode.shots[0].referenceShotNumber = 8
@@ -216,9 +231,9 @@ export async function runSceneRoleTests() {
     assert(reference === '4-2-2', 'cross-episode source numbering incorrect')
     const full = composePrompt(config, current.shots[0], undefined, 8, [], reference, 'detailed')
     const detail = composeShotDetail(config, current.shots[0], undefined, 8, [], reference, 'detailed')
-    assert(full.includes('多角色位置参考 [4-2-2.png] ') && detail.startsWith('镜头1：\n远景。\n [4-2-2.png] \n'), 'copy and preview reference mismatch')
+    assert(full.includes('多角色位置参考 [4-2-2.png] ') && detail.startsWith('0-0.5秒：远景。\n[4-2-2.png] \n'), 'copy and preview reference mismatch')
     const basic = composePrompt(config, current.shots[0], undefined, 8, [], reference, 'basic')
-    assert(basic.includes('镜头1：\n远景。\n [4-2-2.png] \n'), 'basic mode changed the selected first-frame reference')
+    assert(basic.includes('远景。\n[4-2-2.png] \n'), 'basic mode changed the selected first-frame reference')
     assert(source.shots.every(shot => shot.referenceShotNumber === null), 'source data changed')
   })
   await test('Cross-episode choices survive storage and file roundtrips even when source has more shots', async () => {

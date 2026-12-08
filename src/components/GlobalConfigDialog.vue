@@ -298,7 +298,7 @@ const shotPresetTiming = computed(() => {
   if (!preset) return
   return outputShotTiming({
     text: preset.content, timingSegments: preset.timingSegments ?? [], precisionTiming: preset.precisionTiming,
-    inlineBlocks: [], characters: [], firstFrameMode: false, thirtySecondMode: false, timingDisplay: 'precise',
+    inlineBlocks: [], characters: [], firstFrameMode: false, thirtySecondMode: false, timingDisplay: 'precise', timingBlocks: 'initialized',
   })
 })
 const selectedCameraPreset = computed(() => draft.value.shotCameraPresets.find(preset => preset.id === selectedCameraPresetId.value))
@@ -377,7 +377,7 @@ function removeManagedScheme(kind: SchemeKind, id: string) {
 
 function addShotPreset(title: string) {
   const id = createId('shot-preset')
-  draft.value.shotPresets.push({ id, title, content: '' })
+  draft.value.shotPresets.push({ id, title, content: '', timingBlocks: 'initialized' })
   selectedShotPresetId.value = id
 }
 

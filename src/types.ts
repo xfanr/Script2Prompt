@@ -81,6 +81,7 @@ export interface ShotPreset {
   id: string
   title: string
   content: string
+  timingBlocks?: 'initialized'
   precisionTiming?: ShotTimeBlock[]
   timingSegments?: ShotTimingSegment[]
 }
@@ -253,6 +254,7 @@ export interface ShotCameraPreset {
 export interface ShotTimeBlock {
   lineStart: number
   hidden?: true
+  keepOnEmpty?: true
   /** Extra action time carried over from a legacy time block. */
   tenths?: number
   camera?: ShotCameraSettings
@@ -265,7 +267,8 @@ export interface ShotDetail {
   firstFrameLayout?: 'line'
   timingSegments: ShotTimingSegment[]
   inlineBlocks?: ShotInlineBlock[]
-  timingDisplay?: 'ordinary' | 'precise'
+  timingDisplay?: 'hidden' | 'precise'
+  timingBlocks?: 'pending' | 'initialized'
   precisionTiming?: ShotTimeBlock[]
 }
 

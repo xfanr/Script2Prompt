@@ -110,4 +110,12 @@ function sampleStyle(rule: ColorRule) {
 :global(.shot-appearance-color-picker .el-color-predefine__color-selector > div) {
   box-shadow: inset 0 0 0 1px var(--el-border-color-lighter);
 }
+
+:global(.shot-appearance-color-picker .el-color-predefine__color-selector.selected) {
+  box-shadow: 0 0 0 2px var(--el-color-primary);
+}
+
+:global(.shot-appearance-color-picker .el-color-predefine__color-selector.selected > div) {
+  box-shadow: none;
+}
 </style>

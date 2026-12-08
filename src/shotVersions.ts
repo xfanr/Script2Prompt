@@ -1,5 +1,5 @@
 import { migrateBracketComments, migrateLegacyFirstFrame } from './firstFrame'
-import { normalizeShotTimeSettings } from './precisionTiming'
+import { migrateTimingBlocks, normalizeShotTimeSettings } from './precisionTiming'
 import { normalizeShotInlineBlocks } from './shotBlocks'
 import { identifyLegacyShotBlocks } from './timing'
 import { normalizeDialogueNotes } from './dialogueNotes'
@@ -26,8 +26,8 @@ export function shotVersionLetter(index: number) {
 }
 
 export function shotDetailFields(detail: ShotDetail): ShotDetail {
-  const { text, thirtySecondMode, firstFrameMode, firstFrameLayout, timingSegments, inlineBlocks, timingDisplay, precisionTiming } = detail
-  return { text, thirtySecondMode, firstFrameMode, firstFrameLayout, timingSegments, inlineBlocks, timingDisplay, precisionTiming }
+  const { text, thirtySecondMode, firstFrameMode, firstFrameLayout, timingSegments, inlineBlocks, timingDisplay, timingBlocks, precisionTiming } = detail
+  return { text, thirtySecondMode, firstFrameMode, firstFrameLayout, timingSegments, inlineBlocks, timingDisplay, timingBlocks, precisionTiming }
 }
 
 export function selectShotVersion(shot: Shot, version: ShotDetailVersion) {
@@ -62,6 +62,7 @@ export function normalizeShotDetails(shot: Shot, timingNames: string[], legacyCo
       : normalizeShotInlineBlocks(detail.inlineBlocks, detail.text)
     Object.assign(detail, normalizeShotTimeSettings(detail, detail.precisionTiming))
     migrateLegacyFirstFrame(detail)
+    migrateTimingBlocks(detail)
     Object.assign(detail, normalizeDialogueNotes(detail, timingNames))
   }
 }

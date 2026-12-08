@@ -1,6 +1,7 @@
 export const shotColorRules = [
   { key: 'editor-background', label: '编辑器底色', sample: '林晚走进客厅。', kind: 'fill', defaultColor: '#fafcff' },
   { key: 'editor-text', label: '正文字色', sample: '林晚走进客厅。', kind: 'text', defaultColor: '#303133' },
+  { key: 'shot-block', label: '分镜块底色', sample: '0-2秒：远景。', emoji: '⏰', kind: 'fill', defaultColor: '#f0f2f5' },
   { key: 'manual-reference', label: '道具引用底色', sample: '雨伞', emoji: '📌', kind: 'fill', defaultColor: '#fdf6ec' },
   { key: 'character-with-voice', label: '角色名（音色开启）', sample: '林晚', kind: 'fill', defaultColor: '#9dc1fb' },
   { key: 'character-without-voice', label: '角色名（音色关闭、群像）', sample: '宾客', kind: 'fill', defaultColor: '#c8c9cc' },

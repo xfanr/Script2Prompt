@@ -2,7 +2,7 @@ import { normalizeDialogueReplacementRules } from './dialogue'
 import { createId, createReviewNotePrefixOption, DEFAULT_ENSEMBLE_APPEARANCE_TEMPLATE, normalizeReviewNotePrefixOptions, SLASH_COMMENT_VERSION } from './defaults'
 import { mergeContactPersonOptions } from './episodeContacts'
 import { migrateBracketComments } from './firstFrame'
-import { normalizeShotTimeSettings } from './precisionTiming'
+import { migrateTimingBlocks, normalizeShotTimeSettings } from './precisionTiming'
 import { normalizeShotColors } from './shotAppearance'
 import { normalizeTimingSegments, resolveTimingSegments } from './timing'
 import { editDialogueNotes } from './dialogueNotes'
@@ -438,13 +438,17 @@ function normalizeShotPresets(value: unknown, legacyComments: boolean): ShotPres
     if (!id || !title || typeof item.content !== 'string' || !item.content.trim()) return null
     const text = item.content.replace(/\r\n?/g, '\n')
     const content = legacyComments ? migrateBracketComments(text) : text
-    const { precisionTiming } = normalizeShotTimeSettings({ text: content, firstFrameMode: false, timingDisplay: 'precise' }, item.precisionTiming)
+    const source = { text: content, firstFrameMode: false, timingDisplay: 'precise' as const,
+      timingBlocks: item.timingBlocks === 'initialized' ? 'initialized' as const : undefined }
+    const timing = { ...source, ...normalizeShotTimeSettings(source, item.precisionTiming) }
+    migrateTimingBlocks(timing)
+    const { precisionTiming } = timing
     const timingSegments = normalizeTimingSegments(item.timingSegments)
     const notes = editDialogueNotes({ text: content, precisionTiming, timingSegments }, [],
       resolveTimingSegments(content, [], timingSegments), segment => segment.dialogueNotes)
     const durations = notes?.precisionTiming ?? precisionTiming
     const settings = notes?.timingSegments ?? timingSegments
-    presets.push({ id, title, content: notes?.text ?? content,
+    presets.push({ id, title, content: notes?.text ?? content, timingBlocks: 'initialized',
       ...(durations?.length ? { precisionTiming: durations } : {}),
       ...(settings.length ? { timingSegments: settings } : {}),
     })
