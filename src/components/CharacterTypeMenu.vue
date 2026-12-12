@@ -1,6 +1,6 @@
 <template>
   <UiEmoji v-if="!hideEmoji" class="material-card-type" :emoji="characterTypeEmoji(character)" />
-  <el-dropdown trigger="click" class="character-type-menu" @command="changeType">
+  <el-dropdown :persistent="false" trigger="click" class="character-type-menu" @command="changeType">
     <button type="button" class="material-card-description character-type-trigger" :aria-label="`切换${character.name}角色类型`" aria-haspopup="menu" @click.stop>
       {{ character.isMain ? '主角' : character.isEnsemble ? '群像' : '配角' }}
     </button>

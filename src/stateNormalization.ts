@@ -2,7 +2,7 @@ import { activePromptProfile, cloneGlobalConfig, migrateLegacyGlobalConfig, norm
 import { APP_VERSION, createEpisodeProductionData, createPromptReview, createSceneConfig, normalizeCharacterAssets, normalizeShotSceneSelection, promoteEpisodeToProject, SLASH_COMMENT_VERSION, stripLegacyShotConnections } from './defaults'
 import { normalizeSceneAssets, remapSceneUnitNumbers } from './sceneAssets'
 import { linkedSourceShotIds, visibleShotCards } from './neighborUnits'
-import { initializeCharacterScopes, mapCharacterUnitReferences, pruneCharacterScopes } from './characterScopes'
+import { initializeProjectScopes, mapCharacterUnitReferences, pruneCharacterScopes } from './characterScopes'
 import { normalizeMaterialConfirmations } from './defaults'
 import { compactShotUnitNumbers, reconcileShotReferences, normalizeShotUnitNumber } from './shotNumber'
 import { normalizeShotDetails } from './shotVersions'
@@ -42,7 +42,7 @@ function normalizeShotScenes(scenes: unknown, assets: SceneAsset[]): SceneConfig
   return normalizeShotSceneSelection(normalized)
 }
 
-function normalizePromptReview(review: unknown): PromptReview {
+export function normalizePromptReview(review: unknown): PromptReview {
   if (!review || typeof review !== 'object') {
     return createPromptReview()
   }
@@ -63,7 +63,7 @@ function normalizePromptReview(review: unknown): PromptReview {
   }
 }
 
-function normalizeEpisodeProductionData(data: unknown): EpisodeProductionData {
+export function normalizeEpisodeProductionData(data: unknown): EpisodeProductionData {
   if (!data || typeof data !== 'object') {
     return createEpisodeProductionData()
   }
@@ -175,7 +175,7 @@ export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalCon
       if (!episode.groupId) parsed.episodeGroups.push(promoteEpisodeToProject(episode, parsed.globalConfig.prompt))
     })
 
-    for (const episode of parsed.episodes) initializeCharacterScopes(parsed, episode, parsed.episodeGroups.find(group => group.id === episode.groupId)?.characters ?? episode.characters, false)
+    initializeProjectScopes(parsed)
     reconcileShotReferences(parsed.episodes)
     pruneCharacterScopes(parsed)
     clearInteriorEpisodeContacts(parsed.episodes)

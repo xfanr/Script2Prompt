@@ -117,9 +117,9 @@
               <el-input v-model="unitNumberDraft" class="preparation-unit-controls" placeholder="26-1" aria-label="单元号"
                 @blur="updateUnitNumber(unitNumberDraft)" @keydown.enter.prevent="updateUnitNumber(unitNumberDraft)">
                 <template v-for="link in unitLinks" #[link.slot]>
-                  <el-button :key="link.direction" plain :type="link.active ? 'primary' : 'default'"
-                    :aria-pressed="link.active" :disabled="link.disabled"
-                    @click="toggleUnitLink(link.number, link.direction, link.active)">{{ link.label }}</el-button>
+                  <el-button :key="link.direction" text circle size="small" :icon="link.icon" :bg="link.active"
+                    :aria-label="link.label" :title="link.label" :aria-pressed="link.active" :disabled="link.disabled"
+                    @click.stop="toggleUnitLink(link.number, link.direction, link.active)" />
                 </template>
               </el-input>
 
@@ -361,7 +361,6 @@ import type { InputInstance } from 'element-plus'
 import {
   createCharacterAsset,
   createCharacterConfig,
-  createEpisode,
   createId,
   createSceneAsset,
   createSceneConfig,
@@ -371,9 +370,9 @@ import {
   sceneAssetKey,
 } from '../defaults'
 import { analyzeScript, initialUnitScene, legacyEpisodeUnits, outfitOptions, parseCharacterBiographies, parseCharacterNames, preparationLinks, preparationPending, preparationUnsplitShots, preparedShotTiming, setPreparedUnitScript, stripScriptMetadata } from '../scriptPreparation'
-import { normalizeSplitScriptText, organizeScriptText, splitBatchShotText } from '../episodeScript'
+import { normalizeSplitScriptText, organizeScriptText } from '../episodeScript'
 import { detectCharacters } from '../prompt'
-import { HomeBackIcon, AddIcon, CharacterNameListIcon, Check, CloseIcon, Delete, DeleteThreeIcon, OrganizeScriptIcon, PreparationCharacterIcon, PreparationCharacterImportIcon, PreparationScriptImportIcon, PreparationShotIcon, WarningFilled, WriteIcon } from '../icons'
+import { HomeBackIcon, AddIcon, CharacterNameListIcon, Check, CloseIcon, Delete, DeleteThreeIcon, NextEpisodeUnit, PreviousEpisodeUnit, OrganizeScriptIcon, PreparationCharacterIcon, PreparationCharacterImportIcon, PreparationScriptImportIcon, PreparationShotIcon, WarningFilled, WriteIcon } from '../icons'
 import CharacterOutfitPicker from './CharacterOutfitPicker.vue'
 import CharacterUnitAssignment from './CharacterUnitAssignment.vue'
 import CharacterTypeMenu from './CharacterTypeMenu.vue'
@@ -420,7 +419,7 @@ const unitLinks = computed(() => {
     const previous = direction === 'previous'
     const number = previous ? episode.number - 1 : episode.number
     const disabled = episode.action === 'skip' || unit !== episode.units.at(previous ? 0 : -1) || !links.value.has(number)
-    return { direction, number, slot: previous ? 'prepend' : 'append', label: previous ? '衔接上集' : '衔接下集', disabled, active: !disabled && links.value.get(number) === direction }
+    return { direction, number, slot: previous ? 'prefix' : 'suffix', icon: previous ? PreviousEpisodeUnit : NextEpisodeUnit, label: previous ? '衔接上集' : '衔接下集', disabled, active: !disabled && links.value.get(number) === direction }
   })
 })
 function toggleUnitLink(number: number, direction: 'previous' | 'next', active: boolean) {
@@ -1076,30 +1075,14 @@ function setShotOutfit(characterId: string, outfitId: string) {
   flex-shrink: 0;
 }
 .preparation-unit-controls {
-  width: min(100%, 264px);
+  width: min(100%, 158px);
   margin-bottom: 18px;
 }
 .preparation-unit-controls :deep(.el-input__inner) { text-align: center; }
-.preparation-unit-controls :deep(:is(.el-input-group__prepend, .el-input-group__append)) {
-  padding: 0;
-  box-shadow: none;
-}
+.preparation-unit-controls :deep(.el-input__wrapper) { padding-inline: 4px; }
 .preparation-unit-controls .el-button {
-  margin: 0;
-  padding-inline: 12px;
-  border-radius: inherit;
-  font-size: var(--el-font-size-small);
-  background: var(--el-fill-color-light);
-  color: var(--el-text-color-secondary);
-  border-color: var(--el-border-color);
-}
-.preparation-unit-controls .el-button.is-disabled {
-  color: var(--el-disabled-text-color);
-}
-.preparation-unit-controls .el-button[aria-pressed="true"],
-.preparation-unit-controls .el-button:not(.is-disabled):hover {
-  background: var(--el-color-primary-light-9);
-  color: var(--el-color-primary);
+  pointer-events: auto;
+  font-size: var(--el-font-size-base);
 }
 .preparation-unit-text {
   flex: 1;

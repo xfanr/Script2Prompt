@@ -83,7 +83,7 @@ const id = useId()
   width: 92%;
   height: auto;
   margin-inline-start: auto;
-  opacity: .5;
+  opacity: .25;
   mask-image: radial-gradient(ellipse 102% 102% at 100% 100%, #000 37%, #000d 60%, transparent 100%);
   transform-origin: 100% 100%;
 }

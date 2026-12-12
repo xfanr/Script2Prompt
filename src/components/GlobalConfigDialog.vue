@@ -196,42 +196,11 @@
         </div>
       </el-tab-pane>
 
-      <el-tab-pane label="WebDAV" name="webdav">
-        <div class="global-config-scroll-pane">
-          <el-form id="webdav-settings-form" name="webdav-settings" method="post" class="global-config-form" autocomplete="on" label-position="top" :disabled="Boolean(webDavAction)" @submit.prevent="saveWebDavSettingsDraft">
-            <el-form-item label="WebDAV 地址">
-              <el-input v-model="webDavDraft.baseUrl" placeholder="/webdav/" clearable />
-            </el-form-item>
-            <div class="webdav-credentials-grid">
-              <el-form-item label="用户名" for="webdav-settings-username">
-                <el-input id="webdav-settings-username" v-model="webDavDraft.username" name="username" autocomplete="username" clearable />
-              </el-form-item>
-              <el-form-item label="密码" for="webdav-settings-password">
-                <el-input id="webdav-settings-password" v-model="webDavDraft.password" name="password" type="password" autocomplete="current-password" show-password />
-              </el-form-item>
-            </div>
-            <div class="webdav-sync-status">
-              <span>最近完整同步</span>
-              <strong>{{ formattedWebDavSyncTime }}</strong>
-            </div>
-            <div class="webdav-backup-actions">
-              <el-button @click="emit('import-backup')">导入单文件</el-button>
-              <el-button @click="emit('export-backup')">导出单文件</el-button>
-            </div>
-          </el-form>
-        </div>
-      </el-tab-pane>
     </el-tabs>
 
     <template #footer>
-      <template v-if="activeTab === 'webdav'">
-        <el-button :loading="webDavAction === 'test'" :disabled="Boolean(webDavAction)" @click="testWebDavConnection">测试</el-button>
-        <el-button type="primary" native-type="submit" form="webdav-settings-form" :disabled="Boolean(webDavAction)">保存</el-button>
-      </template>
-      <template v-else>
-        <el-button :loading="isResetting" @click="resetFromServer">恢复初始配置</el-button>
-        <el-button type="primary" @click="save">保存</el-button>
-      </template>
+      <el-button :loading="isResetting" @click="resetFromServer">恢复初始配置</el-button>
+      <el-button type="primary" @click="save">保存</el-button>
     </template>
   </el-dialog>
 </template>
@@ -250,25 +219,18 @@ import { outputShotTiming } from '../precisionTiming'
 import { reconcileTimingSegments } from '../timing'
 import { SHOT_CAMERA_GROUPS, type GlobalConfig, type ShotInlineBlock, type ShotTimeBlock, type ShotTimingSegment } from '../types'
 import { notify } from '../notification'
-import { normalizeWebDavSettings, type WebDavAction, type WebDavSettings } from '../webdav'
 
-type GlobalConfigTab = 'prompt' | 'presets' | 'data' | 'dialogue' | 'appearance' | 'webdav'
+type GlobalConfigTab = 'prompt' | 'presets' | 'data' | 'dialogue' | 'appearance'
 type SchemeKind = 'prompt' | 'ensemble'
 
 const props = defineProps<{
   modelValue: boolean
   config: GlobalConfig
-  webDavSettings: WebDavSettings
-  webDavAction: WebDavAction | null
 }>()
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
   save: [config: GlobalConfig]
-  'webdav-save': [settings: WebDavSettings]
-  'webdav-test': [settings: WebDavSettings]
-  'import-backup': []
-  'export-backup': []
 }>()
 
 const activeTab = ref<GlobalConfigTab>('prompt')
@@ -278,15 +240,12 @@ const configTabs: { value: GlobalConfigTab; label: string }[] = [
   { value: 'data', label: '数据收集' },
   { value: 'dialogue', label: '提取台词' },
   { value: 'appearance', label: '外观' },
-  { value: 'webdav', label: 'WebDAV' },
 ]
 const draft = ref<GlobalConfig>(cloneGlobalConfig(props.config))
 const selectedProfileId = ref(props.config.prompt.activeProfileId)
 const selectedShotPresetId = ref(props.config.shotPresets[0]?.id ?? '')
 const selectedCameraPresetId = ref(props.config.shotCameraPresets[0]?.id ?? '')
 const initialSignature = ref('')
-const webDavDraft = ref<WebDavSettings>({ ...props.webDavSettings })
-const initialWebDavSignature = ref('')
 const isResetting = ref(false)
 
 const selectedProfile = computed(() => draft.value.prompt.profiles.find((profile) => profile.id === selectedProfileId.value) ?? null)
@@ -302,26 +261,10 @@ const shotPresetTiming = computed(() => {
   })
 })
 const selectedCameraPreset = computed(() => draft.value.shotCameraPresets.find(preset => preset.id === selectedCameraPresetId.value))
-const isGlobalConfigDirty = computed(() => JSON.stringify(draft.value) !== initialSignature.value)
-const isWebDavDirty = computed(() => JSON.stringify(webDavDraft.value) !== initialWebDavSignature.value)
-const isDirty = computed(() => isGlobalConfigDirty.value || isWebDavDirty.value)
-const formattedWebDavSyncTime = computed(() => {
-  if (!webDavDraft.value.lastSyncedAt) {
-    return '尚未同步'
-  }
-
-  const date = new Date(webDavDraft.value.lastSyncedAt)
-  return Number.isNaN(date.getTime()) ? '尚未同步' : date.toLocaleString('zh-CN', { hour12: false })
-})
-
+const isDirty = computed(() => JSON.stringify(draft.value) !== initialSignature.value)
 watch(() => props.modelValue, (visible) => {
-  if (visible) initializeDraft(props.config, props.webDavSettings)
+  if (visible) initializeDraft(props.config)
 })
-
-watch(() => props.webDavSettings, (settings) => {
-  webDavDraft.value = { ...settings }
-  initialWebDavSignature.value = JSON.stringify(webDavDraft.value)
-}, { deep: true })
 
 watch(() => props.config, (config) => {
   draft.value = cloneGlobalConfig(config)
@@ -331,15 +274,13 @@ watch(() => props.config, (config) => {
   initialSignature.value = JSON.stringify(draft.value)
 })
 
-function initializeDraft(config: GlobalConfig, webDavSettings: WebDavSettings) {
+function initializeDraft(config: GlobalConfig) {
   draft.value = cloneGlobalConfig(config)
-  webDavDraft.value = { ...webDavSettings }
   selectedProfileId.value = config.prompt.activeProfileId
   selectedShotPresetId.value = config.shotPresets[0]?.id ?? ''
   selectedCameraPresetId.value = config.shotCameraPresets[0]?.id ?? ''
   activeTab.value = 'prompt'
   initialSignature.value = JSON.stringify(draft.value)
-  initialWebDavSignature.value = JSON.stringify(webDavDraft.value)
 }
 
 function addManagedScheme(kind: SchemeKind, name: string) {
@@ -435,59 +376,11 @@ function removeReviewNotePrefixOption(id: string) {
 
 function save() {
   const normalized = validateDraft()
-  const webDavSettings = isWebDavDirty.value ? validatedWebDavSettings() : null
-
-  if (!normalized || (isWebDavDirty.value && !webDavSettings)) {
-    return
-  }
-
+  if (!normalized) return
   initialSignature.value = JSON.stringify(normalized)
   emit('save', normalized)
 
-  if (webDavSettings) {
-    webDavDraft.value = webDavSettings
-    initialWebDavSignature.value = JSON.stringify(webDavSettings)
-    emit('webdav-save', webDavSettings)
-  }
-
   emit('update:modelValue', false)
-}
-
-function saveWebDavSettingsDraft(event: SubmitEvent) {
-  const form = new FormData(event.target as HTMLFormElement)
-  webDavDraft.value.username = String(form.get('username') ?? '')
-  webDavDraft.value.password = String(form.get('password') ?? '')
-  const settings = validatedWebDavSettings()
-
-  if (!settings) {
-    return
-  }
-
-  webDavDraft.value = settings
-  initialWebDavSignature.value = JSON.stringify(settings)
-  emit('webdav-save', settings)
-}
-
-function testWebDavConnection() {
-  const settings = validatedWebDavSettings()
-
-  if (!settings) {
-    return
-  }
-
-  webDavDraft.value = settings
-  initialWebDavSignature.value = JSON.stringify(settings)
-
-  emit('webdav-test', settings)
-}
-
-function validatedWebDavSettings() {
-  try {
-    return normalizeWebDavSettings(webDavDraft.value)
-  } catch (error) {
-    notify.warning(error instanceof Error ? error.message : 'WebDAV 连接设置无效')
-    return null
-  }
 }
 
 function validateDraft() {
@@ -586,7 +479,6 @@ async function resetFromServer() {
 }
 
 function handleBeforeClose(done: () => void) {
-  if (props.webDavAction) return
   void canDiscardChanges().then((canClose) => {
     if (canClose) {
       done()

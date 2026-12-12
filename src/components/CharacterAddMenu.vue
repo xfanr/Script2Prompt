@@ -1,5 +1,5 @@
 <template>
-  <el-dropdown trigger="click" popper-class="character-add-dropdown" max-height="min(320px, calc(100vh - 32px))"
+  <el-dropdown :persistent="false" trigger="click" popper-class="character-add-dropdown" max-height="min(320px, calc(100vh - 32px))"
     :disabled="disabled" @command="emit('select', $event)" @visible-change="emit('visible-change', $event)">
     <slot />
     <template #dropdown>

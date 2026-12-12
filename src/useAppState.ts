@@ -82,10 +82,11 @@ export function useAppState(initialState: AppState, repository: LocalRepository)
     state.episodes.find((episode) => episode.id === state.activeEpisodeId) ?? state.episodes[0],
   )
 
-  const saveWatcher = watch(() => (Object.keys(state) as (keyof AppState)[])
-    .filter(key => key !== 'lastSavedAt').map(key => state[key]), () => {
+  function saveChanges() {
     if (shotSaveTimer === undefined && !applying && !isReplacing.value) void saveNow()
-  }, { deep: true })
+  }
+  watch(() => [state.activeEpisodeId, state.singleExpandedShotId, state.shotViewMode], saveChanges)
+  const saveWatcher = watch(() => [state.version, state.globalConfig, state.pointInvoices, state.episodeGroups, state.episodes], saveChanges, { deep: true })
 
   function beforeUnload(event: BeforeUnloadEvent) {
     if (shotSaveTimer !== undefined || saving || isReplacing.value || signature() !== lastSignature) {

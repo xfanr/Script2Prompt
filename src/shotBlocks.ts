@@ -29,6 +29,7 @@ export function normalizeShotInlineBlocks(value: unknown, text: string): ShotInl
 }
 
 export function shotReferenceRanges(text: string, blocks?: ShotInlineBlock[]) {
+  if (!text.includes('[')) return []
   const references = blocks && new Set(blocks.filter(block => block.kind === 'reference').map(block => block.from))
   return [...text.matchAll(/\[([^\[\]\r\n]+)\]/g)].flatMap(match => {
     const label = match[1].trim()
@@ -38,7 +39,7 @@ export function shotReferenceRanges(text: string, blocks?: ShotInlineBlock[]) {
 }
 
 export function protectLiteralShotReferences(text: string, blocks?: ShotInlineBlock[], forPrompt = false) {
-  if (!blocks) return text
+  if (!blocks || !text.includes('[')) return text
   const positions = new Set(shotReferenceRanges(text, blocks).map(reference => reference.from))
   const hiddenPrefixes = forPrompt ? new Set(blocks.filter(block => block.kind === 'reference' && block.showPrefix === false).map(block => block.from)) : undefined
   // Keep both bracket substitutions the same length so shot timing and linked text can reuse source offsets.

@@ -25,23 +25,30 @@ export function initializeSharedCharacters(state: AppState, episode: Episode) {
     }
   }
   const assets = characterAssetsFor(state, episode)
+  const byName = new Map(assets.map(asset => [asset.name, asset]))
+  const byId = new Map(assets.map(asset => [asset.id, asset]))
+  function add(asset: CharacterAsset) {
+    assets.push(asset)
+    byName.set(asset.name, asset)
+    byId.set(asset.id, asset)
+  }
   for (const item of episodes) {
     for (const asset of item.characters) {
-      if (!assets.some(existing => existing.name === asset.name)) assets.push(asset)
+      if (!byName.has(asset.name)) add(asset)
     }
     for (const shot of item.shots) for (const detail of shotDetails(shot)) {
       for (const character of detail.characters) {
-        let asset = assets.find(asset => asset.id === character.characterId) ?? assets.find(asset => asset.name === character.name)
+        let asset = (character.characterId && byId.get(character.characterId)) || byName.get(character.name)
         if (!asset && character.name.trim()) {
           asset = createCharacterAsset(character.name.trim())
           asset.availableUnits = null
-          assets.push(asset)
+          add(asset)
         }
         character.characterId = asset?.id ?? null
         if (asset) character.name = asset.name
       }
     }
-    if (group) item.characters = []
+    if (group && item.characters.length) item.characters = []
   }
   initializeCharacterScopes(state, episode, assets)
 }

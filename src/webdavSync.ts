@@ -19,7 +19,7 @@ export interface UploadOptions {
   isGroupPresent: (path: string) => boolean
 }
 
-export function dataFileTitle(path: string, file: DataFile) {
+export function dataFileTitle(_path: string, file: DataFile) {
   return file.kind === 'settings' ? '全局设置' : file.group?.title ?? '旧版剧集数据'
 }
 
