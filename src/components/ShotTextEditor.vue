@@ -14,11 +14,20 @@
     @show="focusPopover(true)"
   >
     <div ref="popoverContent" role="dialog" :tabindex="activePrecision ? -1 : undefined"
-      :aria-label="activePrecision ? '分镜时长' : insertion ? '插入分镜内容' : '引用内容'"
+      :aria-label="activeFirstFrame ? '首帧设置' : activePrecision ? '分镜时长' : insertion ? '插入分镜内容' : '引用内容'"
       @keydown.esc.stop.prevent="abandonBlock" @focusout="saveReferenceOnFocusOut">
-      <ShotLineTimingFields v-if="activeTimingRow" :key="activeTimingRow.lineStart" :row="activeTimingRow" :voices="voices" :camera-presets="cameraPresets"
-        :preset-editor="presetEditor"
-        @change="savePrecision" @tone-change="saveDialogueNotes" @camera-change="saveShotCamera" @abandon="abandonBlock"
+      <div v-if="activeFirstFrame" class="shot-reference-editor">
+        <div class="shot-reference-entry">
+          <strong>首帧</strong>
+          <span>固定 0.5 秒，留空时使用场景图。</span>
+        </div>
+        <ShotBlockActions remove-label="移除" switch-label="分镜" @remove="removeTimeBlock(0)"
+          @switch-block="toggleFirstFrame(false)" />
+      </div>
+      <ShotLineTimingFields v-else-if="activeTimingRow" :key="activeTimingRow.lineStart" :row="activeTimingRow" :voices="voices" :camera-presets="cameraPresets"
+        :preset-editor="presetEditor" :allow-first-frame="!presetEditor && activeTimingRow.lineStart === 0"
+        @change="savePrecision" @tone-change="saveDialogueNotes" @camera-change="saveShotCamera"
+        @set-first-frame="toggleFirstFrame(true)"
         @remove="removeTimeBlock(activeTimingRow.lineStart)" />
       <div v-else-if="insertion" class="shot-insert-picker"
         @keydown.up.prevent="focusNeighbor($event, -1)" @keydown.down.prevent="focusNeighbor($event, 1)">
@@ -39,6 +48,9 @@
           <div class="shot-insert-divider" role="separator" />
         </template>
         <div class="shot-token-options">
+          <button v-if="insertion.canAddFirstFrame" type="button" @click="insertFirstFrame">
+            <UiEmoji emoji="🎬" /><span>插入首帧</span>
+          </button>
           <button type="button" :disabled="insertion.timeLineStart === null" :title="insertion.timeLineStart === null ? '可在没有镜头块的正文行添加' : undefined"
             @click="startPrecision"><UiEmoji emoji="⏰" /><span>添加镜头块</span></button>
         </div>
@@ -66,7 +78,7 @@
             <UiEmoji emoji="📌" /><span>{{ name }}</span>
           </button>
         </div>
-        <ShotBlockActions remove-label="断开" @abandon="abandonBlock" @remove="detachToken" />
+        <ShotBlockActions remove-label="断开" show-abandon @abandon="abandonBlock" @remove="detachToken" />
       </div>
     </div>
   </el-popover>
@@ -108,7 +120,7 @@ function mapBlocks(blocks: ShotInlineBlock[], changes: ChangeDesc, edit?: { befo
 
 const setBlocks = StateEffect.define<ShotInlineBlock[]>({ map: mapBlocks })
 const setPrecision = StateEffect.define<ShotTimeBlock[]>({
-  map: (blocks, changes) => blocks.map(block => ({ ...block, lineStart: changes.mapPos(block.lineStart, 1) })),
+  map: (blocks, changes) => blocks.map(block => block.firstFrame ? block : { ...block, lineStart: changes.mapPos(block.lineStart, 1) }),
 })
 const setTimingSegments = StateEffect.define<ShotTimingSegment[]>()
 
@@ -122,6 +134,11 @@ function mapTimeBlocks(blocks: ShotTimeBlock[], changes: ChangeDesc, before: Tex
   const occupied = new Set<number>()
   const next: ShotTimeBlock[] = []
   for (const block of blocks) {
+    if (block.firstFrame) {
+      occupied.add(0)
+      next.push(block)
+      continue
+    }
     const line = before.lineAt(block.lineStart)
     if (erased.some(change => {
       const joinsFollowingLine = block.keepOnEmpty && !block.hidden && change.from === line.to && change.to === line.to + 1
@@ -147,12 +164,14 @@ import { defaultKeymap, history, historyField, historyKeymap, invertedEffects, i
 import { AddIcon, Search } from '../icons'
 import { createId } from '../defaults'
 import { editDialogueNotes } from '../dialogueNotes'
+import { notify } from '../notification'
+import { readShotClipboard, SHOT_CLIPBOARD_VERSION, shotClipboardOptions, type ShotClipboardContent, type ShotClipboardData, type ShotClipboardOptions } from '../shotClipboard'
 import ShotBlockActions from './ShotBlockActions.vue'
-import { firstFrameBodyStart, parseShotComments } from '../firstFrame'
+import { firstFrameBodyStart, hasFirstFrame, parseShotComments } from '../firstFrame'
 import { shotTimingLabel, type ShotTiming, type ShotTimingRow } from '../precisionTiming'
 import { shotTextTokens, type ShotTextCharacter, type ShotTextToken } from '../shotTextTokens'
 import { resolveTimingSegments, type ResolvedTimingSegment } from '../timing'
-import { SHOT_CAMERA_GROUPS, type CharacterAsset, type ShotCameraPreset, type ShotCameraSettings, type ShotDetail, type ShotPreset } from '../types'
+import { SHOT_CAMERA_GROUPS, type CharacterAsset, type ShotCameraPreset, type ShotCameraSettings, type ShotPreset } from '../types'
 import { uiEmojiSources } from '../uiEmoji'
 import UiEmoji from './UiEmoji.vue'
 import ShotLineTimingFields from './ShotLineTimingFields.vue'
@@ -163,20 +182,20 @@ const props = defineProps<{
   characters: ShotTextCharacter[]
   timingSegments: ShotTimingSegment[]
   timingCharacterNames: string[]
-  firstFrameMode: boolean
   inlineBlocks: ShotInlineBlock[]
   precisionTiming?: ShotTimeBlock[]
   timing: ShotTiming
   voices: Pick<CharacterAsset, 'id' | 'name' | 'isMain'>[]
-  timingDisplay: NonNullable<ShotDetail['timingDisplay']>
   shotPresets: ShotPreset[]
   cameraPresets: ShotCameraPreset[]
   referenceChoices?: () => string[]
+  clipboardOptions?: ShotClipboardOptions
   presetEditor?: boolean
 }>()
 const emit = defineEmits<{
-  'update-content': [text: string, blocks: ShotInlineBlock[], durations: ShotTimeBlock[], timingSegments?: ShotTimingSegment[]]
+  'update-content': [text: string, blocks: ShotInlineBlock[], durations: ShotTimeBlock[], timingSegments?: ShotTimingSegment[], options?: ShotClipboardOptions]
 }>()
+const hasSelection = ref(false)
 const host = ref<HTMLElement>()
 const dialogHost = computed(() => host.value?.closest<HTMLElement>('.el-dialog') ?? undefined)
 const referenceInput = ref<InputInstance>()
@@ -190,7 +209,8 @@ const activePrecision = shallowRef<{
   initialUndoDepth: number
 }>()
 const activeTimingRow = computed(() => props.timing.rows.find(row => !row.hidden && row.lineStart === activePrecision.value?.lineStart))
-const insertion = shallowRef<{ from: number; to: number; timeLineStart: number | null; presetLine?: { from: number; to: number }; position: { left: string; top: string } }>()
+const activeFirstFrame = computed(() => activePrecision.value?.lineStart === 0 && Boolean(props.timing.firstFrame))
+const insertion = shallowRef<{ from: number; to: number; canAddFirstFrame: boolean; timeLineStart: number | null; presetLine?: { from: number; to: number }; position: { left: string; top: string } }>()
 const referenceQuery = ref('')
 const referenceFilter = ref('')
 const showReferencePrefix = ref(true)
@@ -210,12 +230,27 @@ const segments = computed(() => resolveTimingSegments(editorText.value, props.ti
 const source = computed(() => ({
   ...shotTextTokens(editorText.value, props.characters, props.inlineBlocks),
   activePrecisionLine: activePrecision.value?.lineStart,
-  firstFrame: props.firstFrameMode ? props.timing.firstFrame : undefined,
-  timingDisplay: props.timingDisplay,
+  firstFrame: props.timing.firstFrame,
   precision: props.timing.rows.filter(row => !row.hidden),
 }))
 let editor: EditorView | undefined
 let compositionRefresh: ReturnType<typeof setTimeout> | undefined
+
+const setClipboardOptions = StateEffect.define<ShotClipboardOptions>()
+const clipboardOptions = StateField.define<ShotClipboardOptions | undefined>({
+  create: () => props.clipboardOptions && shotClipboardOptions(props.clipboardOptions),
+  update(options, transaction) {
+    return transaction.effects.find(effect => effect.is(setClipboardOptions))?.value ?? options
+  },
+})
+const includeStartBlock = StateEffect.define<number>()
+const selectedStartBlock = StateField.define<number | undefined>({
+  create: () => undefined,
+  update(position, transaction) {
+    const included = transaction.effects.find(effect => effect.is(includeStartBlock))
+    return included ? included.value : transaction.selection || transaction.docChanged ? undefined : position
+  },
+})
 
 const inlineBlocks = StateField.define<ShotInlineBlock[]>({
   create: () => props.inlineBlocks,
@@ -249,6 +284,9 @@ const blockHistory = invertedEffects.of(transaction => {
   if ((transaction.docChanged && overrides.length) || transaction.effects.some(effect => effect.is(setPrecision))) effects.push(setPrecision.of(overrides))
   if (transaction.docChanged || transaction.effects.some(effect => effect.is(setTimingSegments))) {
     effects.push(setTimingSegments.of(transaction.startState.field(timingSettings)))
+  }
+  if (transaction.effects.some(effect => effect.is(setClipboardOptions))) {
+    effects.push(setClipboardOptions.of(transaction.startState.field(clipboardOptions)!))
   }
   return effects
 })
@@ -288,30 +326,28 @@ class TokenWidget extends WidgetType {
 
 class PrecisionWidget extends WidgetType {
   constructor(
-    readonly lineStart: number | null,
+    readonly lineStart: number,
     readonly label: string,
     readonly selected: boolean,
+    readonly firstFrame = false,
   ) { super() }
 
   eq(other: PrecisionWidget) {
-    return this.lineStart === other.lineStart && this.label === other.label && this.selected === other.selected
+    return this.lineStart === other.lineStart && this.label === other.label && this.selected === other.selected && this.firstFrame === other.firstFrame
   }
 
   toDOM() {
     const element = document.createElement('span')
-    if (this.lineStart !== null) {
-      element.setAttribute('role', 'button')
-      element.tabIndex = 0
-      element.setAttribute('aria-haspopup', 'dialog')
-      element.addEventListener('keydown', event => {
-        if (event.key !== 'Enter' && event.key !== ' ') return
-        event.preventDefault()
-        element.click()
-      })
-    }
+    element.setAttribute('role', 'button')
+    element.tabIndex = 0
+    element.setAttribute('aria-haspopup', 'dialog')
+    element.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return
+      event.preventDefault()
+      element.click()
+    })
     const icon = document.createElement('img')
     icon.className = 'ui-emoji shot-editor-token-icon'
-    icon.src = uiEmojiSources['⏰']
     icon.alt = ''
     icon.draggable = false
     const heading = document.createElement('span')
@@ -327,18 +363,26 @@ class PrecisionWidget extends WidgetType {
 
   updateDOM(root: HTMLElement) {
     const element = root.firstElementChild as HTMLElement
-    const editable = this.lineStart !== null
-    if (editable !== (element.getAttribute('role') === 'button')) return false
-    element.className = 'shot-editor-token precision-timing-token' + (editable ? '' : ' first-frame-token') + (this.selected ? ' is-selected' : '')
-    if (editable) element.dataset.precisionLine = String(this.lineStart)
-    element.setAttribute('aria-label', `${editable ? '镜头块' : '首帧镜头块'} ${this.label}`.trim())
-    element.firstElementChild!.lastElementChild!.textContent = this.label
+    const heading = element.firstElementChild!
+    const icon = heading.firstElementChild as HTMLImageElement
+    const emojiSource = uiEmojiSources[this.firstFrame ? '🎬' : '⏰']
+    if (icon.getAttribute('src') !== emojiSource) icon.src = emojiSource
+    element.className = 'shot-editor-token precision-timing-token' + (this.firstFrame ? ' first-frame-token' : '') + (this.selected ? ' is-selected' : '')
+    element.dataset.precisionLine = String(this.lineStart)
+    element.title = '点击编辑，Shift + 点击可从此块开始选取'
+    element.setAttribute('aria-label', this.firstFrame ? this.label : `镜头块 ${this.label}`.trim())
+    heading.lastElementChild!.textContent = this.label
     return true
   }
 }
 
 type TokenSource = typeof source.value
 const updateSource = StateEffect.define<TokenSource>()
+function timingBlockSelected(state: EditorState, position: number) {
+  const included = state.field(selectedStartBlock)
+  return state.selection.ranges.some(range => (range.from < position || (range.from === position && included === position)) && range.to > position)
+}
+
 function makeDecorations(input: TokenSource, state: EditorState) {
   const marks = input.marks.map(mark => Decoration.mark({
     class: mark.className,
@@ -346,19 +390,17 @@ function makeDecorations(input: TokenSource, state: EditorState) {
   const tokens = input.tokens.map(token => Decoration.replace({
     widget: new TokenWidget(token, state.selection.ranges.some(range => range.from <= token.from && range.to >= token.to)),
   }).range(token.from, token.to))
-  const precise = input.timingDisplay === 'precise'
   const durations = input.precision.map(row => {
-    const selected = input.activePrecisionLine === row.lineStart || state.selection.ranges.some(range =>
-      range.from < row.lineStart && row.lineStart < range.to)
-    const label = shotTimingLabel({ startTenths: row.requestedStartTenths, tenths: row.requestedTenths, camera: row.camera }, precise)
+    const selected = input.activePrecisionLine === row.lineStart || timingBlockSelected(state, row.lineStart)
+    const label = shotTimingLabel({ startTenths: row.requestedStartTenths, tenths: row.requestedTenths, camera: row.camera }, true)
     return Decoration.widget({
       widget: new PrecisionWidget(row.lineStart, label, selected), side: -1, block: true,
     }).range(row.lineStart)
   })
   if (input.firstFrame) {
-    const label = shotTimingLabel({ ...input.firstFrame, camera: { scale: '远景' } }, precise)
+    const selected = input.activePrecisionLine === 0 || timingBlockSelected(state, 0)
     durations.push(Decoration.widget({
-      widget: new PrecisionWidget(null, label, false), side: -1, block: true,
+      widget: new PrecisionWidget(0, '首帧', selected, true), side: -1, block: true,
     }).range(0))
   }
   return { input, decorations: Decoration.set([...marks, ...tokens, ...durations], true), atomic: Decoration.set(tokens, true) }
@@ -408,11 +450,12 @@ const textSelection = Prec.high(EditorView.decorations.compute([decorated, 'sele
 }))
 
 function refreshEditor() {
-  if (activePrecision.value && !activeTimingRow.value) closeToken()
+  if (activePrecision.value && !activeTimingRow.value && !activeFirstFrame.value) closeToken()
   const current = source.value
   if (!editor || editor.composing) return
   const text = editor.state.doc.toString()
-  const effects = [updateSource.of(current), setBlocks.of(props.inlineBlocks), setPrecision.of(props.precisionTiming ?? []), setTimingSegments.of(props.timingSegments)]
+  const effects: StateEffect<unknown>[] = [updateSource.of(current), setBlocks.of(props.inlineBlocks), setPrecision.of(props.precisionTiming ?? []), setTimingSegments.of(props.timingSegments)]
+  if (props.clipboardOptions) effects.push(setClipboardOptions.of(shotClipboardOptions(props.clipboardOptions)))
   const annotations = Transaction.addToHistory.of(false)
   if (text !== editorText.value) {
     closeToken()
@@ -436,7 +479,7 @@ onMounted(() => {
     selection: session?.selection,
     extensions: [
       session ? historyField.init(() => session.history) : [],
-      decorated, inlineBlocks, timeBlocks, timingSettings, blockHistory, history(), drawSelection(), textSelection, EditorView.lineWrapping, EditorState.tabSize.of(4),
+      selectedStartBlock, clipboardOptions, decorated, inlineBlocks, timeBlocks, timingSettings, blockHistory, history(), drawSelection(), textSelection, EditorView.lineWrapping, EditorState.tabSize.of(4),
       EditorState.transactionExtender.of(transaction => {
         if (!transaction.docChanged || !transaction.isUserEvent('delete') || transaction.effects.some(effect => effect.is(setPrecision))) return null
         const before = transaction.startState.doc
@@ -512,14 +555,17 @@ onMounted(() => {
         return true
       } }, ...defaultKeymap, ...historyKeymap]),
       EditorView.updateListener.of(update => {
+        if (props.clipboardOptions && (update.selectionSet || update.docChanged)) hasSelection.value = !update.state.selection.main.empty
         if (!update.transactions.some(transaction => transaction.annotation(Transaction.addToHistory) !== false)) return
         const text = update.state.doc.toString()
         const blocks = update.state.field(inlineBlocks)
         const overrides = update.state.field(timeBlocks)
         const settings = update.state.field(timingSettings)
         const timingChanged = settings !== update.startState.field(timingSettings)
-        if (update.docChanged || blocks !== update.startState.field(inlineBlocks) || overrides !== update.startState.field(timeBlocks) || timingChanged) {
-          emit('update-content', text, blocks, overrides, timingChanged ? settings : undefined)
+        const options = update.state.field(clipboardOptions)
+        const optionsChanged = options !== update.startState.field(clipboardOptions)
+        if (update.docChanged || blocks !== update.startState.field(inlineBlocks) || overrides !== update.startState.field(timeBlocks) || timingChanged || optionsChanged) {
+          emit('update-content', text, blocks, overrides, timingChanged ? settings : undefined, optionsChanged ? options : undefined)
         }
         if (update.docChanged && update.transactions.some(transaction => transaction.isUserEvent('input.type'))) {
           const { head, empty } = update.state.selection.main
@@ -529,6 +575,15 @@ onMounted(() => {
         }
       }),
       EditorView.domEventHandlers({
+        paste(event, view) {
+          if (!props.clipboardOptions) return false
+          const data = readShotClipboard(event.clipboardData?.getData('text/plain') ?? '')
+          if (!data) return false
+          event.preventDefault()
+          if (typeof data === 'string') notify.warning(data === 'unsupported' ? '此分镜源码版本暂不支持' : '分镜源码格式无效')
+          else pasteShotContent(view, data)
+          return true
+        },
         compositionend() {
           clearTimeout(compositionRefresh)
           compositionRefresh = setTimeout(refreshEditor, 50)
@@ -536,6 +591,7 @@ onMounted(() => {
       }),
     ],
   })
+  if (props.clipboardOptions) hasSelection.value = !editor.state.selection.main.empty
   if (session) editor.scrollDOM.scrollTop = session.scrollTop
 })
 
@@ -550,10 +606,11 @@ onBeforeUnmount(() => {
     })
   }
   editor.destroy()
+  editor = undefined
 })
 
 function preventTokenMouseDown(event: MouseEvent) {
-  if (event.button === 0 && (event.target as HTMLElement).closest('[data-token-start], [data-precision-line], .first-frame-token')) event.preventDefault()
+  if (event.button === 0 && (event.target as HTMLElement).closest('[data-token-start], [data-precision-line]')) event.preventDefault()
 }
 
 function openClickedToken(event: MouseEvent) {
@@ -561,14 +618,20 @@ function openClickedToken(event: MouseEvent) {
   if (!anchor || !editor) return
   if (anchor.dataset.precisionLine !== undefined) {
     const lineStart = Number(anchor.dataset.precisionLine)
+    const start = editor.state.selection.main.anchor
+    if (props.clipboardOptions && event.shiftKey && start > lineStart) {
+      closeToken(true)
+      editor.dispatch({ selection: { anchor: start, head: lineStart }, effects: includeStartBlock.of(lineStart) })
+      return
+    }
     if (activePrecision.value?.lineStart === lineStart) {
       closeToken(true)
       return
     }
     const row = source.value.precision.find(row => row.lineStart === lineStart)
-    if (row) {
+    if (row || (lineStart === 0 && source.value.firstFrame)) {
       closeToken()
-      editor.dispatch({ selection: { anchor: row.position } })
+      editor.dispatch({ selection: { anchor: row?.position ?? 0 } })
       activePrecision.value = { lineStart, anchor, initialUndoDepth: undoDepth(editor.state) }
       void focusPopover()
     }
@@ -698,11 +761,21 @@ function saveShotCamera(camera?: ShotCameraSettings) {
 
 function removeTimeBlock(lineStart: number) {
   const view = editor!
-  const overrides = view.state.field(timeBlocks)
-  const current = overrides.find(block => block.lineStart === lineStart)
-  const next: ShotTimeBlock[] = [...overrides.filter(block => block.lineStart !== lineStart), { ...current, lineStart, hidden: true }]
-  view.dispatch({ effects: setPrecision.of(next.sort((a, b) => a.lineStart - b.lineStart)), annotations: isolateHistory.of('full') })
+  const next = view.state.field(timeBlocks).flatMap(block => {
+    if (block.lineStart !== lineStart) return [block]
+    if (block.firstFrame && block.tenths === undefined && !block.camera) return []
+    return [{ ...block, firstFrame: undefined, hidden: true as const }]
+  })
+  view.dispatch({ effects: setPrecision.of(next), annotations: isolateHistory.of('full') })
   closeToken(true)
+}
+
+function toggleFirstFrame(enabled: boolean) {
+  const view = editor!
+  closeToken(true)
+  const overrides = view.state.field(timeBlocks).map(block => block.lineStart === 0
+    ? { ...block, firstFrame: enabled ? true as const : undefined, keepOnEmpty: true as const } : block)
+  view.dispatch({ effects: setPrecision.of(overrides), annotations: isolateHistory.of('full') })
 }
 
 function detachToken() {
@@ -725,24 +798,39 @@ function openInsertion(view: EditorView, from: number, to: number) {
   const { doc } = view.state
   const line = doc.lineAt(from)
   const overrides = view.state.field(timeBlocks)
+  const firstFrame = hasFirstFrame(overrides)
   const marked = overrides.some(block => block.lineStart === line.from && !block.hidden)
   const atLineStart = !doc.sliceString(line.from, from).trim()
   const blankLine = atLineStart && !doc.sliceString(to, line.to).trim()
   const comments = !marked || blankLine ? parseShotComments(doc.toString()) : undefined
   const insideComment = comments?.ranges.some(range => range.start < to && range.end > from)
-  const canAddTime = atLineStart && !marked && !insideComment && (!props.firstFrameMode || line.from !== 0)
+  const canAddTime = atLineStart && !marked && !insideComment
   if (props.presetEditor && !canAddTime) return
   const coordinates = view.coordsAtPos(to)
   if (!coordinates) return
   closeToken()
   referenceQuery.value = ''
-  const inFirstFrame = props.firstFrameMode && comments && line.from < firstFrameBodyStart(comments.timingText, overrides)
+  const inFirstFrame = firstFrame && comments && line.from < firstFrameBodyStart(comments.timingText, overrides)
   const presetLine = props.shotPresets.length && blankLine && !insideComment && !inFirstFrame
     ? { from: line.from, to: line.to } : undefined
-  insertion.value = { from, to, timeLineStart: canAddTime ? line.from : null, presetLine,
+  insertion.value = { from, to, canAddFirstFrame: !props.presetEditor && from === 0 && !firstFrame,
+    timeLineStart: canAddTime ? line.from : null, presetLine,
     position: { left: `${coordinates.left}px`, top: `${coordinates.bottom}px` },
   }
   void focusPopover()
+}
+
+function insertFirstFrame() {
+  const view = editor!
+  const { to } = insertion.value!
+  const previous = view.state.field(timeBlocks)
+  const insert = to < view.state.doc.line(1).to || previous[0]?.lineStart === 0 ? '\n' : ''
+  const changes = view.state.changes({ from: 0, to, insert })
+  const overrides: ShotTimeBlock[] = [{ lineStart: 0, firstFrame: true }, ...previous.map(block => ({
+    ...block, lineStart: block.lineStart === 0 ? insert.length : changes.mapPos(block.lineStart, 1),
+  }))]
+  view.dispatch({ changes, effects: setPrecision.of(overrides), selection: { anchor: 0 }, annotations: isolateHistory.of('full') })
+  closeToken(true)
 }
 
 function insertPreset(preset: ShotPreset) {
@@ -811,6 +899,162 @@ function insertReference(name: string, range: { from: number; to: number } = ins
   const block: ShotInlineBlock = { kind: 'reference', from: range.from, to: range.from + text.length }
   if (!showPrefix) block.showPrefix = false
   replaceRange(range, text, block, focus)
+}
+
+function clipboardContent(state: EditorState, range?: { from: number; to: number }): ShotClipboardContent {
+  const { from, to } = range ?? { from: 0, to: state.doc.length }
+  const blocks = state.field(inlineBlocks)
+  return {
+    text: state.sliceDoc(from, to),
+    inlineBlocks: blocks.flatMap(block => {
+      if (block.kind === 'preset-timing' && block.to > from && block.from < to) {
+        const start = Math.max(from, block.from)
+        const end = Math.min(to, block.to)
+        return state.sliceDoc(start, end).trim() ? [{ ...block, from: start - from, to: end - from }] : []
+      }
+      return from <= block.from && block.to <= to ? [{ ...block, from: block.from - from, to: block.to - from }] : []
+    }).sort((a, b) => a.from - b.from),
+    precisionTiming: state.field(timeBlocks).flatMap(block =>
+      !range || timingBlockSelected(state, block.lineStart) ? [{ ...block, lineStart: block.lineStart - from }] : []),
+    timing: resolveTimingSegments(state.doc.toString(), props.timingCharacterNames, state.field(timingSettings), blocks).flatMap(piece => {
+      if (from > piece.start || to < piece.end) return []
+      return [{ from: piece.start - from, to: piece.end - from, config: piece.config }]
+    }),
+  }
+}
+
+function copySource() {
+  if (!editor) return
+  const { state } = editor
+  const range = state.selection.main
+  const fragment = !range.empty
+  const data: ShotClipboardData = fragment
+    ? { format: 'script2prompt/shot-fragment', version: SHOT_CLIPBOARD_VERSION, ...clipboardContent(state, range) }
+    : { format: 'script2prompt/shot-detail', version: SHOT_CLIPBOARD_VERSION, options: state.field(clipboardOptions)!, ...clipboardContent(state) }
+  return {
+    text: JSON.stringify(data, null, 2),
+    fragment,
+  }
+}
+
+function revealReference(from: number, to: number) {
+  if (!editor) return
+  editor.dispatch({
+    selection: { anchor: from, head: to },
+    effects: EditorView.scrollIntoView(from, { y: 'center' }),
+  })
+  editor.focus()
+}
+
+defineExpose({ hasSelection, copySource, revealReference })
+
+function hasCustomTiming(config: ShotTimingSegment) {
+  return config.kind === 'dialogue'
+    ? config.speechRate !== 'medium' || config.durationTenths !== undefined || Boolean(config.voiceCharacterId || config.toneText || config.tonePresets?.length)
+    : config.shotCount !== 1 || config.secondsPerShot !== 2
+}
+
+function pasteShotContent(view: EditorView, data: ShotClipboardData) {
+  const { state } = view
+  const { doc } = state
+  const { from, to } = state.selection.main
+  const previousBlocks = state.field(inlineBlocks)
+  const previousDurations = state.field(timeBlocks)
+  const importOptions = data.format === 'script2prompt/shot-detail' && doc.length === 0 && previousDurations.length === 0
+    ? data.options : undefined
+  const retainsFirstFrame = hasFirstFrame(previousDurations) && !timingBlockSelected(state, 0)
+  if (hasFirstFrame(data.precisionTiming)) {
+    if (from !== 0) {
+      notify.warning('含首帧的片段只能粘贴到正文开头')
+      return
+    }
+    if (retainsFirstFrame) {
+      notify.warning('当前分镜已有首帧')
+      return
+    }
+  } else if (from === 0 && retainsFirstFrame && data.precisionTiming[0]?.lineStart === 0) {
+    notify.warning('请在首帧下方粘贴普通镜头块')
+    return
+  }
+  const startsLine = doc.lineAt(from).from === from
+  const endsLine = doc.lineAt(to).to === to
+  const keepLineBoundaries = data.precisionTiming.length > 0 || data.timing.some(piece => hasCustomTiming(piece.config))
+  const keepExistingEmptyBlock = from === to && startsLine && endsLine && previousDurations.some(block => block.lineStart === from)
+  const prefix = keepLineBoundaries && !startsLine
+    && (!data.text.startsWith('\n') || data.precisionTiming.some(block => block.lineStart === 0)) ? '\n' : ''
+  const suffix = keepLineBoundaries && (!endsLine || keepExistingEmptyBlock) && !data.text.endsWith('\n') ? '\n' : ''
+  const offset = from + prefix.length
+  const changes = state.changes({ from, to, insert: prefix + data.text + suffix })
+  const after = changes.apply(doc)
+  const text = after.toString()
+  const incomingBlocks = data.inlineBlocks.map(block => ({ ...block, from: offset + block.from, to: offset + block.to }))
+  const replacesPreset = incomingBlocks.some(block => block.kind === 'preset-timing')
+  const blocks = mapBlocks(previousBlocks.flatMap(block => {
+    if (!replacesPreset || block.kind !== 'preset-timing' || block.to <= from || block.from >= to) return [block]
+    return [{ ...block, to: from }, { ...block, from: to }].filter(part => part.from < part.to)
+  }), changes, { before: doc, after })
+  blocks.push(...incomingBlocks)
+  blocks.sort((a, b) => a.from - b.from)
+
+  const retainedDurations = mapTimeBlocks(previousDurations.filter(block =>
+    !timingBlockSelected(state, block.lineStart)), changes, doc, after)
+  const durations = new Map(retainedDurations.map(block => [block.lineStart, block]))
+  for (const block of data.precisionTiming) {
+    const lineStart = offset + block.lineStart
+    durations.set(lineStart, { ...block, lineStart })
+  }
+
+  const names = props.timingCharacterNames
+  const segmentKey = (start: number, end: number, kind: ShotTimingSegment['kind']) => `${start}:${end}:${kind}`
+  let parsed = resolveTimingSegments(text, names, [], blocks)
+  const known = new Set(parsed.map(piece => segmentKey(piece.start, piece.end, piece.kind)))
+  // A complete dialogue remains dialogue even when its speaker is missing from the destination library.
+  const blockCount = blocks.length
+  for (const piece of data.timing) {
+    const start = offset + piece.from
+    const end = offset + piece.to
+    if (piece.config.kind !== 'dialogue' || known.has(segmentKey(start, end, 'dialogue'))
+      || blocks.some(block => block.kind === 'dialogue' && start < block.to && block.from < end)) continue
+    blocks.push({ kind: 'dialogue', from: start, to: end, speechRate: piece.config.speechRate })
+  }
+  if (blocks.length !== blockCount) {
+    blocks.sort((a, b) => a.from - b.from)
+    parsed = resolveTimingSegments(text, names, [], blocks)
+  }
+  const existing = resolveTimingSegments(doc.toString(), names, state.field(timingSettings), previousBlocks)
+  const settingsByPosition = new Map(existing.filter(piece => piece.end <= from || piece.start >= to).map(piece => [
+    segmentKey(changes.mapPos(piece.start, 1), changes.mapPos(piece.end, -1), piece.kind), piece.config,
+  ]))
+  const settingsByEnd = new Map(existing.filter(piece => piece.end > to && piece.start < to).map(piece => [
+    `${changes.mapPos(piece.end, -1)}:${piece.kind}`, piece.config,
+  ]))
+  const incomingTiming = new Map(data.timing.map(piece => [segmentKey(offset + piece.from, offset + piece.to, piece.config.kind), piece.config]))
+  const settings = parsed.map(piece => {
+    const key = segmentKey(piece.start, piece.end, piece.kind)
+    const imported = incomingTiming.get(key)
+    if (imported) {
+      incomingTiming.delete(key)
+      return { ...imported, id: importOptions ? imported.id : createId(imported.kind), sourceText: piece.sourceText }
+    }
+    const prior = settingsByPosition.get(key) ?? settingsByEnd.get(`${piece.end}:${piece.kind}`)
+    return prior ? { ...prior, sourceText: piece.sourceText } : piece.config
+  })
+  if ([...incomingTiming.values()].some(hasCustomTiming)) {
+    notify.warning('粘贴位置会改变片段的计时边界，请在独立正文行粘贴')
+    return
+  }
+  const choices = new Set(props.referenceChoices?.())
+  const voices = new Set(props.voices.map(voice => voice.id))
+  const missing = new Set(data.inlineBlocks.filter(block => block.kind === 'reference')
+    .map(block => data.text.slice(block.from + 1, block.to - 1)).filter(name => !choices.has(name)))
+  const missingVoice = data.timing.some(({ config }) => config.kind === 'dialogue' && config.voiceCharacterId && !voices.has(config.voiceCharacterId))
+  const effects: StateEffect<unknown>[] = [setBlocks.of(blocks), setPrecision.of([...durations.values()].sort((a, b) => a.lineStart - b.lineStart)), setTimingSegments.of(settings)]
+  if (importOptions) effects.push(setClipboardOptions.of(importOptions))
+  closeToken()
+  view.dispatch({ changes, effects, selection: { anchor: offset + data.text.length },
+    annotations: isolateHistory.of('full'), userEvent: 'input.paste' })
+  view.focus()
+  if (missing.size || missingVoice) notify.warning('内容已粘贴，部分引用素材或音色需要在当前项目匹配')
 }
 
 function replaceRange(range: { from: number; to: number }, text: string, block?: ShotInlineBlock, focus = true) {

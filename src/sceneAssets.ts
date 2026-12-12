@@ -1,4 +1,5 @@
 import { createSceneAsset, sceneAssetKey } from './defaults'
+import { shotDetails } from './shotVersions'
 import type { EpisodeUnit, PreparedEpisode, SceneAsset, Shot } from './types'
 
 export function normalizeSceneAssets(value: unknown): SceneAsset[] {
@@ -39,7 +40,7 @@ export function renameSceneSelection(units: EpisodeUnit[], shots: Shot[], oldKey
     unit.scenes = unit.scenes.map(item => sceneAssetKey(item) === oldKey ? { name, time, space } : item)
     if (unit.defaultSceneKey === oldKey) unit.defaultSceneKey = key
   }
-  for (const shot of shots) for (const item of shot.scenes) {
+  for (const shot of shots) for (const detail of shotDetails(shot)) for (const item of detail.scenes) {
     if (sceneAssetKey(item) === oldKey) Object.assign(item, { name, time, space })
   }
 }

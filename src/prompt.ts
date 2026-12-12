@@ -3,7 +3,7 @@ import { createCharacterConfig } from './defaults'
 import { activePromptProfile } from './config'
 import { parseShotComments } from './firstFrame'
 import { protectLiteralShotReferences, restoreLiteralShotReferences } from './shotBlocks'
-import { annotateShotTiming, FIRST_FRAME_TIMING, outputShotTiming, shotTimingLabel, type ShotTiming } from './precisionTiming'
+import { annotateShotTiming, outputShotTiming, shotTimingLabel, type ShotTiming } from './precisionTiming'
 import type {
   CharacterConfig,
   CharacterAsset,
@@ -163,8 +163,8 @@ export function composeShotDetail(
     return `${shortName || name}[${reference}]`
   }), names)
   const protectedText = protectLiteralShotReferences(shot.text, shot.inlineBlocks, true)
-  const precise = shot.timingDisplay !== 'hidden'
-  const { rows, bodyStart } = timing ?? outputShotTiming(shot)
+  const precise = shot.showOutputSeconds !== false
+  const { rows, bodyStart, firstFrame: frameTiming } = timing ?? outputShotTiming(shot)
   const { ranges } = parseShotComments(protectedText)
   const crossingComment = ranges.find(range => range.start < bodyStart && bodyStart < range.end)
   const voiceCandidates = buildCharacterMatchCandidates(names)
@@ -176,9 +176,12 @@ export function composeShotDetail(
   const parsed = parseShotComments(formatDetail(text))
   const detailText = parsed.detailText.replace(/\n(?:[^\S\n]*\n)+/gu, '\n')
   const body = joinPromptBlocks([profile.shotPrefix, detailText])
-  const frame = shot.firstFrameMode ? parseShotComments(protectedText.slice(0, crossingComment?.start ?? bodyStart)).detailText.trim() : ''
-  const frameContent = frame ? formatPromptReferences(formatDetail(frame)) : `[${firstFrameSceneReference(shot, referenceName) ?? '场景.png'}] `
-  const firstFrame = shot.firstFrameMode ? `${shotTimingLabel({ ...FIRST_FRAME_TIMING, camera: { scale: '远景' } }, precise)}\n${frameContent}` : ''
+  let firstFrame = ''
+  if (frameTiming) {
+    const frame = parseShotComments(protectedText.slice(0, crossingComment?.start ?? bodyStart)).detailText.trim()
+    const frameContent = frame ? formatPromptReferences(formatDetail(frame)) : `[${firstFrameSceneReference(shot, referenceName) ?? '场景.png'}] `
+    firstFrame = `${shotTimingLabel({ ...frameTiming, camera: { scale: '远景' } }, precise)}\n${frameContent}`
+  }
   return restoreLiteralShotReferences([firstFrame, formatPromptReferences(body)].filter(Boolean).join('\n\n'))
     .replace(/\uE003(\d+)\uE004/g, (placeholder, index) => labels[Number(index)] ?? placeholder)
 }

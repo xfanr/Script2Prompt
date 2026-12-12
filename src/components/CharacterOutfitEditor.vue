@@ -1,23 +1,15 @@
 <template>
   <div class="character-outfit-editor" :class="{ 'has-details': Boolean($slots.details) }">
     <slot name="details" />
-    <header v-if="$slots.details" class="character-editor-section-heading character-editor-assignment-heading">
-      <h3 class="character-editor-section-title">分配服装</h3>
-      <AddOutfitButton :names="outfitNames" link @add="addOutfit" />
-      <el-link type="primary" underline="never" href="#" :disabled="!unassignedUnits.length" @click.prevent="assign(unassignedUnits.map(unitKey))">全选待配</el-link>
-    </header>
-    <CharacterOutfitPicker v-if="$slots.details" v-model="activeOutfitId" class="character-editor-assignment-picker" :outfits="outfitOptions" />
-    <div class="character-editor-left">
-      <CharacterUnitAssignment :units="assignmentUnits" :outfits="outfitOptions" :hide-controls="Boolean($slots.details)" :class="{ 'has-fixed-rows': $slots.details }"
-        :active-outfit-id="activeOutfitId" @select-outfit="activeOutfitId = $event" @assign-units="assign">
-        <template v-if="showAddInOptions" #add>
-          <AddOutfitButton :names="outfitNames" @add="addOutfit" />
-        </template>
-      </CharacterUnitAssignment>
-    </div>
-    <div class="character-editor-right">
-      <header v-if="!$slots.details" class="character-editor-section-heading">
-        <h3 class="character-editor-section-title">当前服装</h3>
+    <CharacterUnitAssignment v-if="!$slots.details" :units="assignmentUnits" :outfits="outfitOptions"
+      :active-outfit-id="activeOutfitId" @select-outfit="activeOutfitId = $event" @assign-units="assign">
+      <template v-if="showAddInOptions" #add>
+        <AddOutfitButton :names="outfitNames" @add="addOutfit" />
+      </template>
+    </CharacterUnitAssignment>
+    <div class="character-outfit-details">
+      <header class="character-editor-section-heading">
+        <h3 class="character-editor-section-title">{{ $slots.details ? '服装管理' : '当前服装' }}</h3>
       </header>
       <section :key="outfit.id" class="character-outfit-card">
         <header class="character-outfit-card-heading">
@@ -41,6 +33,15 @@
         </el-form-item>
       </section>
     </div>
+    <section v-if="$slots.details" class="character-outfit-assignment">
+      <header class="character-editor-section-heading">
+        <h3 class="character-editor-section-title">服装分配</h3>
+        <el-link type="primary" underline="never" href="#" :disabled="!unassignedUnits.length" @click.prevent="assign(unassignedUnits.map(unitKey))">全选待配</el-link>
+      </header>
+      <CharacterOutfitPicker v-model="activeOutfitId" :outfits="outfitOptions" @add="addOutfit" />
+      <CharacterUnitAssignment :units="assignmentUnits" :active-outfit-id="activeOutfitId" hide-controls
+        class="has-fixed-rows" @assign-units="assign" />
+    </section>
   </div>
 </template>
 

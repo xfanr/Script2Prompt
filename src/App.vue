@@ -322,17 +322,43 @@
               <div class="shot-meta">
                 <div class="shot-index-area">
                   <span class="shot-order" @dblclick.stop.prevent="copyShotNumber(shot)">{{ order }}</span>
-                  <el-button v-if="isShotMounted(shot.id) && !isShotCollapsed(shot)" class="title-copy-button" :icon="AddIcon"
-                    text type="primary" title="添加版本" aria-label="添加版本" @click="addShotVersion(shot, $event)" />
                   <span class="shot-number" @dblclick.stop.prevent="copyShotNumber(shot)">{{ formatShotNumber(episode, index) }}{{ shotDetailSuffix(shot) }}{{ linkedCurrentShotIds.has(shot.id) ? '（衔接中）' : '' }}</span>
+                  <div v-if="isShotMounted(shot.id)" class="shot-version-bar" role="group" aria-label="分镜版本与操作"
+                    :class="{ 'is-deleting': pendingShotDeletion?.shotId === shot.id }" @dblclick.stop>
+                    <el-segmented v-if="!isShotCollapsed(shot) && shot.detailVersions.length > 1"
+                      class="shot-popover-segmented compact-segmented shot-version-switch" size="small" aria-label="切换分镜版本"
+                      :model-value="activeShotVersion(shot).id"
+                      :options="shot.detailVersions.map((version, versionIndex) => ({ value: version.id, label: shotVersionLetter(versionIndex) }))"
+                      @change="switchShotVersion(shot, shot.detailVersions.find(version => version.id === $event)!)" />
+                    <div class="shot-version-actions">
+                      <el-button v-if="!isShotCollapsed(shot)" :icon="AddIcon" type="primary" size="small" text
+                        title="复制当前分镜详情和素材为新版本" aria-label="添加版本" @click="addShotVersion(shot, $event)" />
+                      <el-dropdown v-if="!isShotCollapsed(shot) && shot.detailVersions.length > 1" trigger="click" placement="bottom-start"
+                        :persistent="false" max-height="320px" @command="requestShotDeletion(shot, $event)">
+                        <el-button class="shot-delete-trigger" :icon="Delete" type="primary" size="small" text
+                          :bg="pendingShotDeletion?.shotId === shot.id" title="删除选项" aria-label="删除选项" />
+                        <template #dropdown>
+                          <el-dropdown-menu>
+                            <el-dropdown-item command="">删除整条分镜</el-dropdown-item>
+                            <el-dropdown-item v-for="(version, versionIndex) in shot.detailVersions" :key="version.id" :command="version.id" :divided="versionIndex === 0">
+                              删除版本 {{ shotVersionLetter(versionIndex) }}
+                            </el-dropdown-item>
+                          </el-dropdown-menu>
+                        </template>
+                      </el-dropdown>
+                      <el-button v-else class="shot-delete-trigger" :icon="Delete" type="primary" size="small" text
+                        :bg="pendingShotDeletion?.shotId === shot.id"
+                        title="删除分镜" aria-label="删除分镜" @click="requestShotDeletion(shot)" />
+                    </div>
+                    <el-popconfirm v-if="pendingShotDeletion?.shotId === shot.id" virtual-triggering
+                      :reference-el="pendingShotDeletion.anchor" :trigger="[]" :visible="true"
+                      :title="pendingShotDeletion.title" placement="bottom-start"
+                      confirm-button-text="删除" confirm-button-type="danger" cancel-button-text="取消"
+                      @update:visible="(visible: boolean) => { if (!visible) pendingShotDeletion = null }"
+                      @confirm="confirmShotDeletion(shot)" />
+                  </div>
                 </div>
                 <div v-if="isShotMounted(shot.id)" class="shot-tools">
-                  <el-button class="shot-completion-button" :icon="CheckCorrectIcon" type="primary" size="small" text :bg="shot.status === 'complete'"
-                    :aria-pressed="shot.status === 'complete'"
-                    :title="`${shot.status === 'complete' ? '标记为未完成' : '标记为完成'}；右键应用到本集及衔接分镜`"
-                    :aria-label="shot.status === 'complete' ? '标记为未完成' : '标记为完成'"
-                    @click="shot.status = shot.status === 'complete' ? 'incomplete' : 'complete'"
-                    @contextmenu.prevent.stop="toggleDisplayedShotCompletion(shot)" />
                   <el-button
                     class="shot-review-button"
                     :icon="Star"
@@ -344,14 +370,12 @@
                     :aria-label="isShotReviewed(shot) ? '编辑评分' : '填写评分'"
                     @click="openReviewDialog(shot)"
                   />
-                  <el-popconfirm title="确认删除这条分镜？" @confirm="deleteShot(shot.id)">
-                    <template #actions="{ confirm }">
-                      <el-button size="small" type="danger" @click="confirm($event)">删除</el-button>
-                    </template>
-                    <template #reference>
-                      <el-button :icon="Delete" text type="primary" size="small" title="删除分镜" aria-label="删除分镜" />
-                    </template>
-                  </el-popconfirm>
+                  <el-button class="shot-completion-button" :icon="CheckCorrectIcon" type="primary" size="small" text :bg="shot.status === 'complete'"
+                    :aria-pressed="shot.status === 'complete'"
+                    :title="`${shot.status === 'complete' ? '标记为未完成' : '标记为完成'}；右键应用到本集及衔接分镜`"
+                    :aria-label="shot.status === 'complete' ? '标记为未完成' : '标记为完成'"
+                    @click="shot.status = shot.status === 'complete' ? 'incomplete' : 'complete'"
+                    @contextmenu.prevent.stop="toggleDisplayedShotCompletion(shot)" />
                 </div>
               </div>
 
@@ -360,93 +384,58 @@
                   <div class="cell-title script-title">
                     <div class="script-title-main">
                       <span class="script-title-label">分镜详情</span>
-                      <el-button
-                        class="title-copy-button"
-                        :icon="CopyDocument"
-                        text
-                        type="primary"
-                        title="复制分镜详情"
-                        aria-label="复制分镜详情"
-                        @click="copyShotDetail(shot)"
-                      />
+                      <el-button class="title-copy-button" :icon="CopyDocument" text type="primary"
+                        :title="shotCopyButtonLabel(shot)" :aria-label="shotCopyButtonLabel(shot)"
+                        @mousedown.prevent @click="copyShotDetail(shot)" />
                       <div class="script-title-actions">
                         <el-button class="title-copy-button" :icon="Search" text type="primary" title="识别角色" aria-label="识别角色" @click="detectShotCharacters(shot)" />
-                        <el-button
-                          type="primary"
-                          text
-                          :bg="shot.firstFrameMode"
-                          :title="`${shot.firstFrameMode ? '关闭首帧' : '开启首帧'}；右键应用到本集每条分镜的当前版本`"
-                          :aria-label="shot.firstFrameMode ? '关闭首帧' : '开启首帧'"
-                          @click="shot.firstFrameMode = !shot.firstFrameMode"
-                          @contextmenu.prevent.stop="toggleEpisodeFirstFrameModeFromShot(shot)"
-                        >首帧</el-button>
                       </div>
                     </div>
                     <div class="script-title-stats" role="group" aria-label="分镜时长">
-                      <el-dropdown trigger="click" @command="shot.thirtySecondMode = $event === 'SD2.5'" @dblclick.stop>
+                      <el-dropdown trigger="click" @command="shot.durationLimitSeconds = $event" @dblclick.stop>
                         <el-button
                           class="shot-mode-trigger"
                           :type="shot.text.trim() && shotDisplay(shot).timing.value.totalTenths < 40 ? 'danger' : 'default'"
                           text
-                          :aria-label="`切换分镜模式，当前 ${shot.thirtySecondMode ? 'SD2.5' : 'SD2.0'}`"
-                          title="点击切换模式；右键应用到本集每条分镜的当前版本"
-                          @contextmenu.prevent.stop="toggleEpisodeThirtySecondModeFromShot(shot)"
+                          :aria-label="`时长上限 ${shot.durationLimitSeconds} 秒`"
+                          :title="`时长上限 ${shot.durationLimitSeconds} 秒。右键切换并应用到本集。`"
+                          @contextmenu.prevent.stop="cycleEpisodeDurationLimit(shot)"
                         >
                           <ShotDurationBadge :tenths="shotDisplay(shot).timing.value.requestedTenths" />
                         </el-button>
                         <template #dropdown>
                           <el-dropdown-menu>
-                            <el-dropdown-item class="single-choice-option" command="SD2.0" :disabled="!shot.thirtySecondMode">SD2.0</el-dropdown-item>
-                            <el-dropdown-item class="single-choice-option" command="SD2.5" :disabled="shot.thirtySecondMode">SD2.5</el-dropdown-item>
+                            <el-dropdown-item v-for="limit in SHOT_DURATION_LIMITS" :key="limit" class="single-choice-option"
+                              :command="limit" :disabled="shot.durationLimitSeconds === limit">{{ limit }} 秒</el-dropdown-item>
                           </el-dropdown-menu>
                         </template>
                       </el-dropdown>
                     </div>
                   </div>
                   <div class="script-input-wrap">
+                    <Transition name="shot-completion">
+                      <ShotCompletionPrism v-if="shot.status === 'complete'" />
+                    </Transition>
                     <div class="script-textarea-stack">
                       <ShotTextEditor
                         :key="activeShotVersion(shot).id"
+                        :ref="(editor) => setShotEditorRef(shot.id, editor)"
                         :history-key="activeShotVersion(shot)"
                         :model-value="shot.text"
                         :characters="shotDisplay(shot).characters.value"
                         :timing-segments="shot.timingSegments"
                         :timing-character-names="timingCharacterNames(shot)"
-                        :first-frame-mode="shot.firstFrameMode"
                         :inline-blocks="shot.inlineBlocks ?? emptyShotBlocks"
                         :precision-timing="shot.precisionTiming"
                         :timing="shotDisplay(shot).timing.value"
                         :voices="shotDisplay(shot).voices.value"
-                        :timing-display="shot.timingDisplay ?? 'precise'"
                         :shot-presets="state.globalConfig.shotPresets"
                         :camera-presets="state.globalConfig.shotCameraPresets"
                         :reference-choices="shotDisplay(shot).referenceChoices"
-                        @update-content="(text, blocks, durations, timings) => updateShotContent(shot, text, blocks, durations, timings)"
+                        :clipboard-options="shot"
+                        @update-content="(text, blocks, durations, timings, options) => updateShotContent(shot, text, blocks, durations, timings, options)"
                       />
                     </div>
-                  </div>
-                  <div v-if="shot.detailVersions.length > 1" class="shot-version-controls" role="group" aria-label="分镜详情版本" @dblclick.stop>
-                    <el-button v-for="(version, versionIndex) in shot.detailVersions" :key="version.id"
-                      class="shot-version-button" size="small" plain :type="version.detail === null ? 'primary' : 'default'"
-                      :aria-pressed="version.detail === null" :aria-label="`版本 ${shotVersionLetter(versionIndex)}`"
-                      @click="switchShotVersion(shot, version)">{{ shotVersionLetter(versionIndex) }}</el-button>
-                    <el-dropdown trigger="click" placement="bottom-start" max-height="320px" @command="requestShotVersionDeletion(shot, $event)">
-                      <el-button class="shot-version-button shot-version-delete" size="small" text :icon="Delete"
-                        aria-label="删除版本" title="删除版本" />
-                      <template #dropdown>
-                        <el-dropdown-menu aria-label="选择要删除的版本">
-                          <el-dropdown-item v-for="(version, versionIndex) in shot.detailVersions" :key="version.id" :command="version.id">
-                            版本 {{ shotVersionLetter(versionIndex) }}
-                          </el-dropdown-item>
-                        </el-dropdown-menu>
-                      </template>
-                    </el-dropdown>
-                    <el-popconfirm v-if="pendingShotVersionDeletion?.shotId === shot.id" virtual-triggering
-                      :reference-el="pendingShotVersionDeletion.anchor" :trigger="[]" :visible="true"
-                      :title="`确认删除版本 ${pendingShotVersionDeletion.label}？`" placement="bottom-start"
-                      confirm-button-text="删除" confirm-button-type="danger" cancel-button-text="取消"
-                      @update:visible="(visible: boolean) => { if (!visible) pendingShotVersionDeletion = null }"
-                      @confirm="confirmShotVersionDeletion(shot)" />
                   </div>
                 </section>
 
@@ -486,7 +475,7 @@
                       </div>
                     </div>
                     <div v-for="scene in shot.scenes" :key="scene.id" class="config-line scene-line">
-                      <div class="scene-selection-controls scene-reference-controls">
+                      <div class="shot-material-control scene-selection-controls scene-reference-controls">
                         <span class="shot-reference-name scene-name-control" :title="scene.name || '选择场景'" @dblclick.stop.prevent="(scene.name || shot.usePositionReference) && copySceneReference(shot, scene)">
                           <span class="shot-reference-emoji"><UiEmoji emoji="🧭" /></span>
                           <span class="shot-reference-name-label">{{ scene.name || '选择场景' }}</span>
@@ -521,7 +510,7 @@
                         </template>
                       </el-input>
                       <el-button
-                        class="config-edit-button"
+                        class="config-side-action config-edit-button"
                         :icon="WriteIcon"
                         type="primary"
                         text
@@ -543,7 +532,7 @@
                       <div v-if="!shot.characters.length" class="empty-note">暂无角色配置</div>
                       <div v-for="character in shot.characters" :key="character.id" class="config-line character-line">
                       <el-button
-                        class="character-drag-handle"
+                        class="config-side-action character-drag-handle"
                         :icon="Sort"
                         text
                         type="primary"
@@ -551,7 +540,7 @@
                         aria-label="拖拽排序"
                       />
                       <div class="character-identity-controls">
-                        <div class="character-name-input" role="group" aria-label="角色素材">
+                        <div class="shot-material-control character-name-input" role="group" aria-label="角色素材">
                           <span class="shot-reference-name character-name-text" :title="character.name" @dblclick.stop.prevent="copyCharacterReference(character, shot)">
                             <span class="shot-reference-emoji"><UiEmoji :emoji="characterAppearanceInfo(character, shot).emoji" /></span>
                             <span class="shot-reference-name-label">{{ character.name }}</span>
@@ -579,7 +568,7 @@
                           <el-button
                             class="character-material-toggle"
                             :disabled="isEnsembleCharacter(character.name, episode)"
-                            :type="isEnsembleCharacter(character.name, episode) ? undefined : !shot.thirtySecondMode && isVoiceOverflow(shot) && character.includeVoice ? 'danger' : character.includeVoice ? 'primary' : undefined"
+                            :type="isEnsembleCharacter(character.name, episode) ? undefined : shot.durationLimitSeconds === 15 && isVoiceOverflow(shot) && character.includeVoice ? 'danger' : character.includeVoice ? 'primary' : undefined"
                             :plain="character.includeVoice"
                             :icon="!isEnsembleCharacter(character.name, episode) && character.includeVoice ? Microphone : Mute"
                             :title="isEnsembleCharacter(character.name, episode) ? '角色群像不使用音色' : characterVoiceDescription(character.name, episode) || (character.includeVoice ? '关闭音色' : '开启音色')"
@@ -602,7 +591,7 @@
                         </template>
                       </el-input>
                       <el-button
-                        class="config-edit-button"
+                        class="config-side-action config-edit-button"
                         :icon="WriteIcon"
                         type="primary"
                         text
@@ -614,6 +603,9 @@
                       />
                       </div>
                     </VueDraggable>
+                    <ShotPropList v-if="shotDisplay(shot).propReferences.value.length" :key="activeShotVersion(shot).id"
+                      :references="shotDisplay(shot).propReferences.value"
+                      @reveal="(from, to) => shotEditorRefs.get(shot.id)?.revealReference(from, to)" />
                   </div>
                 </section>
 
@@ -640,10 +632,10 @@
                         aria-label="复制完整提示词"
                         @click="copyPrompt(shot)"
                       />
-                      <el-button type="primary" text :bg="shot.timingDisplay !== 'hidden'"
-                        :aria-pressed="shot.timingDisplay !== 'hidden'"
-                        :title="shot.timingDisplay === 'hidden' ? '显示镜头秒数' : '隐藏镜头秒数'"
-                        @click="shot.timingDisplay = shot.timingDisplay === 'hidden' ? 'precise' : 'hidden'">秒数</el-button>
+                      <el-button type="primary" text :bg="shot.showOutputSeconds !== false"
+                        :aria-pressed="shot.showOutputSeconds !== false"
+                        :title="shot.showOutputSeconds === false ? '显示输出秒数' : '隐藏输出秒数'"
+                        @click="shot.showOutputSeconds = shot.showOutputSeconds === false">秒数</el-button>
                     </span>
                     <el-button
                       type="primary"
@@ -662,7 +654,7 @@
             <div ref="neighborScrollSpacerRef" class="neighbor-scroll-spacer" style="flex: 0 0 0px" aria-hidden="true"></div>
           </section>
           <nav class="shot-navigation-bar" aria-label="分镜导航">
-            <div class="shot-view-controls">
+            <div class="shot-view-controls" ref="shotViewControls">
               <el-button text circle :icon="PreviousEpisodeUnit" :bg="activeEpisode.showPreviousEpisodeUnit" :disabled="Boolean(previousEpisodeUnit.reason)" :title="previousEpisodeUnit.reason || '衔接上集单元'" aria-label="衔接上集单元" :aria-pressed="activeEpisode.showPreviousEpisodeUnit" @click="toggleNeighborUnit(-1)" />
               <ShotViewSelector
                 :state="state"
@@ -972,7 +964,7 @@
                   type="textarea"
                   :rows="16"
                   resize="none"
-                  placeholder="粘贴或输入本集完整剧本；使用“===”划分单元，“---”划分分镜（默认为 SD2.5）"
+                  :placeholder="`粘贴或输入本集完整剧本；使用“===”划分单元，“---”划分分镜（时长上限默认 ${DEFAULT_SHOT_DURATION_LIMIT} 秒）`"
                   @input="syncMaterialSceneDraftCount"
                 />
               </div>
@@ -1087,7 +1079,7 @@
                   type="textarea"
                   :rows="16"
                   resize="none"
-                  placeholder="粘贴或输入本集完整剧本；使用“===”划分单元，“---”划分分镜（默认为 SD2.5）"
+                  :placeholder="`粘贴或输入本集完整剧本；使用“===”划分单元，“---”划分分镜（时长上限默认 ${DEFAULT_SHOT_DURATION_LIMIT} 秒）`"
                   @input="syncSplitScriptDraft"
                 />
               </div>
@@ -1106,21 +1098,21 @@
                     :key="`${segment.unitNumber}-${index}-${segment.text.length}-${segment.remark}`"
                     class="batch-shot-preview-item"
                     :class="{
-                      warn: batchDurationState(segment.text, true).warn,
+                      warn: batchDurationState(segment.text).warn,
                       'is-even-unit': normalizeShotUnitNumber(segment.unitNumber) % 2 === 0,
                     }"
                   >
                     <div class="batch-shot-preview-head">
                       <div class="batch-shot-heading">
                         <span class="batch-shot-index">{{ batchShotNumber(segment, index) }}</span>
-                        <span class="batch-shot-remark">SD2.5</span>
+                        <span class="batch-shot-remark">{{ DEFAULT_SHOT_DURATION_LIMIT }} 秒上限</span>
                         <span v-if="segment.remark" class="batch-shot-remark" :title="segment.remark">{{ segment.remark }}</span>
                       </div>
                       <span class="batch-shot-stat">{{ batchShotMatchedCharacterCount(segment.text) }} 人 · {{ batchTimingAnalysis(segment.text).dialogueCharacters }} / {{ batchTimingAnalysis(segment.text).totalCharacters }} 字 · {{ batchTimingAnalysis(segment.text).totalSeconds.toFixed(1) }} 秒</span>
                     </div>
                     <p>{{ segment.text }}</p>
                   </div>
-                  <div v-if="!batchShotSegments.length" class="episode-script-empty empty-note">使用“===”划分单元、“---”划分分镜（默认为 SD2.5）后，将在此显示识别结果。</div>
+                  <div v-if="!batchShotSegments.length" class="episode-script-empty empty-note">使用“===”划分单元、“---”划分分镜（时长上限默认 {{ DEFAULT_SHOT_DURATION_LIMIT }} 秒）后，将在此显示识别结果。</div>
                 </div>
               </div>
             </div>
@@ -1200,43 +1192,41 @@
         <el-form class="material-form" label-position="top" @submit.prevent @keydown.esc.stop="materialDialogVisible = false">
           <CharacterOutfitEditor v-if="shouldShowMaterialCharacters && materialDialogVisible" ref="materialOutfitEditorRef" v-model:outfits="materialCharacterOutfitsDraft" v-model:description="materialCharacterAppearanceDraft" v-model:note="materialCharacterNoteDraft" :units="materialCharacterUnits" :assigned-units="materialCharacterAssignedUnitsDraft" :ensemble="materialCharacterIsEnsembleDraft">
             <template #details>
-          <div class="material-character-details">
-            <div class="material-character-fields">
-              <el-form-item label="角色">
-                <div class="material-character-name-row">
+              <div class="material-character-details">
+                <el-form-item label="角色">
+                  <div class="material-character-name-row">
+                    <el-input
+                      v-model="materialCharacterDraft"
+                      class="material-character-input"
+                      clearable
+                      placeholder="请输入角色名称"
+                      @input="materialDialogMode === 'add' && !materialCharacterTypeManuallySelected && (materialCharacterTypeDraft = /(?:们|群像|若干)$/.test($event.trim()) ? 'ensemble' : 'ordinary')"
+                      @keyup.enter="confirmMaterialDialog"
+                    />
+                    <el-radio-group v-model="materialCharacterTypeDraft" class="material-character-type" aria-label="角色类型" @change="() => {
+                      materialCharacterTypeManuallySelected = true
+                    }">
+                      <el-radio-button value="main" aria-label="主角" title="主角"><el-icon><MainCharacter /></el-icon></el-radio-button>
+                      <el-radio-button value="ordinary" aria-label="配角" title="配角"><el-icon><User /></el-icon></el-radio-button>
+                      <el-radio-button value="ensemble" aria-label="群像" title="群像"><el-icon><Grape /></el-icon></el-radio-button>
+                    </el-radio-group>
+                  </div>
+                </el-form-item>
+                <el-form-item label="可选范围">
+                  <el-cascader v-model="materialCharacterScopeSelection" class="material-scope" :options="materialScopeOptions" :props="{ multiple: true, emitPath: true }" :show-all-levels="false" collapse-tags collapse-tags-tooltip clearable :disabled="materialCharacterTypeDraft === 'main'" :placeholder="materialCharacterTypeDraft === 'main' ? '全剧所有单元' : '选择单元'" aria-label="角色可选范围" />
+                </el-form-item>
+                <el-form-item label="音色描述">
                   <el-input
-                    v-model="materialCharacterDraft"
-                    class="material-character-input"
-                    clearable
-                    placeholder="请输入角色名称"
-                    @input="materialDialogMode === 'add' && !materialCharacterTypeManuallySelected && (materialCharacterTypeDraft = /(?:们|群像|若干)$/.test($event.trim()) ? 'ensemble' : 'ordinary')"
-                    @keyup.enter="confirmMaterialDialog"
+                    v-model="materialCharacterVoiceDraft"
+                    :disabled="materialCharacterIsEnsembleDraft"
+                    aria-label="音色描述"
+                    type="textarea"
+                    :rows="2"
+                    resize="vertical"
+                    placeholder="输入角色的音色描述（选填）"
                   />
-                  <el-radio-group v-model="materialCharacterTypeDraft" class="material-character-type" aria-label="角色类型" @change="() => {
-                    materialCharacterTypeManuallySelected = true
-                  }">
-                    <el-radio-button value="main" aria-label="主角" title="主角"><el-icon><MainCharacter /></el-icon></el-radio-button>
-                    <el-radio-button value="ordinary" aria-label="配角" title="配角"><el-icon><User /></el-icon></el-radio-button>
-                    <el-radio-button value="ensemble" aria-label="群像" title="群像"><el-icon><Grape /></el-icon></el-radio-button>
-                  </el-radio-group>
-                </div>
-              </el-form-item>
-              <el-form-item label="可选范围">
-                <el-cascader v-model="materialCharacterScopeSelection" class="material-scope" :options="materialScopeOptions" :props="{ multiple: true, emitPath: true }" :show-all-levels="false" collapse-tags collapse-tags-tooltip clearable :disabled="materialCharacterTypeDraft === 'main'" :placeholder="materialCharacterTypeDraft === 'main' ? '全剧所有单元' : '选择单元'" aria-label="角色可选范围" />
-              </el-form-item>
-            </div>
-            <el-form-item label="音色描述">
-              <el-input
-                v-model="materialCharacterVoiceDraft"
-                :disabled="materialCharacterIsEnsembleDraft"
-                aria-label="音色描述"
-                type="textarea"
-                :rows="2"
-                resize="vertical"
-                placeholder="输入角色的音色描述（选填）"
-              />
-            </el-form-item>
-          </div>
+                </el-form-item>
+              </div>
             </template>
             <template #appearance-actions="{ outfit }">
               <el-dropdown v-if="materialCharacterIsEnsembleDraft" trigger="click" @command="(content) => outfit.appearanceDescription = content">
@@ -1314,7 +1304,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch, type Component, type ComputedRef } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowReactive, shallowRef, useTemplateRef, watch, type Component, type ComputedRef } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
 import { ClickOutside as vClickOutside, type InputInstance } from 'element-plus'
 import WorkspaceBrand from './components/WorkspaceBrand.vue'
@@ -1336,6 +1326,7 @@ import { effectiveProductionData, invoiceUsedPoints, mergePointInvoices, normali
 import { normalizeGroupResults, pendingGroupResults } from './groupResults'
 import { isHistoricalEpisodeGroup, latestGroupProductionDate as groupProductionDate } from './groupHistory'
 import type { PointInvoice } from './types'
+import { DEFAULT_SHOT_DURATION_LIMIT, SHOT_DURATION_LIMITS } from './types'
 import {
   createCharacterConfig,
   createCharacterAsset,
@@ -1347,7 +1338,6 @@ import {
   createSceneAsset,
   createSceneConfig,
   createShot,
-  createShotDetail,
   DEFAULT_OUTFIT_NAME,
   LEGACY_EPISODE_PROJECT_PREFIX,
   normalizeCharacterAssets,
@@ -1377,21 +1367,23 @@ import {
   resolveTimingSegments,
   type TimingAnalysis,
 } from './timing'
-import type { AppState, CharacterConfig, CharacterUnit, Episode, EpisodeGroup, EpisodeProductionData, ExportPayload, GlobalConfig, PendingDetection, PromptReview, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot, ShotDetailVersion, ShotInlineBlock, ShotTimeBlock, ShotTimingSegment } from './types'
+import type { AppState, CharacterConfig, CharacterUnit, Episode, EpisodeGroup, EpisodeProductionData, ExportPayload, GlobalConfig, PendingDetection, PromptReview, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot, ShotDetailVersion, ShotInlineBlock, ShotMaterials, ShotTimeBlock, ShotTimingSegment } from './types'
 import { protectLiteralShotReferences, shotReferenceRanges } from './shotBlocks'
 import { applyScriptTiming, outputShotTiming, type ShotTiming } from './precisionTiming'
-import { activeShotVersion, normalizeShotDetails, primaryShotDetail, selectShotVersion, shotDetails, shotVersionLetter } from './shotVersions'
+import { activeShotVersion, normalizeShotDetails, primaryShotDetail, selectShotVersion, shotDetailFields, shotDetails, shotVersionLetter } from './shotVersions'
 import { normalizeSceneAssets, preparedSceneAssets, remapSceneUnitNumbers, renameSceneSelection, saveSceneAsset } from './sceneAssets'
 import { characterAssetsFor as assetsFor, initializeSharedCharacters, characterAppearance, characterTypeEmoji, characterUnits, missingEnsembleAppearance, shotOutfitSelection, validateCharacterOutfits } from './sharedCharacters'
 import { compareCharacterAssets, episodeCharacterUnits, extendCharacterScopes, initializeCharacterScopes, mapCharacterUnitReferences, pruneCharacterScopes, referencedCharacterNames } from './characterScopes'
 import { formatPromptReferences } from './prompt'
-import { firstFrameBodyStart, parseShotComments } from './firstFrame'
+import { firstFrameBodyStart, hasFirstFrame, parseShotComments } from './firstFrame'
 import { DeleteCharacterIcon, HomeBackIcon, GoStart, GoEnd, OutfitDescriptionIcon, PointBalanceIcon } from './icons'
 import { ProjectFolder, ProjectFolderFilled, ArchiveFolder, HistoryFolder, HistoryFolderFilled, MoreOneIcon } from './icons'
 import MaterialCard from './components/MaterialCard.vue'
 import ShotOverwriteMenu from './components/ShotOverwriteMenu.vue'
 import ShotDurationBadge from './components/ShotDurationBadge.vue'
 import ShotTextEditor from './components/ShotTextEditor.vue'
+import ShotCompletionPrism from './components/ShotCompletionPrism.vue'
+import ShotPropList from './components/ShotPropList.vue'
 import UiEmoji from './components/UiEmoji.vue'
 import CharacterAddMenu from './components/CharacterAddMenu.vue'
 import { normalizeMaterialConfirmations } from './defaults'
@@ -1407,6 +1399,7 @@ import { buildDataFiles, canonicalJson, groupFilePath, mergeDownloadedFiles } fr
 import { acceptDownloadedFiles, downloadDataFiles, uploadDataFiles, type TransferItem, type TransferResult } from './webdavSync'
 import { notify } from './notification'
 import { copyText } from './clipboard'
+import type { ShotClipboardOptions } from './shotClipboard'
 import {
   loadWebDavSettings,
   saveWebDavSettings,
@@ -1485,9 +1478,9 @@ const expandedReferenceShotIds = ref(new Set<string>())
 const shotReferenceUseCounts = computed(() => {
   const counts = new Map<string, number>()
   state.episodes.forEach(episode => episode.shots.forEach((shot, index) => {
-    if (!shot.usePositionReference) return
-    const key = `${shot.referenceEpisodeId ?? episode.id}:${shot.referenceShotNumber ?? index + 1}`
-    counts.set(key, (counts.get(key) ?? 0) + 1)
+    const references = new Set(shotDetails(shot).filter(detail => detail.usePositionReference)
+      .map(detail => `${detail.referenceEpisodeId ?? episode.id}:${detail.referenceShotNumber ?? index + 1}`))
+    for (const key of references) counts.set(key, (counts.get(key) ?? 0) + 1)
   }))
   return counts
 })
@@ -1512,9 +1505,9 @@ let finishOutfitAssignment: ((accepted: boolean) => void) | null = null
 
 async function approveEpisodeCharacters(candidate: Episode, candidateAssets?: CharacterAsset[]): Promise<boolean> {
   const assets = candidateAssets ?? assetsFor(state, candidate)
-  candidate.shots.forEach(shot => shot.characters.forEach(character => {
+  for (const shot of candidate.shots) for (const detail of shotDetails(shot)) for (const character of detail.characters) {
     character.characterId = assets.find(asset => asset.name === character.name)?.id ?? null
-  }))
+  }
   const proposed = { ...state, episodeGroups: state.episodeGroups.map(group => group.id === candidate.groupId ? { ...group, characters: assets } : group), episodes: state.episodes.map(episode => episode.id === candidate.id ? candidate : episode) }
   if (!await approveCharacterOutfits(proposed, candidate, assets)) return false
   extendCharacterScopes(assets, candidate, state.episodes.find(episode => episode.id === candidate.id))
@@ -1675,8 +1668,8 @@ const materialSceneSpaceOptions: MaterialSegmentedOption<SceneSpace>[] = [
   { label: '室外', value: '室外', icon: Position },
   { label: '无', value: '无', icon: CloseBold },
 ]
-const shotViewModeOptions = computed(() => displayedShotCards.value.map(({ shot, order }) => ({
-  label: `第 ${order} 条分镜${linkedCurrentShotIds.value.has(shot.id) ? '（衔接中）' : ''}`,
+const shotViewModeOptions = computed(() => displayedShotCards.value.map(({ shot, episode, index, order }) => ({
+  label: `${formatShotNumber(episode, index)}${shotDetailSuffix(shot)}${linkedCurrentShotIds.value.has(shot.id) ? '（衔接中）' : ''}`,
   value: shot.id,
   number: order,
   disabled: linkedCurrentShotIds.value.has(shot.id),
@@ -1698,7 +1691,7 @@ const focusedShotId = ref('')
 const emptyShotBlocks: ShotInlineBlock[] = []
 const shotDisplays = new WeakMap<Shot, ReturnType<typeof createShotDisplay>>()
 const shotTimingWatchers = new Map<Shot, () => void>()
-const pendingShotVersionDeletion = shallowRef<{ shotId: string; versionId: string; label: string; anchor: HTMLElement } | null>(null)
+const pendingShotDeletion = shallowRef<{ shotId: string; versionId: string; title: string; anchor: HTMLElement } | null>(null)
 let updatingShotContent: Shot | undefined
 const dataDialogVisible = ref(false)
 const reviewDialogVisible = ref(false)
@@ -1749,8 +1742,8 @@ function materialReferencesForShot(shot: Shot) {
       const next = [...new Set(shotDetails(shot).flatMap(detail => {
         const { detailText, timingText } = parseShotComments(protectLiteralShotReferences(detail.text, detail.inlineBlocks))
         const names = bracketMaterialReferences(detailText)
-        if (!shot.usePositionReference && detail.firstFrameMode && !timingText.slice(0, firstFrameBodyStart(timingText, detail.precisionTiming)).trim()) {
-          const scene = firstFrameSceneReference(shot)
+        if (!detail.usePositionReference && hasFirstFrame(detail.precisionTiming) && !timingText.slice(0, firstFrameBodyStart(timingText, detail.precisionTiming)).trim()) {
+          const scene = firstFrameSceneReference(detail)
           if (scene) names.unshift(scene)
         }
         return names
@@ -1807,35 +1800,38 @@ function collectEpisodeMaterials(episode: Episode, includeUnusedDescriptions: bo
   }
   episode.shots.forEach((shot, index) => {
     const occurrence = { id: shot.id, number: formatShotNumber(episode, index), unit: shot.unitNumber }
-    shot.scenes.forEach((scene) => {
-      const usage = scenes.get(sceneAssetKey(scene))
-      if (!usage) return
-      const reference = shot.usePositionReference
-        ? mode === 'basic' ? '@' : formatPromptReferenceName(formatShotReference(episode, index, state.episodes))
-        : mode === 'basic' ? `${sceneReferenceName(scene)}@` : formatPromptReferenceName(sceneReferenceName(scene))
-      addReference(usage, occurrence, reference)
-    })
-    shot.characters.forEach((character) => {
-      const name = character.name.trim()
-      const usage = characters.get(name)
-      if (!usage) return
-      const asset = assets.find(asset => asset.name === name)
-      const appearance = asset ? characterAppearance(asset, episode.id, shot, unitCharactersFor(episode, shot)) : null
-      if (appearance?.description) collectBracketReferences(bracketMaterialReferences(appearance.description), occurrence)
-      if (asset?.isEnsemble) {
-        addReference(usage, occurrence)
-        return
+    const unitCharacters = unitCharactersFor(episode, shot)
+    for (const detail of shotDetails(shot)) {
+      for (const scene of detail.scenes) {
+        const usage = scenes.get(sceneAssetKey(scene))
+        if (!usage) continue
+        const reference = detail.usePositionReference
+          ? mode === 'basic' ? '@' : formatPromptReferenceName(formatShotReference(episode, index, state.episodes, detail))
+          : mode === 'basic' ? `${sceneReferenceName(scene)}@` : formatPromptReferenceName(sceneReferenceName(scene))
+        addReference(usage, occurrence, reference)
       }
-      if (!character.voiceOnly) addReference(usage, occurrence, mode === 'basic' ? `${name}@` : formatPromptReferenceName(appearance?.referenceName ?? name))
-      if (character.includeVoice) {
-        voicedCharacters.add(name)
-        addReference(usage, occurrence, mode === 'basic' ? `${name}@` : formatPromptReferenceName(`${name}.`))
+      for (const character of detail.characters) {
+        const name = character.name.trim()
+        const usage = characters.get(name)
+        if (!usage) continue
+        const asset = assets.find(asset => asset.name === name)
+        const appearance = asset ? characterAppearance(asset, episode.id, { unitNumber: shot.unitNumber, characters: detail.characters }, unitCharacters) : null
+        if (appearance?.description) collectBracketReferences(bracketMaterialReferences(appearance.description), occurrence)
+        if (asset?.isEnsemble) {
+          addReference(usage, occurrence)
+          continue
+        }
+        if (!character.voiceOnly) addReference(usage, occurrence, mode === 'basic' ? `${name}@` : formatPromptReferenceName(appearance?.referenceName ?? name))
+        if (character.includeVoice) {
+          voicedCharacters.add(name)
+          addReference(usage, occurrence, mode === 'basic' ? `${name}@` : formatPromptReferenceName(`${name}.`))
+        }
       }
-    })
-    for (const segment of shotDetails(shot).flatMap(detail => detail.timingSegments)) {
-      if (segment.kind !== 'dialogue' || !segment.voiceCharacterId) continue
-      const asset = assets.find(({ id, isEnsemble }) => id === segment.voiceCharacterId && !isEnsemble)
-      if (asset) addReference(characters.get(asset.name.trim())!, occurrence, `${asset.name.trim()}.mp3`)
+      for (const segment of detail.timingSegments) {
+        if (segment.kind !== 'dialogue' || !segment.voiceCharacterId) continue
+        const asset = assets.find(({ id, isEnsemble }) => id === segment.voiceCharacterId && !isEnsemble)
+        if (asset) addReference(characters.get(asset.name.trim())!, occurrence, `${asset.name.trim()}.mp3`)
+      }
     }
     collectBracketReferences(materialReferencesForShot(shot), occurrence)
   })
@@ -3086,7 +3082,7 @@ function batchShotMatchedCharacterCount(text: string) {
   return detectCharacters(text, activeCharacterAssets.value.map((character) => character.name) ?? []).length
 }
 
-function applyUnitSceneToEmptyShot(episode: Episode, shot: Shot, unitNumber: number, sceneDrafts: MaterialSceneDraft[]) {
+function applyUnitSceneToEmptyShot(episode: Episode, shot: Pick<ShotMaterials, 'scenes'>, unitNumber: number, sceneDrafts: MaterialSceneDraft[]) {
   if (hasConfiguredScenes(shot)) {
     return
   }
@@ -3115,16 +3111,16 @@ async function syncEpisodeShots(episode: Episode, segments: BatchShotSegment[], 
     detail.inlineBlocks ??= []
     applyScriptTiming(detail, detail, segment.text)
     shot.remark = segment.remark
-    detail.thirtySecondMode = true
+    detail.durationLimitSeconds = DEFAULT_SHOT_DURATION_LIMIT
     shot.unitNumber = segment.unitNumber
-    applyUnitSceneToEmptyShot(episode, shot, segment.unitNumber, sceneDrafts)
+    applyUnitSceneToEmptyShot(episode, detail, segment.unitNumber, sceneDrafts)
     return shot
   })
   nextShots.forEach((shot) => {
     const detail = primaryShotDetail(shot)
     const detected = detectCharacters(detail.text, assets.map(asset => asset.name)).map(character => ({ ...character, includeVoice: character.includeVoice && !assets.find(asset => asset.name === character.name)?.isEnsemble }))
-    shot.characters = mergeDetectedCharacters(shot.characters, detected, true)
-    detail.timingSegments = reconcileTimingSegments(detail.text, [...assets.map(asset => asset.name), ...shot.characters.map(character => character.name)], detail.timingSegments, detail.inlineBlocks)
+    detail.characters = mergeDetectedCharacters(detail.characters, detected, true)
+    detail.timingSegments = reconcileTimingSegments(detail.text, [...assets.map(asset => asset.name), ...detail.characters.map(character => character.name)], detail.timingSegments, detail.inlineBlocks)
   })
   const unitMap = compactShotUnitNumbers(nextShots)
   for (const asset of assets) mapCharacterUnitReferences(asset, units => units.filter(unit => unit.episodeId !== episode.id || unitMap.has(unit.unitNumber))
@@ -3218,8 +3214,9 @@ function batchTimingAnalysis(text: string) {
   return analyzeTimingRange(text, activeCharacterAssets.value.map((character) => character.name) ?? [], [])
 }
 
-function batchDurationState(text: string, thirtySecondMode = false) {
-  return isDurationOutsideRange(batchTimingAnalysis(text).totalSeconds, Boolean(text.trim()), thirtySecondMode)
+function batchDurationState(text: string) {
+  const seconds = batchTimingAnalysis(text).totalSeconds
+  return { warn: Boolean(text.trim()) && (seconds < 4 || seconds > DEFAULT_SHOT_DURATION_LIMIT) }
 }
 
 function openEpisodeScriptDialog(tab: EpisodeScriptTab) {
@@ -3757,8 +3754,8 @@ function updateCharacterMaterial(oldName: string, nextName: string, appearanceDe
     const usage = unit.characters.find(c => c.characterId === characterAsset.id)
     if (usage) usage.outfitId = characterAsset.outfits.length > 1 ? characterAsset.outfits.find(outfit => outfit.units.some(item => item.episodeId === ep.id && item.unitNumber === unit.unitNumber))?.id ?? null : 'original'
   }
-  scope.flatMap(item => item.shots).forEach((shot) => {
-    shot.characters.forEach((character) => {
+  scope.flatMap(item => item.shots).flatMap(shotDetails).forEach((detail) => {
+    detail.characters.forEach((character) => {
       if (character.characterId === characterAsset.id || character.name === oldName) {
         character.characterId = characterAsset.id
         character.name = nextName
@@ -3885,6 +3882,7 @@ function scrollToCurrentEpisodeStart() {
   const first = activeEpisode.value?.shots[0]
   if (first) void scrollShotListTo(first.id, 'instant')
 }
+const shotViewControls = ref<HTMLElement>()
 async function toggleNeighborUnit(direction: -1 | 1) {
   const episode = activeEpisode.value!
   const removing = direction < 0 ? episode.showPreviousEpisodeUnit : episode.showNextEpisodeUnit
@@ -3901,9 +3899,23 @@ async function toggleNeighborUnit(direction: -1 | 1) {
       .filter(card => card.region === (direction < 0 ? 'previous' : 'next'))
       .reduce((height, card) => height + document.getElementById(shotRowElementId(card.shot.id))!.getBoundingClientRect().height, 0))
   }
+  const selector = shotViewControls.value!.querySelector<HTMLElement>('.shot-view-segmented')
+  const oldWidth = selector?.offsetWidth
+  selector?.getAnimations().forEach(animation => animation.cancel())
   if (direction < 0) episode.showPreviousEpisodeUnit = !episode.showPreviousEpisodeUnit
   else episode.showNextEpisodeUnit = !episode.showNextEpisodeUnit
   await nextTick()
+  const width = selector?.offsetWidth
+  if (selector && width && oldWidth && width !== oldWidth && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const timing = { duration: 300, easing: 'ease' }
+    selector.animate([{ width: `${oldWidth}px` }, { width: `${width}px` }], timing)
+    if (direction < 0) {
+      // 从左侧展开时，抵消整组位移，保留选中圆点自身的滑动。
+      const offset = oldWidth - width
+      selector.querySelector('.el-segmented__group')!.animate({ translate: [`${offset}px`, '0px'] }, timing)
+      selector.querySelector('.el-segmented__item-selected')!.animate({ translate: [`${-offset}px`, '0px'] }, timing)
+    }
+  }
   if (removing) {
     if (retainedPosition) void scrollShotListTo(retainedPosition.shotId, 'preserve', retainedPosition.offset)
     else setNeighborScrollPadding(0)
@@ -3967,7 +3979,7 @@ function hasModifiedShots(episode: Episode) {
     shot.detailVersions.length > 1
     || Boolean(shot.text.trim())
     || Boolean(shot.remark.trim())
-    || !shot.thirtySecondMode
+    || shot.durationLimitSeconds !== DEFAULT_SHOT_DURATION_LIMIT
     || hasConfiguredScenes(shot)
     || shot.characters.length > 0
     || shot.timingSegments.some((segment) => (
@@ -3976,8 +3988,7 @@ function hasModifiedShots(episode: Episode) {
           || segment.toneText !== undefined || Boolean(segment.tonePresets?.length) || Boolean(segment.voiceCharacterId)
         : segment.shotCount !== 1 || segment.secondsPerShot !== 2
     ))
-    || shot.firstFrameMode
-    || shot.timingDisplay === 'hidden'
+    || shot.showOutputSeconds === false
     || Boolean(shot.precisionTiming?.length)
     || shot.referenceShotNumber !== null
     || shot.referenceEpisodeId !== null
@@ -4015,7 +4026,10 @@ function removeMaterial(kind: MaterialKind, value: string, episode = activeEpiso
 
   if (kind === 'characters') {
     assetsFor(state, episode).splice(0, assetsFor(state, episode).length, ...assetsFor(state, episode).filter((item) => item.name !== value))
-    state.episodes.filter(item => episode.groupId ? item.groupId === episode.groupId : item.id === episode.id).forEach(item => item.shots.forEach(shot => { shot.characters = shot.characters.filter(character => character.name !== value) }))
+    const scope = state.episodes.filter(item => episode.groupId ? item.groupId === episode.groupId : item.id === episode.id)
+    for (const item of scope) for (const shot of item.shots) for (const detail of shotDetails(shot)) {
+      detail.characters = detail.characters.filter(character => character.name !== value)
+    }
     return
   }
 
@@ -4087,14 +4101,17 @@ function materialMenuShots(source: Shot, expanded: boolean) {
   })
 }
 
+function adjacentShotLabel(index: number, currentIndex: number, sameEpisode: boolean) {
+  if (!sameEpisode) return ''
+  return index === currentIndex - 1 ? '前' : index === currentIndex + 1 ? '后' : ''
+}
+
 function materialOverwriteTargets(source: Shot, expanded: boolean) {
   const currentEpisode = episodeForShot(source)
   const sourceIndex = shotIndex(source)
   const sources = materialMenuShots(source, expanded).map(item => ({
     ...item,
-    adjacentLabel: item.episode.id === currentEpisode.id
-      ? item.index === sourceIndex - 1 ? '前' : item.index === sourceIndex + 1 ? '后' : ''
-      : '',
+    adjacentLabel: adjacentShotLabel(item.index, sourceIndex, item.episode.id === currentEpisode.id),
   }))
   return sources.map((item, index) => ({ ...item, divided: index > 0 && item.episode.id !== sources[index - 1].episode.id }))
 }
@@ -4104,11 +4121,14 @@ function shotReferenceOptions(episode: Episode, shot: Shot) {
   const boundaryUnits = expanded ? [] : neighboringBoundaryUnits(state, episode, shot.unitNumber)
   const sources = continuousEpisodes(state.episodes, episode)
   const episodeIndex = sources.findIndex(source => source.id === episode.id)
+  const currentIndex = episode.shots.indexOf(shot)
   return sources.flatMap((source, sourceIndex) => source.shots.flatMap((item, index) => {
     const uses = shotReferenceUseCounts.value.get(`${source.id}:${index + 1}`) ?? 0
     if (!expanded && sourceIndex !== episodeIndex && !(uses && Math.abs(sourceIndex - episodeIndex) === 1)
       && !boundaryUnits.some(unit => unit.episode.id === source.id && unit.unitNumber === item.unitNumber)) return []
-    return [{ id: item.id, label: `${formatShotNumber(source, index)}${uses > 0 ? ` · ${uses} 次` : ''}`, episodeId: source.id }]
+    const suffix = uses > 0 ? `${uses} 次` : adjacentShotLabel(index, currentIndex, sourceIndex === episodeIndex)
+    return [{ id: item.id, label: `${formatShotNumber(source, index)}${suffix ? ` · ${suffix}` : ''}`,
+      episodeId: source.id }]
   })).map((option, index, options) => ({ ...option, divided: index > 0 && option.episodeId !== options[index - 1].episodeId }))
 }
 
@@ -4224,7 +4244,7 @@ function isVoiceOverflow(shot: Shot) {
   return shot.characters.filter((character) => character.includeVoice && !isEnsembleCharacter(character.name, episodeForShot(shot))).length > 3
 }
 
-function hasConfiguredScenes(shot: Shot) {
+function hasConfiguredScenes(shot: Pick<ShotMaterials, 'scenes'>) {
   return shot.scenes.some((scene) => scene.name.trim() || scene.statusText?.trim())
 }
 
@@ -4238,6 +4258,17 @@ function createShotDisplay(shot: Shot) {
   return {
     timingNames,
     characters: computed(() => shotTextCharacters(shot, episodeForShot(shot))),
+    propReferences: computed(() => {
+      const { ranges } = parseShotComments(shot.text)
+      const names = new Set<string>()
+      return shotReferenceRanges(shot.text, shot.inlineBlocks ?? emptyShotBlocks).filter(({ from, to, label }) => {
+        if (ranges.some(({ start, end }) => from < end && to > start)) return false
+        const name = formatPromptReferenceName(prepareManualReferenceName(label, shot.text.slice(0, from)))
+        if (names.has(name)) return false
+        names.add(name)
+        return true
+      })
+    }),
     voices: computed(() => assetsFor(state, episodeForShot(shot)).filter(asset => !asset.isEnsemble).sort((a, b) => compareCharacterAssets(a, b))),
     timing,
     previewStatus: computed(() => buildShotPreviewStatus(shot)),
@@ -4272,33 +4303,46 @@ function switchShotVersion(shot: Shot, version: ShotDetailVersion) {
   selectShotVersion(shot, version)
   updatingShotContent = undefined
   shot.pendingDetection = null
+  shot.autoSyncNotice = null
+  shot.undoCharacters = null
   syncShotTimingSegments(shot)
 }
 
 async function addShotVersion(shot: Shot, event: MouseEvent) {
   const row = (event.currentTarget as HTMLElement).closest('.shot-row')
-  shot.detailVersions.push({ id: createId('shot-detail'), detail: createShotDetail() })
+  const version: ShotDetailVersion = {
+    id: createId('shot-detail'),
+    detail: JSON.parse(JSON.stringify(shotDetailFields(shot))),
+  }
+  shot.detailVersions.push(version)
   switchShotVersion(shot, shot.detailVersions.at(-1)!)
   await nextTick()
+  const versions = row?.querySelector('.shot-version-switch')
+  if (versions) versions.scrollLeft = versions.scrollWidth
   row?.querySelector<HTMLElement>('.script-cell .cm-content')?.focus({ preventScroll: true })
 }
 
-function requestShotVersionDeletion(shot: Shot, versionId: string) {
-  const index = shot.detailVersions.findIndex(version => version.id === versionId)
-  const version = shot.detailVersions[index]
-  if (!(version.detail ?? shot).text.trim()) {
-    pendingShotVersionDeletion.value = null
-    deleteShotVersion(shot, versionId)
-    return
+function requestShotDeletion(shot: Shot, versionId = '') {
+  let title = '确认删除这条分镜？'
+  if (versionId) {
+    const index = shot.detailVersions.findIndex(version => version.id === versionId)
+    const detail = shot.detailVersions[index].detail ?? shot
+    if (!detail.text.trim()) {
+      pendingShotDeletion.value = null
+      deleteShotVersion(shot, versionId)
+      return
+    }
+    title = `确认删除版本 ${shotVersionLetter(index)}？`
   }
-  const anchor = document.getElementById(shotRowElementId(shot.id))!.querySelector<HTMLElement>('.shot-version-delete')!
-  pendingShotVersionDeletion.value = { shotId: shot.id, versionId, label: shotVersionLetter(index), anchor }
+  const anchor = document.getElementById(shotRowElementId(shot.id))!.querySelector<HTMLElement>('.shot-delete-trigger')!
+  pendingShotDeletion.value = { shotId: shot.id, versionId, title, anchor }
 }
 
-function confirmShotVersionDeletion(shot: Shot) {
-  const { versionId } = pendingShotVersionDeletion.value!
-  pendingShotVersionDeletion.value = null
-  deleteShotVersion(shot, versionId)
+function confirmShotDeletion(shot: Shot) {
+  const { versionId } = pendingShotDeletion.value!
+  pendingShotDeletion.value = null
+  if (versionId) deleteShotVersion(shot, versionId)
+  else deleteShot(shot.id)
 }
 
 function deleteShotVersion(shot: Shot, versionId: string) {
@@ -4315,22 +4359,17 @@ function syncShotTimingSegments(shot: Shot) {
   }
 }
 
-function updateShotContent(shot: Shot, text: string, blocks: ShotInlineBlock[], durations: ShotTimeBlock[], timings?: ShotTimingSegment[]) {
+function updateShotContent(shot: Shot, text: string, blocks: ShotInlineBlock[], durations: ShotTimeBlock[], timings?: ShotTimingSegment[], options?: ShotClipboardOptions) {
   deferShotSave()
   // Save the text, inline blocks and reconciled timing as one update.
   updatingShotContent = shot
   shot.inlineBlocks = blocks
   if (shot.precisionTiming || durations.length) shot.precisionTiming = durations.length ? durations : undefined
   if (timings) shot.timingSegments = timings
+  if (options) Object.assign(shot, options)
   shot.text = text
   updatingShotContent = undefined
   syncShotTimingSegments(shot)
-}
-
-function isDurationOutsideRange(seconds: number, hasText: boolean, thirtySecondMode = false) {
-  const min = 4
-  const max = 15 * (thirtySecondMode ? 2 : 1)
-  return { warn: hasText && (seconds < min || seconds > max) }
 }
 
 function promptPreviewWarnings(shot: Shot) {
@@ -4346,7 +4385,7 @@ function promptPreviewWarnings(shot: Shot) {
     warnings.push('未配置场景')
   }
 
-  if (!shot.thirtySecondMode && isVoiceOverflow(shot)) {
+  if (shot.durationLimitSeconds === 15 && isVoiceOverflow(shot)) {
     warnings.push('发生角色超过 3 个')
   }
 
@@ -4444,20 +4483,12 @@ function escapeHtml(value: string) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;')
 }
-function toggleEpisodeFirstFrameModeFromShot(shot: Shot) {
-  const enabled = !shot.firstFrameMode
+function cycleEpisodeDurationLimit(shot: Shot) {
+  const limit = SHOT_DURATION_LIMITS[(SHOT_DURATION_LIMITS.indexOf(shot.durationLimitSeconds) + 1) % SHOT_DURATION_LIMITS.length]
   episodeForShot(shot).shots.forEach((item) => {
-    item.firstFrameMode = enabled
+    item.durationLimitSeconds = limit
   })
-  notify.success(`已${enabled ? '开启' : '关闭'}本集各分镜当前版本的首帧`)
-}
-
-function toggleEpisodeThirtySecondModeFromShot(shot: Shot) {
-  const enabled = !shot.thirtySecondMode
-  episodeForShot(shot).shots.forEach((item) => {
-    item.thirtySecondMode = enabled
-  })
-  notify.success(`已将本集各分镜的当前版本切换为 ${enabled ? 'SD2.5' : 'SD2.0'}`)
+  notify.success(`已将本集各分镜当前版本的时长上限设为 ${limit} 秒`)
 }
 
 function shotIndex(shot: Shot) {
@@ -5060,15 +5091,23 @@ async function copyPrompt(shot: Shot, text = promptFor(shot)) {
   notify.error('复制失败，请手动选择文本复制')
 }
 
-async function copyShotDetail(shot: Shot) {
-  const copied = await copyText(promptFor(shot, true))
+const shotEditorRefs = shallowReactive(new Map<string, InstanceType<typeof ShotTextEditor>>())
+function setShotEditorRef(shotId: string, editor: unknown) {
+  if (editor) shotEditorRefs.set(shotId, editor as InstanceType<typeof ShotTextEditor>)
+  else shotEditorRefs.delete(shotId)
+}
 
-  if (copied) {
-    notify.success('已复制分镜详情')
+function shotCopyButtonLabel(shot: Shot) {
+  return shotEditorRefs.get(shot.id)?.hasSelection ? '复制所选源码' : '复制整段源码'
+}
+
+async function copyShotDetail(shot: Shot) {
+  const source = shotEditorRefs.get(shot.id)?.copySource()
+  if (!source || !await copyText(source.text)) {
+    notify.error('复制失败，请重试')
     return
   }
-
-  notify.error('复制失败，请手动选择文本复制')
+  notify.success(source.fragment ? '已复制所选源码' : '已复制整段源码')
 }
 
 async function copyCharacterSettings(shot: Shot) {
@@ -5311,10 +5350,10 @@ function applyImportBatches(batches: ImportBatch[], importMode: ImportMode, stat
     const episodeIds = new Map(batch.episodes.map((episode, index) => [episode.id, importedEpisodes[index].id]))
     for (const group of importedGroups) remapPreparation(group.group.preparation, episodeIds, importedEpisodes)
     for (const episode of importedEpisodes) remapPreparation(episode.preparation, episodeIds, importedEpisodes)
-    for (const episode of importedEpisodes) for (const shot of episode.shots) {
-      if (shot.referenceEpisodeId) {
-        shot.referenceEpisodeId = episodeIds.get(shot.referenceEpisodeId) ?? null
-        if (!shot.referenceEpisodeId) shot.referenceShotNumber = null
+    for (const episode of importedEpisodes) for (const shot of episode.shots) for (const detail of shotDetails(shot)) {
+      if (detail.referenceEpisodeId) {
+        detail.referenceEpisodeId = episodeIds.get(detail.referenceEpisodeId) ?? null
+        if (!detail.referenceEpisodeId) detail.referenceShotNumber = null
       }
     }
     reconcileShotReferences(importedEpisodes)
@@ -5371,8 +5410,8 @@ function applyImportBatches(batches: ImportBatch[], importMode: ImportMode, stat
     const resolvedIds = new Map(importedEpisodes.map((episode, index) => [episode.id, episodeIdMap.get(batch.episodes[index].id)!]))
     for (const group of importedGroups) remapPreparation(group.group.preparation, resolvedIds, [...state.episodes, ...importedEpisodes])
     for (const episode of importedEpisodes) remapPreparation(episode.preparation, resolvedIds, [...state.episodes, ...importedEpisodes])
-    for (const episode of episodesToImport) for (const shot of episode.shots) {
-      if (shot.referenceEpisodeId) shot.referenceEpisodeId = resolvedIds.get(shot.referenceEpisodeId)!
+    for (const episode of episodesToImport) for (const shot of episode.shots) for (const detail of shotDetails(shot)) {
+      if (detail.referenceEpisodeId) detail.referenceEpisodeId = resolvedIds.get(detail.referenceEpisodeId)!
     }
     for (const asset of [...importedGroups.flatMap(item => item.group.characters ?? []), ...importedEpisodes.flatMap(item => item.characters)]) {
       mapCharacterUnitReferences(asset, units => units.map(unit => ({ ...unit, episodeId: resolvedIds.get(unit.episodeId)! })))
@@ -5516,28 +5555,22 @@ function episodeComparableSignature(episode: Episode, contactPerson: string, spl
     shots: episode.shots.map((shot) => ({
       remark: shot.remark,
       unitNumber: normalizeShotUnitNumber(shot.unitNumber),
-      referenceShotNumber: shot.referenceShotNumber,
-      referenceEpisodeNumber: shot.referenceEpisodeId ? parseEpisodeNumber(episodes.find(item => item.id === shot.referenceEpisodeId)!.title) : null,
-      scenes: shot.scenes.map((scene) => ({
-        name: scene.name,
-        time: scene.time,
-        space: scene.space,
-        statusText: scene.statusText ?? '',
-      })),
-      usePositionReference: shot.usePositionReference,
-      useReverseAngle: shot.useReverseAngle,
-      characters: shot.characters.map((character) => ({
-        name: character.name,
-        outfit: character.outfitId === 'original' ? 'original' : assets.flatMap(asset => asset.outfits).find(outfit => outfit.id === character.outfitId)?.note ?? null,
-        voiceOnly: character.voiceOnly === true,
-        includeVoice: character.includeVoice,
-        includeAppearance: character.includeAppearance,
-        statusText: character.statusText ?? '',
-      })),
       details: shotDetails(shot).map((detail) => ({
+        referenceShotNumber: detail.referenceShotNumber,
+        referenceEpisodeNumber: detail.referenceEpisodeId ? parseEpisodeNumber(episodes.find(item => item.id === detail.referenceEpisodeId)!.title) : null,
+        scenes: detail.scenes.map(({ name, time, space, statusText }) => ({ name, time, space, statusText: statusText ?? '' })),
+        usePositionReference: detail.usePositionReference,
+        useReverseAngle: detail.useReverseAngle,
+        characters: detail.characters.map((character) => ({
+          name: character.name,
+          outfit: character.outfitId === 'original' ? 'original' : assets.flatMap(asset => asset.outfits).find(outfit => outfit.id === character.outfitId)?.note ?? null,
+          voiceOnly: character.voiceOnly === true,
+          includeVoice: character.includeVoice,
+          includeAppearance: character.includeAppearance,
+          statusText: character.statusText ?? '',
+        })),
         text: detail.text,
-        thirtySecondMode: detail.thirtySecondMode,
-        firstFrameMode: detail.firstFrameMode,
+        durationLimitSeconds: detail.durationLimitSeconds,
         timingSegments: detail.timingSegments.map((segment) => segment.kind === 'dialogue'
           ? {
               kind: segment.kind,
@@ -5557,7 +5590,7 @@ function episodeComparableSignature(episode: Episode, contactPerson: string, spl
         inlineBlocks: detail.inlineBlocks,
         precisionTiming: detail.precisionTiming,
         timingBlocks: detail.timingBlocks,
-        timingDisplay: detail.timingDisplay ?? 'precise',
+        showOutputSeconds: detail.showOutputSeconds !== false,
       })),
       status: shot.status,
       review: normalizePromptReview(shot.review),
@@ -5659,12 +5692,8 @@ function normalizeImportedEpisode(episode: Episode, groupIdMap: Map<string, stri
   const scenes = normalizeSceneAssets(episode.scenes)
   const shots = Array.isArray(episode.shots) ? episode.shots : []
   const groupId = typeof episode.groupId === 'string' ? groupIdMap.get(episode.groupId) ?? null : null
+  const timingNames = timingAssets.map(character => character.name)
   const normalizedShots = shots.map((shot) => {
-    const characters = Array.isArray(shot.characters)
-      ? shot.characters.map((character) => ({ ...character, id: createId('character') }))
-      : []
-    const timingNames = [...timingAssets.map(character => character.name), ...characters.map(character => character.name)]
-
     const normalized = stripLegacyShotConnections({
       ...createShot(),
       ...shot,
@@ -5672,19 +5701,20 @@ function normalizeImportedEpisode(episode: Episode, groupIdMap: Map<string, stri
       detailVersions: shot.detailVersions,
       remark: typeof shot.remark === 'string' ? shot.remark : '',
       unitNumber: normalizeShotUnitNumber(shot.unitNumber),
-      referenceShotNumber: shot.referenceShotNumber ?? null,
-      referenceEpisodeId: typeof shot.referenceEpisodeId === 'string' ? shot.referenceEpisodeId : null,
-      usePositionReference: shot.usePositionReference === true,
-      useReverseAngle: false,
-      firstFrameLayout: shot.firstFrameLayout,
       pendingDetection: null,
       autoSyncNotice: null,
       undoCharacters: null,
       review: normalizePromptReview(shot.review),
-      scenes: normalizeImportedShotScenes(shot.scenes, scenes),
-      characters,
     })
-    normalizeShotDetails(normalized, timingNames, legacyComments)
+    normalizeShotDetails(normalized, timingNames, detail => {
+      detail.referenceShotNumber ??= null
+      detail.referenceEpisodeId = typeof detail.referenceEpisodeId === 'string' ? detail.referenceEpisodeId : null
+      detail.usePositionReference = detail.usePositionReference === true
+      detail.useReverseAngle = false
+      detail.scenes = normalizeImportedShotScenes(detail.scenes, scenes)
+      detail.characters = Array.isArray(detail.characters)
+        ? detail.characters.map(character => ({ ...character, id: createId('character') })) : []
+    }, legacyComments)
     return normalized
   })
   if (!episode.units?.length) remapSceneUnitNumbers(scenes, compactShotUnitNumbers(normalizedShots))

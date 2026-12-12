@@ -1,5 +1,6 @@
-import type { Episode } from './types'
+import type { Episode, ShotMaterials } from './types'
 import { episodeNumber } from './episodeContacts'
+import { shotDetails } from './shotVersions'
 
 export function continuousEpisodes(episodes: Episode[], current: Episode) {
   const number = episodeNumber(current.title)
@@ -27,19 +28,18 @@ export function normalizeReferenceShotNumber(value: unknown, shotCount: number) 
 export function reconcileShotReferences(episodes: Episode[]) {
   for (const episode of episodes) {
     const sources = continuousEpisodes(episodes, episode)
-    for (const shot of episode.shots) {
-      const source = shot.referenceEpisodeId ? sources.find(item => item.id === shot.referenceEpisodeId) : episode
-      const number = normalizeReferenceShotNumber(shot.referenceShotNumber, source?.shots.length ?? 0)
-      shot.referenceShotNumber = number
-      shot.referenceEpisodeId = number !== null && source && source.id !== episode.id ? source.id : null
+    for (const shot of episode.shots) for (const detail of shotDetails(shot)) {
+      const source = detail.referenceEpisodeId ? sources.find(item => item.id === detail.referenceEpisodeId) : episode
+      const number = normalizeReferenceShotNumber(detail.referenceShotNumber, source?.shots.length ?? 0)
+      detail.referenceShotNumber = number
+      detail.referenceEpisodeId = number !== null && source && source.id !== episode.id ? source.id : null
     }
   }
 }
 
-export function formatShotReference(episode: Episode, shotIndex: number, episodes: Episode[] = [episode]) {
-  const shot = episode.shots[shotIndex]
-  const source = shot.referenceEpisodeId ? episodes.find(item => item.id === shot.referenceEpisodeId)! : episode
-  return formatShotNumber(source, (shot.referenceShotNumber ?? shotIndex + 1) - 1)
+export function formatShotReference(episode: Episode, shotIndex: number, episodes: Episode[] = [episode], detail: ShotMaterials = episode.shots[shotIndex]) {
+  const source = detail.referenceEpisodeId ? episodes.find(item => item.id === detail.referenceEpisodeId)! : episode
+  return formatShotNumber(source, (detail.referenceShotNumber ?? shotIndex + 1) - 1)
 }
 
 export function compactShotUnitNumbers(shots: Array<{ unitNumber?: unknown }>) {

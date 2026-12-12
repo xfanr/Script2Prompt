@@ -6,6 +6,7 @@ import pushpin from './assets/twemoji/1f4cc.svg?no-inline'
 import star from './assets/twemoji/2b50.svg?no-inline'
 import alarmClock from './assets/twemoji/23f0.svg?no-inline'
 import filmFrames from './assets/twemoji/1f39e.svg?no-inline'
+import clapperboard from './assets/twemoji/1f3ac.svg?no-inline'
 
 export const uiEmojiSources = {
   '😎': sunglasses,
@@ -16,6 +17,7 @@ export const uiEmojiSources = {
   '⭐️': star,
   '⏰': alarmClock,
   '🎞️': filmFrames,
+  '🎬': clapperboard,
 }
 
 export type UiEmojiName = keyof typeof uiEmojiSources

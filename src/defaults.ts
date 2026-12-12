@@ -1,4 +1,5 @@
 import type { AppState, CharacterAsset, CharacterConfig, ContactPersonOption, DialogueReplacementRule, Episode, EpisodeGroup, EpisodeProductionData, GlobalConfig, PromptConfig, PromptReview, ReviewNotePrefixOption, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot, ShotDetail } from './types'
+import { DEFAULT_SHOT_DURATION_LIMIT } from './types'
 
 export const STORAGE_KEY = 'script2prompt.appState.v1'
 export const SLASH_COMMENT_VERSION = 13
@@ -207,11 +208,15 @@ export function stripLegacyShotConnections<T extends Shot>(shot: T): T {
 export function createShotDetail(): ShotDetail {
   return {
     text: '',
-    thirtySecondMode: true,
-    firstFrameMode: false,
-    firstFrameLayout: 'line',
+    durationLimitSeconds: DEFAULT_SHOT_DURATION_LIMIT,
     timingSegments: [],
     timingBlocks: 'pending',
+    referenceShotNumber: null,
+    referenceEpisodeId: null,
+    scenes: [createSceneConfig()],
+    usePositionReference: false,
+    useReverseAngle: false,
+    characters: [],
   }
 }
 
@@ -224,12 +229,6 @@ export function createShot(unitNumber = 1): Shot {
     detailVersions: [{ id, detail: null }],
     remark: '',
     unitNumber: normalizedUnitNumber,
-    referenceShotNumber: null,
-    referenceEpisodeId: null,
-    scenes: [createSceneConfig()],
-    usePositionReference: false,
-    useReverseAngle: false,
-    characters: [],
     status: 'incomplete',
     review: createPromptReview(),
     pendingDetection: null,

@@ -239,7 +239,7 @@ export const SHOT_CAMERA_GROUPS = [
   { key: 'scale', label: '景别', options: ['特写', '近景', '中景', '全景', '远景'] },
   { key: 'composition', label: '构图', options: ['单人构图', '双人同框', '多人同框', '过肩镜头', '前后错位', '前景遮挡', '窥探视角'] },
   { key: 'angle', label: '角度', options: ['低角度仰拍', '仰拍', '正面', '侧面', '背面', '俯拍', '鸟瞰'] },
-  { key: 'movement', label: '运镜', options: ['镜头静止', '跟随拍摄', '焦点转移', '快速摇摄', '镜头左移', '镜头右移', '镜头上移', '镜头下移', '缓慢推进', '缓慢拉远', '急速推进', '急速拉远', '低角度环绕', '盘旋抬升'] },
+  { key: 'movement', label: '运镜', options: ['镜头静止', '跟随拍摄', '焦点转移', '镜头摇摄', '快速摇摄', '镜头左移', '镜头右移', '镜头上移', '镜头下移', '缓慢推进', '缓慢拉远', '急速推进', '急速拉远', '低角度环绕', '盘旋抬升'] },
 ] as const
 
 export type ShotCameraField = typeof SHOT_CAMERA_GROUPS[number]['key']
@@ -253,6 +253,7 @@ export interface ShotCameraPreset {
 
 export interface ShotTimeBlock {
   lineStart: number
+  firstFrame?: true
   hidden?: true
   keepOnEmpty?: true
   /** Extra action time carried over from a legacy time block. */
@@ -260,14 +261,25 @@ export interface ShotTimeBlock {
   camera?: ShotCameraSettings
 }
 
-export interface ShotDetail {
+export interface ShotMaterials {
+  referenceShotNumber: number | null
+  referenceEpisodeId: string | null
+  scenes: SceneConfig[]
+  usePositionReference: boolean
+  useReverseAngle: boolean
+  characters: CharacterConfig[]
+}
+
+export const SHOT_DURATION_LIMITS = [15, 30] as const
+export type ShotDurationLimit = typeof SHOT_DURATION_LIMITS[number]
+export const DEFAULT_SHOT_DURATION_LIMIT: ShotDurationLimit = 30
+
+export interface ShotDetail extends ShotMaterials {
   text: string
-  thirtySecondMode: boolean
-  firstFrameMode: boolean
-  firstFrameLayout?: 'line'
+  durationLimitSeconds: ShotDurationLimit
   timingSegments: ShotTimingSegment[]
   inlineBlocks?: ShotInlineBlock[]
-  timingDisplay?: 'hidden' | 'precise'
+  showOutputSeconds?: boolean
   timingBlocks?: 'pending' | 'initialized'
   precisionTiming?: ShotTimeBlock[]
 }
@@ -284,12 +296,6 @@ export interface Shot extends ShotDetail {
   detailVersions: ShotDetailVersion[]
   remark: string
   unitNumber: number
-  referenceShotNumber: number | null
-  referenceEpisodeId: string | null
-  scenes: SceneConfig[]
-  usePositionReference: boolean
-  useReverseAngle: boolean
-  characters: CharacterConfig[]
   status: CompletionStatus
   review: PromptReview
   pendingDetection: PendingDetection | null
@@ -379,6 +385,8 @@ export interface PreparedEpisode {
 
 export interface ScriptPreparation {
   sourceText: string
+  /** 以交界处较小的集号记录手动选择，未指定时按场景判断。 */
+  linkOverrides?: Record<number, 'previous' | 'next' | 'none'>
   episodes: PreparedEpisode[]
   characters: CharacterAsset[]
   aliases: { name: string; targetId: string | null }[]

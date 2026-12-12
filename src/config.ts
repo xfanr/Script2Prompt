@@ -438,9 +438,9 @@ function normalizeShotPresets(value: unknown, legacyComments: boolean): ShotPres
     if (!id || !title || typeof item.content !== 'string' || !item.content.trim()) return null
     const text = item.content.replace(/\r\n?/g, '\n')
     const content = legacyComments ? migrateBracketComments(text) : text
-    const source = { text: content, firstFrameMode: false, timingDisplay: 'precise' as const,
+    const source = { text: content,
       timingBlocks: item.timingBlocks === 'initialized' ? 'initialized' as const : undefined }
-    const timing = { ...source, ...normalizeShotTimeSettings(source, item.precisionTiming) }
+    const timing = { ...source, ...normalizeShotTimeSettings(source, item.precisionTiming, 'precise') }
     migrateTimingBlocks(timing)
     const { precisionTiming } = timing
     const timingSegments = normalizeTimingSegments(item.timingSegments)

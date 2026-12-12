@@ -106,59 +106,22 @@
         </div>
         <el-empty v-if="!current" class="preparation-empty" description="尚未导入剧本" />
         <template v-else>
-          <div class="preparation-columns preparation-review-columns">
+          <div class="preparation-columns preparation-review-columns" :class="{ 'is-character': batch.materialView === 'character' }">
             <section class="preparation-surface preparation-script">
-              <h2>场次信息</h2>
-              <el-form class="preparation-scene-fields" label-position="top">
-                <el-form-item label="单元号">
-                  <el-input v-model="unitNumberDraft" placeholder="26-1" aria-label="单元号"
-                    @blur="updateUnitNumber(unitNumberDraft)" @keydown.enter.prevent="updateUnitNumber(unitNumberDraft)">
-                    <template #append><el-button :disabled="unitNumberDraft === current.unit.initialNumber" aria-label="还原单元号" title="还原初始识别的单元号" @mousedown.prevent
-                      @click="updateUnitNumber(current.unit.initialNumber)">还原</el-button></template>
-                  </el-input>
-                </el-form-item>
-                <el-form-item label="默认场景"
-                  >
-                  <template #label>
-                    <span class="preparation-scene-label">默认场景
-                      <el-tooltip v-if="currentIssues.length" placement="top">
-                        <template #content><div v-for="issue in currentIssues" :key="issue">{{ issue }}</div></template>
-                        <el-icon class="preparation-scene-warning" tabindex="0" aria-label="场次核对警告"><WarningFilled /></el-icon>
-                      </el-tooltip>
-                    </span>
-                  </template>
-                  <div class="preparation-default-scene el-input el-input-group el-input-group--append">
-                    <el-dropdown ref="defaultSceneDropdown" trigger="click" placement="bottom-start" max-height="min(320px, calc(100vh - 24px))"
-                      @command="command => command === 'add' ? openDefaultSceneEditor() : setDefaultScene(command)">
-                      <button type="button" class="preparation-default-scene-trigger" aria-label="单元默认场景">
-                        <span :class="{ 'is-pending': !currentDefaultScene }" :title="currentDefaultScene ? sceneLabel(currentDefaultScene) : undefined">{{ currentDefaultScene ? sceneLabel(currentDefaultScene) : '待定场景' }}</span>
-                        <el-icon><ArrowDown /></el-icon>
-                      </button>
-                      <template #dropdown>
-                        <el-dropdown-menu class="preparation-default-scene-menu">
-                          <el-dropdown-item class="preparation-default-scene-option" command="" :class="{ active: !currentDefaultScene }">
-                            <span>待定场景</span><el-icon v-if="!currentDefaultScene" class="preparation-default-scene-check" aria-hidden="true"><Check /></el-icon>
-                          </el-dropdown-item>
-                          <el-dropdown-item v-for="scene in reviewScenes" :key="sceneAssetKey(scene)" class="preparation-default-scene-option"
-                            :class="{ active: sceneAssetKey(scene) === current.unit.defaultSceneKey }" :command="sceneAssetKey(scene)">
-                            <span :title="sceneLabel(scene)">{{ sceneLabel(scene) }}</span>
-                            <el-icon v-if="sceneAssetKey(scene) === current.unit.defaultSceneKey" class="preparation-default-scene-check" aria-hidden="true"><Check /></el-icon>
-                            <el-button class="sidebar-row-action-button" :icon="WriteIcon" text size="small" :title="`修改${scene.name}`" :aria-label="`修改场景${sceneLabel(scene)}`"
-                              @click.stop="openDefaultSceneEditor(scene)" @keydown.stop />
-                          </el-dropdown-item>
-                          <el-dropdown-item class="preparation-default-scene-add" command="add" divided @click.stop>
-                            <span class="preparation-default-scene-add-label"><el-icon aria-hidden="true"><AddIcon /></el-icon><span>添加场景</span></span>
-                          </el-dropdown-item>
-                        </el-dropdown-menu>
-                      </template>
-                    </el-dropdown>
-                    <div class="el-input-group__append">
-                      <el-button :disabled="!canRestoreDefaultScene" aria-label="还原默认场景"
-                        title="还原导入时识别的默认场景" @click="restoreDefaultScene">还原</el-button>
-                    </div>
-                  </div>
-                </el-form-item>
-              </el-form>
+              <div class="preparation-section-heading preparation-heading-actions">
+                <h2>单元编号</h2>
+                <el-link type="primary" underline="never" :disabled="unitNumberDraft === current.unit.initialNumber"
+                  aria-label="还原单元号" title="还原初始识别的单元号" @mousedown.prevent
+                  @click="updateUnitNumber(current.unit.initialNumber)">还原</el-link>
+              </div>
+              <el-input v-model="unitNumberDraft" class="preparation-unit-controls" placeholder="26-1" aria-label="单元号"
+                @blur="updateUnitNumber(unitNumberDraft)" @keydown.enter.prevent="updateUnitNumber(unitNumberDraft)">
+                <template v-for="link in unitLinks" #[link.slot]>
+                  <el-button :key="link.direction" plain :type="link.active ? 'primary' : 'default'"
+                    :aria-pressed="link.active" :disabled="link.disabled"
+                    @click="toggleUnitLink(link.number, link.direction, link.active)">{{ link.label }}</el-button>
+                </template>
+              </el-input>
 
               <div class="preparation-section-heading preparation-heading-actions">
                 <h2>单元正文</h2>
@@ -179,52 +142,89 @@
             <section class="preparation-surface preparation-material-content" aria-label="素材核对内容">
               <div v-show="batch.materialView === 'character'" ref="characterPane" role="region" aria-label="角色处理" tabindex="-1" class="preparation-person-pane">
                 <div class="preparation-section-heading preparation-heading-actions">
-                  <h2>角色管理</h2>
-                  <el-link type="primary" underline="never" href="#" @click.prevent="emit('add-material', 'characters', [current.unit.id])">添加角色</el-link>
-                  <el-popconfirm :title="`删除「${selectedCharacter?.name}」在本次剧本中的角色配置？`" :width="260" :disabled="!selectedCharacter"
-                    confirm-button-text="删除" confirm-button-type="danger" cancel-button-text="取消" @confirm="deleteCharacter">
-                    <template #reference>
-                      <el-link type="danger" underline="never" href="#" :disabled="!selectedCharacter" @click.prevent>删除角色</el-link>
-                    </template>
-                  </el-popconfirm>
+                  <h2 class="preparation-scene-label">单元场景
+                    <el-tooltip v-if="currentIssues.length" placement="top">
+                      <template #content><div v-for="issue in currentIssues" :key="issue">{{ issue }}</div></template>
+                      <el-icon class="preparation-scene-warning" tabindex="0" aria-label="场次核对警告"><WarningFilled /></el-icon>
+                    </el-tooltip>
+                  </h2>
+                  <el-link type="primary" underline="never" :disabled="!canRestoreDefaultScene" aria-label="还原单元场景"
+                    title="还原导入时识别的场景" @click="restoreDefaultScene">还原</el-link>
                 </div>
-                <div class="preparation-character-tabs">
-                  <el-button
-                    v-for="asset in visibleCharacters"
-                    :key="asset.id"
-                    :type="selectedCharacter?.id === asset.id ? 'primary' : 'default'"
-                    :aria-pressed="selectedCharacter?.id === asset.id"
-                    :aria-description="pendingCharacterIds.has(asset.id) ? '服装待分配' : undefined"
-                    :title="asset.name"
-                    plain
-                    round
-                    @click="batch.selectedCharacterId = asset.id"
-                  >
-                    <span class="preparation-character-tab-emoji"><UiEmoji :emoji="characterTypeEmoji(asset)" /></span>
-                    <span class="preparation-character-tab-name">{{ asset.name }}</span>
-                    <span v-if="pendingCharacterIds.has(asset.id)" class="preparation-dot preparation-character-tab-warning" aria-hidden="true" />
+                <div class="preparation-scene-tabs" role="group" aria-label="单元场景">
+                  <el-button class="preparation-material-add preparation-material-select" round
+                    @click="emit('add-material', 'scenes', [current.unit.id])">
+                    <span class="preparation-tab-icon"><el-icon aria-hidden="true"><AddIcon /></el-icon></span>
+                    <span>添加场景</span>
                   </el-button>
+                  <div v-for="scene in reviewScenes" :key="sceneAssetKey(scene)" class="preparation-material-tab">
+                    <el-button class="preparation-material-select" :type="sceneAssetKey(scene) === current.unit.defaultSceneKey ? 'primary' : 'default'"
+                      :aria-pressed="sceneAssetKey(scene) === current.unit.defaultSceneKey" :title="sceneLabel(scene)"
+                      plain round @click="setDefaultScene(sceneAssetKey(scene))">
+                      <span class="preparation-tab-icon"><UiEmoji emoji="🧭" /></span>
+                      <span class="preparation-tab-name">{{ scene.name }}</span>
+                      <span class="preparation-scene-meta">{{ scene.time }}·{{ scene.space }}</span>
+                    </el-button>
+                    <div class="preparation-material-actions">
+                      <el-button :icon="WriteIcon" text circle size="small" title="修改场景" :aria-label="'修改场景' + sceneLabel(scene)"
+                        @click="emit('edit-scene', scene, current.unit.id)" />
+                      <el-popconfirm :title="`删除本次剧本中的「${sceneLabel(scene)}」？使用该场景的单元将待定，相关分镜将跟随单元。`"
+                        :width="280" confirm-button-text="删除" confirm-button-type="danger" cancel-button-text="取消"
+                        @confirm="deleteScene(sceneAssetKey(scene))">
+                        <template #reference>
+                          <el-button :icon="Delete" text circle size="small" title="删除场景" :aria-label="'删除场景' + sceneLabel(scene)" />
+                        </template>
+                      </el-popconfirm>
+                    </div>
+                  </div>
+                </div>
+                <div class="preparation-section-heading"><h2>角色管理</h2></div>
+                <div class="preparation-character-tabs">
+                  <el-button class="preparation-material-add preparation-material-select" round
+                    @click="emit('add-material', 'characters', [current.unit.id])">
+                    <span class="preparation-tab-icon"><el-icon aria-hidden="true"><AddIcon /></el-icon></span>
+                    <span class="preparation-tab-name">添加角色</span>
+                  </el-button>
+                  <div v-for="asset in visibleCharacters" :key="asset.id" class="preparation-material-tab">
+                    <el-button
+                      class="preparation-material-select"
+                      :type="selectedCharacter?.id === asset.id ? 'primary' : 'default'"
+                      :aria-pressed="selectedCharacter?.id === asset.id"
+                      :aria-description="pendingCharacterIds.has(asset.id) ? '服装待分配' : undefined"
+                      :title="asset.name"
+                      plain round
+                      @click="batch.selectedCharacterId = asset.id"
+                    >
+                      <span class="preparation-tab-icon"><UiEmoji :emoji="characterTypeEmoji(asset)" /></span>
+                      <span class="preparation-tab-name">{{ asset.name }}</span>
+                      <span v-if="pendingCharacterIds.has(asset.id)" class="preparation-dot" aria-hidden="true" />
+                    </el-button>
+                    <div class="preparation-material-actions">
+                      <el-button :icon="WriteIcon" text circle size="small" title="修改角色" :aria-label="`修改角色${asset.name}`"
+                        @click="emit('edit-character', asset.id)" />
+                      <el-popconfirm :title="`删除「${asset.name}」在本次剧本中的角色配置？`" :width="260"
+                        confirm-button-text="删除" confirm-button-type="danger" cancel-button-text="取消" @confirm="deleteCharacter(asset)">
+                        <template #reference>
+                          <el-button :icon="Delete" text circle size="small" title="删除角色" :aria-label="`删除角色${asset.name}`" />
+                        </template>
+                      </el-popconfirm>
+                    </div>
+                  </div>
                 </div>
 
                 <template v-if="selectedCharacter">
+                  <div class="preparation-section-heading"><h2>分配服装</h2></div>
                   <section class="material-card preparation-person-card">
-                    <header class="preparation-person-heading">
-                      <div class="material-card-name-area">
-                        <UiEmoji class="material-card-type" :emoji="characterTypeEmoji(selectedCharacter)" />
-                        <span class="material-card-name" :title="selectedCharacter.name">{{ selectedCharacter.name }}</span>
-                        <div class="material-card-meta">
-                          <CharacterTypeMenu :character="selectedCharacter" hide-emoji />
-                        </div>
-                      </div>
-                      <el-link :icon="WriteIcon" type="primary" underline="never" href="#" @click.prevent="emit('edit-character', selectedCharacter.id)">编辑</el-link>
-                    </header>
                     <el-form class="preparation-person-fields" label-position="top">
                       <CharacterUnitAssignment :units="assignmentUnits" :active-outfit-id="activeOutfitId" @assign-units="assignOutfit">
-                        <template #label-actions>
-                          <AddOutfitButton :names="assignmentOutfits.map(outfit => outfit.note)" link @add="addOutfit" />
+                        <template #assignment-label>
+                          <span class="material-card-name-area">
+                            <UiEmoji class="material-card-type" :emoji="characterTypeEmoji(selectedCharacter)" />
+                            <span class="material-card-name" :title="selectedCharacter.name">{{ selectedCharacter.name }}</span>
+                          </span>
                         </template>
                         <template #picker>
-                          <CharacterOutfitPicker v-model="activeOutfitId" :outfits="assignmentOutfits" />
+                          <CharacterOutfitPicker v-model="activeOutfitId" :outfits="assignmentOutfits" @add="addOutfit" />
                         </template>
                       </CharacterUnitAssignment>
                     </el-form>
@@ -245,7 +245,7 @@
                       :aria-description="item.unsplit ? '分镜待拆分' : undefined" @click="selectedShotId = item.shot.id">
                       <span class="preparation-shot-preview-head">
                         <span class="preparation-shot-preview-number">{{ current.episode.number }}-{{ current.unit.unitNumber }}-{{ item.index + 1 }}</span>
-                        <span class="secondary">{{ item.shot.thirtySecondMode ? 'SD2.5' : 'SD' }}</span>
+                        <span class="secondary">{{ item.shot.durationLimitSeconds }} 秒上限</span>
                         <span class="preparation-shot-preview-meta">
                           <span v-if="item.unsplit" class="preparation-dot" aria-hidden="true" />
                           <span class="preparation-shot-preview-stat">
@@ -357,7 +357,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import type { DropdownInstance, InputInstance } from 'element-plus'
+import type { InputInstance } from 'element-plus'
 import {
   createCharacterAsset,
   createCharacterConfig,
@@ -370,11 +370,10 @@ import {
   DEFAULT_OUTFIT_NAME,
   sceneAssetKey,
 } from '../defaults'
-import { analyzeScript, initialUnitScene, legacyEpisodeUnits, outfitOptions, parseCharacterBiographies, parseCharacterNames, preparationPending, preparationUnsplitShots, preparedShotTiming, setPreparedUnitScript, stripScriptMetadata } from '../scriptPreparation'
+import { analyzeScript, initialUnitScene, legacyEpisodeUnits, outfitOptions, parseCharacterBiographies, parseCharacterNames, preparationLinks, preparationPending, preparationUnsplitShots, preparedShotTiming, setPreparedUnitScript, stripScriptMetadata } from '../scriptPreparation'
 import { normalizeSplitScriptText, organizeScriptText, splitBatchShotText } from '../episodeScript'
 import { detectCharacters } from '../prompt'
-import { HomeBackIcon, AddIcon, ArrowDown, CharacterNameListIcon, Check, CloseIcon, Delete, DeleteThreeIcon, OrganizeScriptIcon, PreparationCharacterIcon, PreparationCharacterImportIcon, PreparationScriptImportIcon, PreparationShotIcon, WarningFilled, WriteIcon } from '../icons'
-import AddOutfitButton from './AddOutfitButton.vue'
+import { HomeBackIcon, AddIcon, CharacterNameListIcon, Check, CloseIcon, Delete, DeleteThreeIcon, OrganizeScriptIcon, PreparationCharacterIcon, PreparationCharacterImportIcon, PreparationScriptImportIcon, PreparationShotIcon, WarningFilled, WriteIcon } from '../icons'
 import CharacterOutfitPicker from './CharacterOutfitPicker.vue'
 import CharacterUnitAssignment from './CharacterUnitAssignment.vue'
 import CharacterTypeMenu from './CharacterTypeMenu.vue'
@@ -411,10 +410,23 @@ const characterPane = ref<HTMLElement>()
 const shotPane = ref<HTMLElement>()
 const selectedShotId = ref<string | null>(null)
 const unitNumberDraft = ref('')
-const defaultSceneDropdown = ref<DropdownInstance>()
 let splitShotPool: Shot[] = []
 const allUnits = computed(() => batch.value.episodes.flatMap((episode) => episode.units.map((unit) => ({ episode, unit }))))
 const current = computed(() => allUnits.value.find((item) => item.unit.id === batch.value.selectedUnitId) ?? allUnits.value[0])
+const links = computed(() => preparationLinks(props.state, batch.value, props.groupId))
+const unitLinks = computed(() => {
+  const { episode, unit } = current.value!
+  return (['previous', 'next'] as const).map(direction => {
+    const previous = direction === 'previous'
+    const number = previous ? episode.number - 1 : episode.number
+    const disabled = episode.action === 'skip' || unit !== episode.units.at(previous ? 0 : -1) || !links.value.has(number)
+    return { direction, number, slot: previous ? 'prepend' : 'append', label: previous ? '衔接上集' : '衔接下集', disabled, active: !disabled && links.value.get(number) === direction }
+  })
+})
+function toggleUnitLink(number: number, direction: 'previous' | 'next', active: boolean) {
+  const overrides = batch.value.linkOverrides ??= {}
+  overrides[number] = active ? 'none' : direction
+}
 const canClearPreparation = computed(() => Boolean(
   batch.value.sourceText.trim() || current.value
   || batch.value.episodes.some(episode => !episode.existing || episode.scriptText.trim())
@@ -553,7 +565,7 @@ async function setMaterialStep(view: ScriptPreparation['materialView']) {
 }
 function setDefaultScene(key: string) {
   const unit = current.value!.unit
-  unit.defaultSceneKey = key || null
+  unit.defaultSceneKey = key
   const scene = reviewScenes.value.find(item => sceneAssetKey(item) === key)
   if (scene && !unit.scenes.some(item => sceneAssetKey(item) === key)) unit.scenes.push(createSceneAsset(scene.name, scene.time, scene.space))
 }
@@ -566,16 +578,25 @@ function restoreDefaultScene() {
   if (index < 0) unit.scenes.push({ ...scene })
   else unit.scenes[index] = { ...scene }
 }
-function openDefaultSceneEditor(scene?: SceneAsset) {
-  defaultSceneDropdown.value!.handleClose()
-  if (scene) emit('edit-scene', scene, current.value!.unit.id)
-  else emit('add-material', 'scenes', [current.value!.unit.id])
-}
 function selectUnit(id: string) {
   batch.value.selectedUnitId = id
 }
-function deleteCharacter() {
-  const asset = selectedCharacter.value!
+function deleteScene(key: string) {
+  const keep = (scene: SceneAsset) => sceneAssetKey(scene) !== key
+  for (const episode of batch.value.episodes) {
+    if (episode.scenes) episode.scenes = episode.scenes.filter(keep)
+    for (const unit of episode.units) {
+      unit.scenes = unit.scenes.filter(keep)
+      if (unit.defaultSceneKey === key) unit.defaultSceneKey = null
+      for (const shot of unit === current.value?.unit ? splitShotPool : unit.shots) {
+        if (!shot.scenes.some(scene => sceneAssetKey(scene) === key)) continue
+        shot.scenes = shot.scenes.filter(keep)
+        if (!shot.scenes.length) shot.scenes.push(createSceneConfig())
+      }
+    }
+  }
+}
+function deleteCharacter(asset: CharacterAsset) {
   const editedEpisodeIds = new Set(batch.value.episodes.filter(episode => episode.action !== 'skip').map(episode => episode.episodeId))
   const hasRetainedUsage = props.state.episodes.some(episode => !editedEpisodeIds.has(episode.id) && (
     episode.units.some(unit => unit.characters.some(usage => usage.characterId === asset.id)) ||
@@ -593,7 +614,7 @@ function deleteCharacter() {
     batch.value.characters = batch.value.characters.filter(character => character.id !== asset.id)
   }
   batch.value.aliases = batch.value.aliases.filter(alias => alias.name !== asset.name && alias.targetId !== asset.id)
-  batch.value.selectedCharacterId = null
+  if (batch.value.selectedCharacterId === asset.id) batch.value.selectedCharacterId = null
 }
 function removeUnitCharacter(characterId: string) {
   const unit = current.value!.unit
@@ -1041,6 +1062,9 @@ function setShotOutfit(characterId: string, outfitId: string) {
   min-height: 0;
   padding: 16px;
 }
+.preparation-review-columns.is-character {
+  grid-template-columns: minmax(300px, 3fr) minmax(0, 7fr);
+}
 .preparation-review-columns > .preparation-script {
   display: flex;
   min-height: 0;
@@ -1051,16 +1075,31 @@ function setShotOutfit(characterId: string, outfitId: string) {
 .preparation-script > :not(.preparation-unit-text) {
   flex-shrink: 0;
 }
-.preparation-scene-fields {
-  display: grid;
-  grid-template-columns: calc(6ch + 84px) minmax(0, 1fr);
-  gap: 12px;
+.preparation-unit-controls {
+  width: min(100%, 264px);
+  margin-bottom: 18px;
 }
-.preparation-scene-fields .el-form-item {
-  min-width: 0;
+.preparation-unit-controls :deep(.el-input__inner) { text-align: center; }
+.preparation-unit-controls :deep(:is(.el-input-group__prepend, .el-input-group__append)) {
+  padding: 0;
+  box-shadow: none;
 }
-.preparation-scene-fields :deep(.el-input-group__append > .el-button.is-disabled) {
-  color: var(--el-text-color-disabled);
+.preparation-unit-controls .el-button {
+  margin: 0;
+  padding-inline: 12px;
+  border-radius: inherit;
+  font-size: var(--el-font-size-small);
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-secondary);
+  border-color: var(--el-border-color);
+}
+.preparation-unit-controls .el-button.is-disabled {
+  color: var(--el-disabled-text-color);
+}
+.preparation-unit-controls .el-button[aria-pressed="true"],
+.preparation-unit-controls .el-button:not(.is-disabled):hover {
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
 }
 .preparation-unit-text {
   flex: 1;
@@ -1072,54 +1111,6 @@ function setShotOutfit(characterId: string, outfitId: string) {
   font-size: var(--el-font-size-base);
   line-height: 1.5;
 }
-.preparation-default-scene {
-  min-width: 0;
-}
-.preparation-default-scene .el-dropdown {
-  flex: 1;
-  min-width: 0;
-}
-.preparation-default-scene-trigger {
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  height: var(--el-component-size);
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0 10px;
-  border: var(--el-border);
-  border-radius: var(--el-border-radius-base) 0 0 var(--el-border-radius-base);
-  background: var(--el-fill-color-blank);
-  color: var(--el-text-color-regular);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.preparation-default-scene-trigger:hover { border-color: var(--el-border-color-hover); }
-.preparation-default-scene-trigger:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }
-.preparation-default-scene-trigger > span,
-.preparation-default-scene-option > span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.preparation-default-scene-trigger > .is-pending { color: var(--el-text-color-placeholder); }
-.preparation-default-scene-trigger .el-icon { flex-shrink: 0; color: var(--el-text-color-placeholder); }
-.preparation-default-scene-menu.el-dropdown-menu { width: min(320px, calc(100vw - 24px)); box-sizing: border-box; padding: 8px; }
-.preparation-default-scene-menu :deep(.preparation-default-scene-option),
-.preparation-default-scene-menu :deep(.preparation-default-scene-add) {
-  min-height: 36px;
-  padding: 2px 8px;
-  border-radius: var(--el-border-radius-base);
-}
-.preparation-default-scene-menu :deep(.preparation-default-scene-option) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 1em 24px;
-  align-items: center;
-  gap: 6px;
-}
-.preparation-default-scene-menu :deep(.preparation-default-scene-option.active) { color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
-.preparation-default-scene-check { grid-column: 2; }
-.preparation-default-scene-option > .el-button { grid-column: 3; }
-.preparation-default-scene-add-label { display: inline-flex; align-items: center; gap: 6px; }
-.preparation-default-scene-menu :deep(.el-icon) { margin: 0; }
 .preparation-review-columns > .preparation-material-content {
   display: flex;
   flex-direction: column;
@@ -1184,6 +1175,7 @@ function setShotOutfit(characterId: string, outfitId: string) {
   overflow-y: auto;
 }
 .preparation-person-pane {
+  container-type: inline-size;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -1234,46 +1226,91 @@ function setShotOutfit(characterId: string, outfitId: string) {
 .preparation-person-card:hover {
   background: var(--el-fill-color-extra-light);
 }
-.preparation-person-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
 .preparation-person-fields {
   --character-assignment-unit-bg: var(--el-fill-color-light);
   min-width: 0;
 }
+.preparation-scene-tabs,
 .preparation-character-tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
-  flex-wrap: wrap;
   margin-bottom: 22px;
 }
-.preparation-character-tabs .el-button {
-  position: relative;
-  width: calc(6.5em + 26px);
-  justify-content: flex-start;
-  margin: 0;
-  padding-inline: 10px;
+.preparation-scene-tabs {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
-.preparation-character-tabs .el-button > :deep(span) {
+.preparation-scene-meta {
+  flex: none;
+  margin-left: 4px;
+  font-size: var(--el-font-size-small);
+  color: var(--el-text-color-secondary);
+}
+@container (width < 790px) {
+  .preparation-scene-tabs {
+    grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
+  }
+  .preparation-character-tabs {
+    grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr));
+  }
+}
+.preparation-material-tab {
+  position: relative;
+}
+.preparation-material-select {
+  margin: 0;
+  width: 100%;
+  justify-content: flex-start;
+  padding-inline: 10px;
+  transition-property: color, background-color, border-color;
+}
+.preparation-material-add {
+  --el-button-bg-color: transparent;
+  --el-button-text-color: var(--el-text-color-regular);
+  --el-button-border-color: var(--el-border-color-darker);
+  border-style: dashed;
+}
+.preparation-material-select[aria-pressed="true"] {
+  --el-button-hover-bg-color: var(--el-button-bg-color);
+  --el-button-hover-border-color: var(--el-button-border-color);
+  --el-button-hover-text-color: var(--el-button-text-color);
+}
+.preparation-material-tab:is(:hover, :has(:focus-visible)) .preparation-material-select {
+  padding-inline-end: 54px;
+}
+.preparation-material-select > :deep(span) {
   min-width: 0;
   gap: 4px;
 }
-.preparation-character-tab-emoji {
+.preparation-material-actions {
+  visibility: hidden;
+  position: absolute;
+  inset: 0 6px 0 auto;
+  display: flex;
+  align-items: center;
+}
+.preparation-material-tab:is(:hover, :has(:focus-visible)) .preparation-material-actions {
+  visibility: visible;
+}
+.preparation-material-actions .el-button {
+  margin: 0;
+  color: var(--el-text-color-secondary);
+}
+.preparation-material-actions .el-button:hover {
+  color: var(--el-color-primary);
+}
+.preparation-material-actions .el-button:nth-child(2):hover {
+  color: var(--el-color-danger);
+}
+.preparation-tab-icon {
+  display: inline-grid;
+  place-items: center;
   flex: 0 0 1.5em;
 }
-.preparation-character-tab-name {
+.preparation-tab-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.preparation-character-tab-warning {
-  position: absolute;
-  inset-inline-end: 4px;
-  top: 50%;
-  transform: translateY(-50%);
 }
 .preparation-shot-pane {
   display: grid;

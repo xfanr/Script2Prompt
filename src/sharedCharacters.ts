@@ -1,5 +1,6 @@
 import { createCharacterAsset, DEFAULT_ENSEMBLE_APPEARANCE_TEMPLATE, DEFAULT_OUTFIT_NAME } from './defaults'
 import { initializeCharacterScopes } from './characterScopes'
+import { shotDetails } from './shotVersions'
 import type { AppState, CharacterAsset, CharacterOutfit, Episode, Shot, UnitCharacter } from './types'
 import type { UiEmojiName } from './uiEmoji'
 
@@ -28,8 +29,8 @@ export function initializeSharedCharacters(state: AppState, episode: Episode) {
     for (const asset of item.characters) {
       if (!assets.some(existing => existing.name === asset.name)) assets.push(asset)
     }
-    for (const shot of item.shots) {
-      for (const character of shot.characters) {
+    for (const shot of item.shots) for (const detail of shotDetails(shot)) {
+      for (const character of detail.characters) {
         let asset = assets.find(asset => asset.id === character.characterId) ?? assets.find(asset => asset.name === character.name)
         if (!asset && character.name.trim()) {
           asset = createCharacterAsset(character.name.trim())
@@ -45,7 +46,7 @@ export function initializeSharedCharacters(state: AppState, episode: Episode) {
   initializeCharacterScopes(state, episode, assets)
 }
 
-export function characterAppearance(asset: CharacterAsset, episodeId: string, shot: Shot, unitCharacters: UnitCharacter[] = []) {
+export function characterAppearance(asset: CharacterAsset, episodeId: string, shot: Pick<Shot, 'characters' | 'unitNumber'>, unitCharacters: UnitCharacter[] = []) {
   const character = shot.characters.find(c => c.characterId === asset.id || c.name === asset.name)
   const selection = unitCharacters.find(c => c.characterId === asset.id)?.outfitId
   const unitOutfit = selection ? asset.outfits.find(outfit => outfit.id === selection) ?? (selection === 'original' ? asset.outfits[0] : undefined)
@@ -94,7 +95,9 @@ export function shotOutfitSelection(outfits: CharacterOutfit[], unitOutfitId: st
 export function characterUnits(state: AppState, episode: Episode, asset: CharacterAsset) {
   const episodes = state.episodes.filter(item => episode.groupId ? item.groupId === episode.groupId : item.id === episode.id)
     .sort((a, b) => Number(a.title.match(/\d+/)?.[0] ?? 0) - Number(b.title.match(/\d+/)?.[0] ?? 0))
-  return episodes.flatMap(item => [...new Set([...item.units?.filter(unit => unit.characters.some(c => c.characterId === asset.id && (asset.isEnsemble || !c.voiceOnly))).map(unit => unit.unitNumber) ?? [], ...item.shots.filter(shot => shot.characters.some(character => (asset.isEnsemble || !character.voiceOnly) && (character.characterId === asset.id || character.name === asset.name))).map(shot => shot.unitNumber)])]
+  return episodes.flatMap(item => [...new Set([...item.units?.filter(unit => unit.characters.some(c => c.characterId === asset.id && (asset.isEnsemble || !c.voiceOnly))).map(unit => unit.unitNumber) ?? [],
+    ...item.shots.filter(shot => shotDetails(shot).some(detail => detail.characters.some(character =>
+      (asset.isEnsemble || !character.voiceOnly) && (character.characterId === asset.id || character.name === asset.name)))).map(shot => shot.unitNumber)])]
     .sort((a, b) => a - b).map(unitNumber => ({ episodeId: item.id, unitNumber, label: `${Number(item.title.match(/\d+/)?.[0] ?? 0)}-${unitNumber}` })))
 }
 

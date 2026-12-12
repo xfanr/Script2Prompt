@@ -21,7 +21,7 @@ function normalizeShotScene(scene: SceneConfig, assets: SceneAsset[]): SceneConf
 
   return {
     ...scene,
-    name: scene.name ?? '',
+    name: typeof scene.name === 'string' ? scene.name : '',
     time: scene.time ?? asset?.time ?? '白天',
     space: scene.space === '无' || scene.space === '室外' || scene.space === '室内'
       ? scene.space
@@ -143,24 +143,23 @@ export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalCon
         stripLegacyShotConnections(shot)
         shot.remark = typeof shot.remark === 'string' ? shot.remark : ''
         shot.unitNumber = normalizeShotUnitNumber(shot.unitNumber)
-        shot.referenceEpisodeId = typeof shot.referenceEpisodeId === 'string' ? shot.referenceEpisodeId : null
-        shot.scenes = normalizeShotScenes(shot.scenes, episode.scenes)
-        shot.usePositionReference = shot.usePositionReference === true
-        shot.useReverseAngle = false
-        shot.characters ??= []
-        shot.characters.forEach((character) => {
-          character.characterId = typeof character.characterId === 'string' ? character.characterId : null
-          character.outfitId = typeof character.outfitId === 'string' ? character.outfitId : null
-          character.voiceOnly = character.voiceOnly === true
-          character.includeAppearance = typeof character.includeAppearance === 'boolean' ? character.includeAppearance : undefined
-          character.statusText ??= ''
-          delete (character as typeof character & { statusBindingId?: unknown }).statusBindingId
-        })
-        const timingNames = [
-          ...(parsed.episodeGroups.find(group => group.id === episode.groupId)?.characters ?? episode.characters).map(character => character.name),
-          ...shot.characters.map(character => character.name),
-        ]
-        normalizeShotDetails(shot, timingNames, legacyEpisodeComments)
+        const timingNames = (parsed.episodeGroups.find(group => group.id === episode.groupId)?.characters ?? episode.characters).map(character => character.name)
+        normalizeShotDetails(shot, timingNames, detail => {
+          detail.referenceShotNumber ??= null
+          detail.referenceEpisodeId = typeof detail.referenceEpisodeId === 'string' ? detail.referenceEpisodeId : null
+          detail.scenes = normalizeShotScenes(detail.scenes, episode.scenes)
+          detail.usePositionReference = detail.usePositionReference === true
+          detail.useReverseAngle = false
+          detail.characters = Array.isArray(detail.characters) ? detail.characters.filter(character => typeof character?.name === 'string') : []
+          detail.characters.forEach(character => {
+            character.characterId = typeof character.characterId === 'string' ? character.characterId : null
+            character.outfitId = typeof character.outfitId === 'string' ? character.outfitId : null
+            character.voiceOnly = character.voiceOnly === true
+            character.includeAppearance = typeof character.includeAppearance === 'boolean' ? character.includeAppearance : undefined
+            character.statusText ??= ''
+            delete (character as typeof character & { statusBindingId?: unknown }).statusBindingId
+          })
+        }, legacyEpisodeComments)
         shot.review = normalizePromptReview(shot.review)
       })
       const unitMap = Array.isArray(episode.units) && episode.units.length

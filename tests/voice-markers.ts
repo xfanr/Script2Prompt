@@ -1,10 +1,12 @@
 import { normalizeGlobalConfig } from '../src/config'
 import { createCharacterAsset, createCharacterConfig, createShot } from '../src/defaults'
+import { canonicalJson } from '../src/dataFiles'
 import { migrateLegacyFirstFrame } from '../src/firstFrame'
 import { composePrompt, composeShotDetail, findPhoneVoiceMatches, formatPhoneVoiceText, formatShotDetailText } from '../src/prompt'
 import { migrateTimingBlocks, normalizeShotTimeSettings, outputShotTiming, shotTimingLabel, segmentTenths } from '../src/precisionTiming'
 import { shotTextTokens } from '../src/shotTextTokens'
 import { normalizeShotInlineBlocks, protectLiteralShotReferences, shotReferenceRanges } from '../src/shotBlocks'
+import { readShotClipboard, type ShotClipboardData } from '../src/shotClipboard'
 import { analyzeDialogueTiming, analyzeTimingRange, identifyShotDialogueBlocks, normalizeTimingSegments, reconcileTimingSegments, resolveTimingSegments } from '../src/timing'
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -18,6 +20,29 @@ export async function runVoiceMarkerTests() {
     try { action(); results.push({ name, passed: true }) }
     catch (error) { results.push({ name, passed: false, error: String(error) }) }
   }
+  test('Clipboard JSON round-trips editable timing and references and rejects incompatible blocks', () => {
+    const source = {
+      format: 'script2prompt/shot-detail', version: 3,
+      text: '拿起[雨伞]。\n',
+      options: { durationLimitSeconds: 15 },
+      inlineBlocks: [{ kind: 'reference', from: 2, to: 6, showPrefix: false }],
+      precisionTiming: [{ lineStart: 0, firstFrame: true, camera: { scale: '近景' } }, { lineStart: 8, keepOnEmpty: true }],
+      timing: [{ from: 0, to: 7, config: { id: 'action', kind: 'action', sourceText: '拿起[雨伞]。', shotCount: 1, secondsPerShot: 3.7 } }],
+    } satisfies ShotClipboardData
+    const json = JSON.stringify(source)
+    assert(canonicalJson(readShotClipboard(json)) === canonicalJson(source), 'editable fields changed during clipboard validation')
+    const legacyOptions = { thirtySecondMode: false, timingDisplay: 'hidden' }
+    const legacy = { ...source, version: 1, options: { ...legacyOptions, firstFrameMode: true, firstFrameLayout: 'line' },
+      precisionTiming: [{ lineStart: 0, camera: { scale: '近景' } }, { lineStart: 8, keepOnEmpty: true }] }
+    assert(canonicalJson(readShotClipboard(JSON.stringify(legacy))) === canonicalJson(source), 'legacy clipboard lost the first frame or camera')
+    const v2 = { ...source, version: 2, options: legacyOptions }
+    assert(canonicalJson(readShotClipboard(JSON.stringify(v2))) === canonicalJson(source), 'old display preference leaked into source options')
+    assert(readShotClipboard(JSON.stringify({ ...source, version: 4 })) === 'unsupported', 'unknown format version accepted')
+    assert(readShotClipboard(JSON.stringify({ ...source, options: { durationLimitSeconds: 45 } })) === 'invalid', 'unsupported duration limit accepted')
+    assert(readShotClipboard(JSON.stringify({ ...source, precisionTiming: [{ lineStart: 8, firstFrame: true }] })) === 'invalid', 'non-leading first frame accepted')
+    assert(readShotClipboard(JSON.stringify({ ...source, inlineBlocks: [{ from: 2, to: 6, kind: 'future' }] })) === 'invalid', 'unknown block was silently removed')
+    assert(readShotClipboard('{"example":42}') === undefined, 'ordinary JSON was treated as a shot')
+  })
   const examples = [
     ['角色OS', '角色OS（使用@的音色，嘴巴紧闭）'],
     ['角色OS（情绪坚定）', '角色OS（使用@的音色，嘴巴紧闭，情绪坚定）'],
@@ -96,10 +121,9 @@ export async function runVoiceMarkerTests() {
   })
   test('Full prompts reuse rendering with first-frame mode, prefixes and supplied context without mutating source', () => {
     const shot = createShot()
-    shot.timingDisplay = 'hidden'
-    shot.firstFrameMode = true
+    shot.showOutputSeconds = false
     shot.text = '房间全景\n程鹏OS（情绪坚定）：别动！\n手机VO：收到。\nVO（兴奋）：开始！'
-    shot.precisionTiming = ['程鹏', '手机VO', 'VO（兴奋'].map(word => ({ lineStart: shot.text.indexOf(word) }))
+    shot.precisionTiming = [{ lineStart: 0, firstFrame: true }, ...['程鹏', '手机VO', 'VO（兴奋'].map(word => ({ lineStart: shot.text.indexOf(word) }))]
     const original = shot.text
     const profile = config.prompt.profiles.find((profile) => profile.id === config.prompt.activeProfileId)!
     profile.shotPrefix = '分镜前缀'
@@ -116,10 +140,10 @@ export async function runVoiceMarkerTests() {
     shot.text = '首帧画面\n进屋。\n先摆手，林晚：一起出发。阿青：等我！\n\n开窗。'
     shot.inlineBlocks = identifyShotDialogueBlocks(shot.text, ['林晚', '阿青'])
     if (shot.inlineBlocks[1]?.kind === 'dialogue') shot.inlineBlocks[1].speechRate = 'fast'
-    shot.firstFrameMode = true
-    shot.timingDisplay = 'precise'
+    shot.showOutputSeconds = true
     shot.characters = ['林晚', '阿青'].map(name => createCharacterConfig(name, true))
     shot.precisionTiming = [
+      { lineStart: 0, firstFrame: true },
       { lineStart: shot.text.indexOf('进屋') },
       { lineStart: shot.text.indexOf('先摆手'), tenths: 5 },
       { lineStart: shot.text.indexOf('开窗') },
@@ -131,7 +155,7 @@ export async function runVoiceMarkerTests() {
     assert(detail.startsWith('0-0.5秒：远景。\n首帧画面\n\n0.5-2.5秒\n进屋。'), 'first-frame or first precision label is incorrect')
     assert(detail.includes('\n\n2.5-5.2秒\n先摆手') && detail.includes('\n\n5.2-7.2秒\n开窗。') && !detail.includes('\n\n\n'), 'precision labels or paragraph spacing are incorrect')
     assert(composePrompt(config, shot, profile.id, 7.2).endsWith(detail) && shot.text.startsWith('首帧画面\n'), 'outputs differ or raw source was altered')
-    shot.timingDisplay = 'hidden'
+    shot.showOutputSeconds = false
     const ordinary = composeShotDetail(config, shot, profile.id, 7.2)
     assert(ordinary === detail.replace(/^[\d.-]+秒(?:：|\n)/gm, '') && outputShotTiming(shot).totalTenths === 72, 'ordinary mode changed the layout or timing')
   })
@@ -143,14 +167,12 @@ export async function runVoiceMarkerTests() {
     const source = `/*抬手。\n抬头。*/${reference}\n开门。\n走出去。`
     const from = source.indexOf(reference)
     shot.text = source
-    shot.firstFrameMode = true
     shot.inlineBlocks = [{ kind: 'reference', from, to: from + reference.length }]
-    shot.timingDisplay = 'precise'
+    shot.showOutputSeconds = true
     shot.precisionTiming = [{ lineStart: source.indexOf('开门'), tenths: 30 }, { lineStart: source.indexOf('走出去') }]
 
-    const literal = { ...shot, firstFrameLayout: undefined, inlineBlocks: [] }
-    shot.firstFrameLayout = undefined
-    migrateLegacyFirstFrame(shot)
+    const literal = { ...shot, firstFrameMode: true, inlineBlocks: [] }
+    migrateLegacyFirstFrame(Object.assign(shot, { firstFrameMode: true }))
     const detail = composeShotDetail(config, shot, profile.id)
     assert(detail === '0-0.5秒：远景。\n抬手。\n抬头。包 [林晚的包.png] \n\n0.5-3.5秒\n开门。\n\n3.5-5.5秒\n走出去。', 'reference created an extra shot or moved the body timing')
     assert(outputShotTiming(shot).requestedTenths === 55, 'reference affected the recommended duration')
@@ -161,24 +183,23 @@ export async function runVoiceMarkerTests() {
     migrateTimingBlocks(literal)
     assert(composeShotDetail(config, literal, profile.id).includes('\n\n0.5-2.5秒\n[林晚的包]\n\n2.5-5.5秒\n开门。'), 'literal brackets were absorbed into the first frame')
     const nextLine = { ...shot, text: '抬头。\n[林晚的包]开门。', inlineBlocks: undefined }
-    nextLine.precisionTiming = [{ lineStart: nextLine.text.indexOf('[') }]
+    nextLine.precisionTiming = [{ lineStart: 0, firstFrame: true }, { lineStart: nextLine.text.indexOf('[') }]
     assert(composeShotDetail(config, nextLine, profile.id).includes('\n\n0.5-2.5秒\n包 [林晚的包.png] 开门。'), 'the first reference on a body line was absorbed into the first frame')
   })
-  test('Both SD modes reserve the first frame and proportionally round all rows including hidden ones', () => {
+  test('Both duration limits reserve the first frame and proportionally round all rows including hidden ones', () => {
     const shot = createShot()
     const profile = config.prompt.profiles[0]
     profile.shotPrefix = ''
     shot.text = '远景\n抬手。\n转身。\n开门。\n走出房间。'
-    shot.firstFrameMode = true
-    shot.timingDisplay = 'precise'
-    shot.precisionTiming = ['抬手', '转身', '开门', '走出'].map(word => ({
+    shot.showOutputSeconds = true
+    shot.precisionTiming = [{ lineStart: 0, firstFrame: true }, ...['抬手', '转身', '开门', '走出'].map(word => ({
       lineStart: shot.text.indexOf(word), tenths: 200, ...(word === '转身' ? { hidden: true as const } : {}),
-    }))
-    for (const thirtySecondMode of [false, true]) {
-      shot.thirtySecondMode = thirtySecondMode
-      const limit = thirtySecondMode ? 300 : 150
+    }))]
+    for (const durationLimitSeconds of [15, 30] as const) {
+      shot.durationLimitSeconds = durationLimitSeconds
+      const limit = durationLimitSeconds * 10
       const timing = outputShotTiming(shot)
-      assert(timing.firstFrame.tenths === 5 && timing.totalTenths === limit && timing.rows.reduce((sum, row) => sum + row.tenths, 0) === limit - 5, 'rounded output durations do not match the SD limit')
+      assert(timing.firstFrame?.tenths === 5 && timing.totalTenths === limit && timing.rows.reduce((sum, row) => sum + row.tenths, 0) === limit - 5, 'rounded output durations do not match the limit')
       const [first, second, third] = timing.rows
       assert(timing.requestedTenths === 805 && timing.rows.length === 3, 'raw total or timing groups changed')
       assert(first.requestedTenths === 400 && first.segments.length === 2 && Math.abs(first.tenths - (limit - 5) / 2) < 1
@@ -189,7 +210,7 @@ export async function runVoiceMarkerTests() {
         && third.startTenths === second.startTenths + second.tenths && detail.includes(`${shotTimingLabel(third, true)}\n`)
         && third.startTenths + third.tenths === limit, 'output timestamps are not contiguous or do not end at the SD limit')
       assert(second.requestedStartTenths === 405 && third.requestedStartTenths === 605, 'editor timestamps did not keep the original durations')
-      assert(shot.precisionTiming.every(row => row.tenths === 200) && composePrompt(config, shot, profile.id).endsWith(detail), 'scaling changed stored timing or full output')
+      assert(shot.precisionTiming.slice(1).every(row => row.tenths === 200) && composePrompt(config, shot, profile.id).endsWith(detail), 'scaling changed stored timing or full output')
     }
   })
   test('Action and dialogue pieces keep source order and their durations add up', () => {
@@ -272,7 +293,7 @@ export async function runVoiceMarkerTests() {
       { kind: 'dialogue', from: 3, to: 7, speechRate: 'slow' },
       { kind: 'reference', from: 7, to: shot.text.length },
     ]
-    shot.timingDisplay = 'precise'
+    shot.showOutputSeconds = true
     const total = outputShotTiming(shot).totalTenths
     const detail = composeShotDetail(config, shot, profile.id)
     assert(detail.includes('开始。接着说。') && detail.includes('[雨伞.png]') && !detail.includes('语速'), 'precision output changed dialogue or emitted a speech rate')
@@ -282,7 +303,7 @@ export async function runVoiceMarkerTests() {
     configs[1].toneText = '人物的情绪是'
     shot.timingSegments = normalizeTimingSegments([configs[0], { ...configs[1], tonePresets: ['虚弱', '开心', '虚弱', '无效项'] }, ...configs.slice(2)])
     for (const mode of ['precise', 'hidden'] as const) {
-      shot.timingDisplay = mode
+      shot.showOutputSeconds = mode === 'precise'
       const combined = composeShotDetail(config, shot, profile.id)
       assert(combined.includes('（急切）开始。（人物的情绪是虚弱、开心）接着说。') && !combined.includes('语速'), 'dialogue notes were lost or speech rates were emitted')
       assert(/^0-[\d.]+秒$/m.test(combined) === (mode === 'precise'), 'timestamps no longer depend on mode')
@@ -307,7 +328,7 @@ export async function runVoiceMarkerTests() {
     second.toneText = ''
     shot.timingSegments = normalizeTimingSegments([first, second])
     for (const mode of ['hidden', 'precise'] as const) {
-      shot.timingDisplay = mode
+      shot.showOutputSeconds = mode === 'precise'
       const detail = composeShotDetail(config, shot, profile.id)
       assert(detail.includes('林晚（轻声提醒担忧）： 说吧。（等她回应）'), 'source tone or later parentheses were merged incorrectly')
       assert(detail.includes('去吧。') && !detail.includes('急切'), 'clearing a tone did not survive normalization')
@@ -327,7 +348,7 @@ export async function runVoiceMarkerTests() {
       assert(dialogue.kind === 'dialogue', 'ordinary cue was not recognized')
       dialogue.speechRate = 'slow'
       for (const mode of ['hidden', 'precise'] as const) {
-        shot.timingDisplay = mode
+        shot.showOutputSeconds = mode === 'precise'
         const detail = composeShotDetail(config, shot)
         assert(detail.includes('（过肩镜头）林晚（压低声音，望向门铃 [门铃.png] ，紧张）：等等。（回头）'), detail)
         assert(shot.text === original, 'output modified the source')
@@ -361,16 +382,16 @@ export async function runVoiceMarkerTests() {
     const shot = createShot()
     shot.text = '开门。\n/*备注*/\n'
     Object.assign(shot, normalizeShotTimeSettings(shot, [{ lineStart: shot.text.length, tenths: 10 }]))
-    assert(shot.timingDisplay === 'precise' && outputShotTiming(shot).rows.length === 1, 'the default mode changed or an empty line or comment gained a time block')
+    assert(shot.showOutputSeconds !== false && outputShotTiming(shot).rows.length === 1, 'the output preference changed or an empty line or comment gained a time block')
   })
   test('An explicitly retained empty line keeps its camera block and separates shots', () => {
     const shot = createShot()
     const profile = config.prompt.profiles[0]
     profile.shotPrefix = ''
     shot.text = '首帧。\n\n她转身。\n他离开。'
-    shot.firstFrameMode = true
-    shot.timingDisplay = 'precise'
+    shot.showOutputSeconds = true
     Object.assign(shot, normalizeShotTimeSettings(shot, [
+      { lineStart: 0, firstFrame: true },
       { lineStart: 4, keepOnEmpty: true, tenths: 10, camera: { scale: '近景' } },
       { lineStart: 5, hidden: true },
       { lineStart: shot.text.indexOf('他离开') },
@@ -387,22 +408,21 @@ export async function runVoiceMarkerTests() {
     shot.text = '她抬头。\n他推开门。\n风吹进来。'
     const second = shot.text.indexOf('他')
     const third = shot.text.indexOf('风')
-    shot.timingDisplay = undefined
     shot.timingBlocks = undefined
     Object.assign(shot, normalizeShotTimeSettings(shot, [
       { lineStart: 0, camera: { scale: ' 中景 ', movement: '镜头静止', composition: '双人同框', angle: '正面', text: '稳定构图[保留原字]。' } },
       { lineStart: second, camera: { movement: '手持拍摄', angle: ' 俯拍 ' } },
       { lineStart: third, camera: { scale: 7 } },
     ]))
-    assert(shot.timingDisplay === 'precise' && shot.precisionTiming?.length === 2, 'loading camera-only rows did not enable seconds or kept empty settings')
+    assert(shot.precisionTiming?.length === 2, 'loading lost camera-only rows or kept empty settings')
     migrateTimingBlocks(shot)
     const timing = outputShotTiming(shot)
     assert(shotTimingLabel(timing.rows[0], true) === '0-2秒：中景｜双人同框｜正面｜镜头静止｜稳定构图[保留原字]。', 'editor timestamp or camera separators are incorrect')
-    shot.timingDisplay = 'hidden'
+    shot.showOutputSeconds = false
     const ordinary = composeShotDetail(config, shot, profile.id)
     assert(shotTimingLabel(timing.rows[1], true) === '2-4秒：俯拍｜手持拍摄。', 'second timestamp did not continue the first')
     assert(ordinary.includes('中景｜双人同框｜正面｜镜头静止｜稳定构图[保留原字]。\n她抬头。\n\n俯拍｜手持拍摄。\n他推开门。\n\n风吹进来。'), 'output without seconds did not preserve camera settings in order')
-    shot.timingDisplay = 'precise'
+    shot.showOutputSeconds = true
     const precise = composeShotDetail(config, shot, profile.id)
     assert(precise.includes('0-2秒：中景｜双人同框｜正面｜镜头静止｜稳定构图[保留原字]。\n她抬头。\n\n2-4秒：俯拍｜手持拍摄。\n他推开门。\n\n4-6秒\n风吹进来。'), 'precise output did not join timestamps and camera settings or separate shots')
     assert(outputShotTiming(shot).totalTenths === 60 && composePrompt(config, shot, profile.id).endsWith(precise), 'camera settings changed timing or copying')
@@ -425,10 +445,10 @@ export async function runVoiceMarkerTests() {
     assert(segments.filter(piece => piece.kind === 'dialogue').every(piece => piece.voiceCue?.marker === 'VO'), 'preset VO was lost when the project had a matching name')
     shot.timingSegments = segments.map(piece => piece.config.kind === 'dialogue'
       ? { ...piece.config, durationTenths: 80 } : { ...piece.config, secondsPerShot: 8 })
-    for (const thirtySecondMode of [false, true]) {
-      const result = outputShotTiming({ ...shot, thirtySecondMode }, resolveTimingSegments(shot.text, ['甲', '甲VO'], shot.timingSegments, shot.inlineBlocks))
+    for (const durationLimitSeconds of [15, 30] as const) {
+      const result = outputShotTiming({ ...shot, durationLimitSeconds }, resolveTimingSegments(shot.text, ['甲', '甲VO'], shot.timingSegments, shot.inlineBlocks))
       assert(result.rows.length === 1 && result.rows[0].segments.length === 5, 'an unmarked preset line created another shot')
-      assert(result.requestedTenths === 400 && result.totalTenths === (thirtySecondMode ? 300 : 150), 'preset duration did not participate in the SD cap')
+      assert(result.requestedTenths === 400 && result.totalTenths === durationLimitSeconds * 10, 'preset duration did not participate in the cap')
     }
   })
   test('Saved camera movement presets load under their new names', () => {
@@ -448,7 +468,7 @@ export async function runVoiceMarkerTests() {
     const profile = config.prompt.profiles[1]
     profile.shotPrefix = '专用方案前缀'
     for (const firstFrameMode of [false, true]) {
-      shot.firstFrameMode = firstFrameMode
+      shot.precisionTiming = firstFrameMode ? [{ lineStart: 0, firstFrame: true }] : undefined
       const detail = composeShotDetail(config, shot, profile.id, 12)
       assert(composePrompt(config, shot, profile.id, 12).endsWith(`三、分镜详情\n${detail}`), 'shared detail differs from full prompt section')
       assert(detail.includes('专用方案前缀') && detail.includes('程鹏OS（使用@的音色，嘴巴紧闭）：'), 'profile prefix or formatting missing')
@@ -461,7 +481,7 @@ export async function runVoiceMarkerTests() {
     const profile = config.prompt.profiles[0]
     profile.shotPrefix = ''
     assert(composeShotDetail(config, shot, profile.id) === '', 'empty detail not empty')
-    shot.firstFrameMode = true
+    shot.precisionTiming = [{ lineStart: 0, firstFrame: true }]
     const detail = composeShotDetail(config, shot, profile.id, 8)
     assert(detail === '0-0.5秒：远景。\n[场景.png] ', 'placeholder composition wrong')
     assert(composePrompt(config, shot, profile.id, 8).endsWith(`三、分镜详情\n${detail}`), 'empty first-frame detail differs')
@@ -496,7 +516,7 @@ export async function runVoiceMarkerTests() {
     assert(normalizeTimingSegments(shot.timingSegments)[1].kind === 'dialogue', 'VO timing cannot be restored')
     const original = shot.text
     for (const mode of ['hidden', 'precise'] as const) {
-      shot.timingDisplay = mode
+      shot.showOutputSeconds = mode === 'precise'
       const detail = composeShotDetail(config, shot, undefined, undefined, [main, vo])
       assert(detail.includes('林晚OS（使用[林晚.mp3]的音色，嘴巴紧闭，压低声音，紧张、好奇）：别动。'), 'OS instructions are out of order')
       assert(detail.includes('林晚VO（使用[齐远.mp3]的音色，在远处，安抚）：放心。'), 'VO instructions are out of order')
@@ -521,7 +541,7 @@ export async function runVoiceMarkerTests() {
   })
   test('Blank first frames follow the position reference and custom first frames use their own text', () => {
     const shot = createShot()
-    shot.firstFrameMode = true
+    shot.precisionTiming = [{ lineStart: 0, firstFrame: true }]
     shot.scenes[0].name = '医院'
     shot.scenes[0].time = '白天'
     const profile = config.prompt.profiles[0]
@@ -530,7 +550,7 @@ export async function runVoiceMarkerTests() {
       shot.usePositionReference = usePositionReference
       const scene = usePositionReference ? '20-6.png' : '白天·医院.png'
       for (const [timingDisplay, prefix] of [['hidden', '远景。\n'], ['precise', '0-0.5秒：远景。\n']] as const) {
-        shot.timingDisplay = timingDisplay
+        shot.showOutputSeconds = timingDisplay === 'precise'
         for (const text of ['\nVO：旁白。', '/* */\nVO：旁白。', '/*@*/\nVO：旁白。']) {
           shot.text = text
           const full = composePrompt(config, shot, profile.id, 8, [], '20-6')
@@ -543,8 +563,8 @@ export async function runVoiceMarkerTests() {
         assert(composeShotDetail(config, shot, profile.id, 8, [], '20-6').startsWith(`${prefix}自定义首帧@\n`), 'a scene reference was added to the custom first frame')
       }
     }
-    shot.firstFrameMode = false
-    shot.timingDisplay = 'hidden'
+    shot.precisionTiming = undefined
+    shot.showOutputSeconds = false
     assert(composeShotDetail(config, shot, profile.id, 8, [], '20-6') === '自定义首帧@\n正文@', 'disabled first-frame mode lost the original body')
   })
   test('Possessive manual references shorten only the visible name in both reference modes', () => {
@@ -605,11 +625,10 @@ export async function runVoiceMarkerTests() {
     const profile = local.prompt.profiles[0]
     profile.shotPrefix = ''
     const shot = createShot()
-    shot.firstFrameMode = true
     shot.text = '抬头。[林晚的首帧图]\n举起[林晚的包]。\n/*[林晚的注释]*/'
-    shot.precisionTiming = [{ lineStart: shot.text.indexOf('举起') }]
+    shot.precisionTiming = [{ lineStart: 0, firstFrame: true }, { lineStart: shot.text.indexOf('举起') }]
     shot.inlineBlocks = shotReferenceRanges(shot.text).map(({ from, to }) => ({ kind: 'reference', from, to, showPrefix: false }))
-    shot.timingDisplay = 'precise'
+    shot.showOutputSeconds = true
     const detail = composeShotDetail(local, shot, profile.id)
     assert(detail.includes('抬头。 [林晚的首帧图.png] \n\n0.5-2.5秒\n举起 [林晚的包.png] 。'), detail)
     assert(!detail.includes('注释'), detail)
@@ -620,12 +639,12 @@ export async function runVoiceMarkerTests() {
     profile.shotPrefix = ''
     const shot = createShot()
     shot.text = '[林晚的首帧图]\n[林晚的包]/*[林晚的注释]*/'
-    shot.firstFrameMode = true
-    shot.timingDisplay = 'hidden'
+    shot.precisionTiming = [{ lineStart: 0, firstFrame: true }]
+    shot.showOutputSeconds = false
     const detail = composeShotDetail(local, shot, profile.id, 8)
     assert(detail.includes('首帧图 [林晚的首帧图.png] ') && detail.endsWith('包 [林晚的包.png] '), 'first-frame references not shortened')
     assert(!detail.includes('注释'), 'comment leaked into output')
-    shot.firstFrameMode = false
+    shot.precisionTiming = undefined
     assert(composeShotDetail(local, shot, profile.id) === '首帧图 [林晚的首帧图.png] \n包 [林晚的包.png] ', 'inactive first-frame content was lost')
   })
   test('Automatic references and manual references outside shot text remain unchanged', () => {

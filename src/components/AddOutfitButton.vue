@@ -2,7 +2,7 @@
   <el-popover v-model:visible="visible" trigger="click" placement="bottom-start" :width="250"
     @show="nextTick(() => nameInput?.focus())" @hide="name = ''">
     <template #reference>
-      <el-link v-if="link" type="primary" underline="never" href="#" @click.prevent>新增服装</el-link>
+      <el-button v-if="iconOnly" :icon="AddIcon" text size="small" title="新增服装" aria-label="新增服装" />
       <el-button v-else :icon="AddIcon" size="small" round>新增服装</el-button>
     </template>
     <form @submit.prevent="confirm" @keydown.esc.stop.prevent="visible = false">
@@ -21,7 +21,7 @@ import { notify } from '../notification'
 
 const props = defineProps<{
   names: string[]
-  link?: boolean
+  iconOnly?: boolean
 }>()
 const emit = defineEmits<{ add: [name: string] }>()
 const visible = ref(false)

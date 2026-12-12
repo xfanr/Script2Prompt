@@ -1,5 +1,5 @@
 import { buildDataFiles, canonicalJson, groupFilePath, mergeDownloadedFiles, parseDataFile } from '../src/dataFiles'
-import { APP_VERSION, createCharacterAsset, createEpisode, createEpisodeGroup, createInitialState, createShotDetail, SLASH_COMMENT_VERSION, STORAGE_KEY } from '../src/defaults'
+import { APP_VERSION, createCharacterAsset, createCharacterConfig, createEpisode, createEpisodeGroup, createInitialState, createSceneConfig, createShotDetail, SLASH_COMMENT_VERSION, STORAGE_KEY } from '../src/defaults'
 import { cloneGlobalConfig, mergeGlobalConfigs, normalizeGlobalConfig } from '../src/config'
 import { LocalRepository, STORE_PREFIX, readSyncTarget, updateSyncTarget } from '../src/storage'
 import { WebDavClient, parseWebDavListing, type WebDavSettings } from '../src/webdav'
@@ -198,21 +198,29 @@ export async function runTests() {
     state.version = SLASH_COMMENT_VERSION - 1
     const episode = state.episodes[0]
     const shot = episode.shots[0]
-    shot.firstFrameMode = true
-    shot.firstFrameLayout = undefined
+    Object.assign(shot, { firstFrameMode: true })
     shot.text = '【【首帧\n抬手。】】[杯子]\n下一镜。'
     const from = shot.text.indexOf('[杯子]')
     shot.inlineBlocks = [{ kind: 'reference', from, to: from + '[杯子]'.length }]
     shot.precisionTiming = [{ lineStart: shot.text.indexOf('下一镜'), tenths: 30 }]
+    shot.detailVersions.push({ id: 'other-first-frame', detail: Object.assign(createShotDetail(), {
+      text: '开场。\n退场。', firstFrameMode: true, firstFrameLayout: 'line',
+      precisionTiming: [{ lineStart: 0, tenths: 18, camera: { scale: '近景' } }, { lineStart: 4 }],
+    }) })
     const restored = normalizeAppState(JSON.parse(JSON.stringify(state)), config)
     const downloaded = new Map([...buildDataFiles(state)].map(([path, file]) => [path, parseDataFile(JSON.stringify({ ...file, appVersion: state.version }), path)]))
     const synced = mergeDownloadedFiles(state, downloaded)
     for (const snapshot of [restored, synced, normalizeAppState(synced, config)]) {
       const result = snapshot.episodes[0].shots[0]
-      assert(result.text === '首帧\n抬手。[杯子]\n下一镜。' && result.firstFrameLayout === 'line', 'legacy description was lost or migrated twice')
+      assert(result.text === '首帧\n抬手。[杯子]\n下一镜。' && result.precisionTiming?.[0]?.firstFrame
+        && !('firstFrameMode' in result), 'legacy description was lost or migrated twice')
       assert(result.inlineBlocks?.[0]?.from === result.text.indexOf('[杯子]'), 'first-frame material moved to the wrong offset')
-      assert(result.precisionTiming?.[0]?.hidden && result.precisionTiming[1]?.lineStart === result.text.indexOf('下一镜')
-        && result.precisionTiming[1]?.tenths === 30, 'saved body timing changed during migration')
+      assert(result.precisionTiming[1]?.hidden && result.precisionTiming[2]?.lineStart === result.text.indexOf('下一镜')
+        && result.precisionTiming[2]?.tenths === 30, 'saved body timing changed during migration')
+      const alternate = result.detailVersions[1]?.detail
+      assert(alternate?.text === '开场。\n退场。' && alternate.precisionTiming?.[0]?.firstFrame
+        && alternate.precisionTiming[0].tenths === 18 && alternate.precisionTiming[0].camera?.scale === '近景'
+        && !('firstFrameMode' in alternate), 'inactive version lost its first frame or ordinary settings')
     }
   })
   await test('Shot detail versions survive legacy migration, local saves, and WebDAV files', async () => {
@@ -225,10 +233,10 @@ export async function runTests() {
     const migrated = normalizeAppState(legacy, config).episodes[0].shots[0]
     assert(migrated.detailVersions.length === 1 && migrated.text === shot.text, 'old detail was not preserved as the single version')
 
-    const alternate = { id: 'alternate', detail: { ...createShotDetail(), text: '备用镜头。', thirtySecondMode: false } }
+    const alternate = { id: 'alternate', detail: { ...createShotDetail(), text: '备用镜头。', durationLimitSeconds: 15 as const } }
     shot.detailVersions.push(alternate)
     selectShotVersion(shot, alternate)
-    shot.timingDisplay = 'precise'
+    shot.showOutputSeconds = true
     shot.precisionTiming = [{ lineStart: 0, tenths: 38, camera: { scale: '近景' } }]
     await repository.save(state)
     const files = new Map([...buildDataFiles(state)].map(([path, file]) => [path, parseDataFile(JSON.stringify(file), path)]))
@@ -236,7 +244,39 @@ export async function runTests() {
       const result = restored.episodes.find(item => item.id === episode.id)!.shots[0]
       assert(result.detailVersions[1].id === alternate.id && result.detailVersions[1].detail === null, 'active version was not restored')
       assert(shotDetails(result).map(detail => detail.text).join('|') === '保留这个旧分镜。|备用镜头。', 'version texts were mixed')
-      assert(!result.thirtySecondMode && result.timingDisplay === 'precise' && result.precisionTiming?.[0]?.camera?.scale === '近景', 'independent settings were lost')
+      assert(result.durationLimitSeconds === 15 && result.showOutputSeconds === true && result.precisionTiming?.[0]?.camera?.scale === '近景', 'independent settings were lost')
+    }
+  })
+  await test('Shared materials migrate to independent version snapshots and retain separate settings on reload', async () => {
+    const { state, repository } = await fixture()
+    const shot = state.episodes[0].shots[0]
+    shot.scenes = [createSceneConfig('大厅', '白天', '室内', '亮着灯')]
+    shot.characters = [{ ...createCharacterConfig('林晚', true), outfitId: 'original', statusText: '站在门口' }]
+    shot.usePositionReference = true
+    shot.referenceShotNumber = 1
+    const legacyAlternate = createShotDetail()
+    for (const key of ['scenes', 'characters', 'usePositionReference', 'referenceShotNumber', 'referenceEpisodeId', 'useReverseAngle']) {
+      Reflect.deleteProperty(legacyAlternate, key)
+    }
+    shot.detailVersions.push({ id: 'alternate-materials', detail: legacyAlternate })
+    const migrated = normalizeAppState(state, config)
+    const result = migrated.episodes[0].shots[0]
+    selectShotVersion(result, result.detailVersions[1])
+    assert(result.scenes[0].name === '大厅' && result.characters[0].name === '林晚'
+      && result.usePositionReference && result.referenceShotNumber === 1, 'the alternate did not inherit legacy materials')
+    result.scenes[0].name = '走廊'
+    result.characters[0].statusText = '坐在窗边'
+    result.characters[0].includeVoice = false
+    result.usePositionReference = false
+    result.referenceShotNumber = null
+    await repository.save(migrated)
+    for (const restored of [await repository.load(config), mergeDownloadedFiles(migrated, buildDataFiles(migrated))]) {
+      const restoredShot = restored.episodes[0].shots[0]
+      const [first, second] = shotDetails(restoredShot)
+      assert(first.scenes[0].name === '大厅' && first.characters[0].statusText === '站在门口' && first.characters[0].includeVoice
+        && first.usePositionReference && first.referenceShotNumber === 1, 'editing the alternate changed the original materials')
+      assert(second.scenes[0].name === '走廊' && second.characters[0].statusText === '坐在窗边' && !second.characters[0].includeVoice
+        && !second.usePositionReference && second.referenceShotNumber === null, 'the alternate materials did not survive reloading')
     }
   })
   await test('Dialogue notes migrate idempotently in both shot versions and preset clips', async () => {

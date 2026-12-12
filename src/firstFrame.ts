@@ -1,8 +1,12 @@
 import { ChangeSet, Text } from '@codemirror/state'
-import type { Shot, ShotTimeBlock } from './types'
+import type { ShotDetail, ShotTimeBlock } from './types'
 
 export const FIRST_FRAME_SECONDS = 0.5
 const ANNOTATION_PATTERN = /\/\*([\s\S]*?)\*\//gu
+
+export function hasFirstFrame(blocks?: ShotTimeBlock[]) {
+  return blocks?.[0]?.firstFrame === true
+}
 
 export function migrateBracketComments(text: string) {
   return text.replace(/\/\*[\s\S]*?\*\/|【【([\s\S]*?)】】/gu, (match, content: string | undefined) =>
@@ -34,11 +38,25 @@ export function firstFrameBodyStart(timingText: string, overrides: ShotTimeBlock
   return timingText.length
 }
 
-export function migrateLegacyFirstFrame(shot: Pick<Shot, 'text' | 'firstFrameMode' | 'firstFrameLayout' | 'inlineBlocks' | 'precisionTiming'>) {
-  if (shot.firstFrameLayout === 'line') return
-  shot.firstFrameLayout = 'line'
-  if (!shot.firstFrameMode || !shot.text.trim()) return
+type LegacyFirstFrame = Pick<ShotDetail, 'text' | 'inlineBlocks' | 'precisionTiming'> & {
+  firstFrameMode?: boolean
+  firstFrameLayout?: 'line'
+}
 
+export function migrateLegacyFirstFrame(shot: LegacyFirstFrame) {
+  const enabled = shot.firstFrameMode === true
+  const oldLayout = shot.firstFrameLayout !== 'line'
+  delete shot.firstFrameMode
+  delete shot.firstFrameLayout
+  if (!enabled || hasFirstFrame(shot.precisionTiming)) return
+  const changes = oldLayout && shot.text.trim() ? migrateLegacyFirstFrameLayout(shot) : undefined
+  const blocks = shot.precisionTiming ?? []
+  const original = blocks.find(block => block.lineStart === 0)
+  shot.precisionTiming = [{ ...original, lineStart: 0, hidden: undefined, firstFrame: true }, ...blocks.filter(block => block.lineStart !== 0)]
+  return changes
+}
+
+function migrateLegacyFirstFrameLayout(shot: LegacyFirstFrame) {
   const { text } = shot
   const { timingText } = parseShotComments(text)
   const first = text.matchAll(ANNOTATION_PATTERN).next().value
@@ -82,4 +100,5 @@ export function migrateLegacyFirstFrame(shot: Pick<Shot, 'text' | 'firstFrameMod
   }
   shot.text = target.toString()
   shot.precisionTiming = overrides.size ? [...overrides.values()].sort((a, b) => a.lineStart - b.lineStart) : undefined
+  return changes
 }

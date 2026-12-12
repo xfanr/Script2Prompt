@@ -63,7 +63,7 @@ export async function runSceneRoleTests() {
     for (const loaded of [await repository.load(config), normalizeAppState(assembleDataFiles(buildDataFiles(stored), stored), config)]) {
       const result = loaded.episodes[0].shots[0]
       assert(result.text === current.text, 'raw source changed during migration')
-      assert(result.timingDisplay === 'precise' && JSON.stringify(result.precisionTiming) === '[{"lineStart":0,"hidden":true},{"lineStart":5,"tenths":17}]', 'stored timing or an unmarked line changed')
+      assert(result.showOutputSeconds !== false && JSON.stringify(result.precisionTiming) === '[{"lineStart":0,"hidden":true},{"lineStart":5,"tenths":17}]', 'stored timing or an unmarked line changed')
     }
     for (const enabled of [false, true]) {
       Object.assign(current, { precisionTiming: { enabled, overrides: [{ lineStart: 5, tenths: 17 }] } })
@@ -76,15 +76,15 @@ export async function runSceneRoleTests() {
     const stored = createInitialState(config)
     const shot = stored.episodes[0].shots[0]
     Object.assign(shot, { timingDisplay: 'ordinary' })
-    shot.detailVersions.push({ id: 'alternate', detail: Object.assign(createShotDetail(), { text: '备用版本。', timingDisplay: 'ordinary' }) })
+    shot.detailVersions.push({ id: 'alternate', detail: Object.assign(createShotDetail(), { text: '备用版本。', timingDisplay: 'hidden' }) })
     const migrated = normalizeAppState(stored, config)
     const current = migrated.episodes[0].shots[0]
     const alternate = current.detailVersions[1].detail!
-    assert(current.timingDisplay === 'precise' && alternate.timingDisplay === 'precise', 'an old version did not enable seconds')
-    current.timingDisplay = 'hidden'
-    alternate.timingDisplay = 'hidden'
+    assert(current.showOutputSeconds !== false && alternate.showOutputSeconds === false
+      && !('timingDisplay' in current) && !('timingDisplay' in alternate), 'legacy output preferences did not migrate')
+    current.showOutputSeconds = false
     const reloaded = normalizeAppState(assembleDataFiles(buildDataFiles(migrated), migrated), config).episodes[0].shots[0]
-    assert(reloaded.timingDisplay === 'hidden' && reloaded.detailVersions[1].detail?.timingDisplay === 'hidden', 'an explicit opt-out was reset')
+    assert(reloaded.showOutputSeconds === false && reloaded.detailVersions[1].detail?.showOutputSeconds === false, 'an explicit opt-out was reset')
   })
   await test('Disabled positioning adds the scene time and name reference and preserves existing scene state', async () => {
     const text = composeSceneSettings({ ...shot, scenes: [selected] })
@@ -100,7 +100,7 @@ export async function runSceneRoleTests() {
     const current = createShot()
     current.scenes = [createSceneConfig('民政局门口', '白天', '室外')]
     current.usePositionReference = false
-    current.firstFrameMode = true
+    current.precisionTiming = [{ lineStart: 0, firstFrame: true }]
     current.text = '\n正文'
     for (const mode of ['basic', 'detailed'] as const) {
       const text = composePrompt(config, current, undefined, 8, [], '5-6', mode)
@@ -161,7 +161,7 @@ export async function runSceneRoleTests() {
     assert(formatShotNumber(episode, 5) === '5-3-4', 'actual shot number changed')
     assert(formatShotReference(episode, 5) === '5-3-4', 'default is not the full formal shot number')
     current.referenceShotNumber = 6
-    current.firstFrameMode = true
+    current.precisionTiming = [{ lineStart: 0, firstFrame: true }]
     current.text = '\n正文@'
     const referenceName = formatShotReference(episode, 5)
     const detail = composeShotDetail(config, current, undefined, 8, [], referenceName)
@@ -222,7 +222,7 @@ export async function runSceneRoleTests() {
     current.shots[0].usePositionReference = true
     current.shots[0].referenceEpisodeId = source.id
     current.shots[0].referenceShotNumber = 3
-    current.shots[0].firstFrameMode = true
+    current.shots[0].precisionTiming = [{ lineStart: 0, firstFrame: true }]
     current.shots[0].text = '\n正文@'
     source.shots = [createShot(1), createShot(2), createShot(2)]
     const episodes = [current, middle, source]

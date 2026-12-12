@@ -36,6 +36,18 @@ export async function runScriptPreparationTests() {
       results.push({ name, passed: false, error: String(error) })
     }
   }
+  await test('相邻集按交界场景向下衔接，手动取消和反向选择随草稿保存', () => {
+    const state = createInitialState(config)
+    const group = state.episodeGroups[0].id
+    const batch = analyzeScript('第2集\n2-1 日 外 门口\n开门。\n2-2 日 内 客厅\n入座。\n第3集\n3-1 日 内 客厅\n起身。\n第4集\n4-1 夜 内 客厅\n关灯。', state, group, [])
+    const apply = () => preparationState(state, normalizePreparation(JSON.parse(JSON.stringify(batch)))!, group).episodes.slice(-3)
+    const [a, b] = apply()
+    assert(a.showNextEpisodeUnit && !b.showPreviousEpisodeUnit && !b.showNextEpisodeUnit, '自动方向或场景匹配有误')
+    batch.linkOverrides = { 2: 'none', 3: 'previous' }
+    const [left, middle, right] = apply()
+    assert(!left.showNextEpisodeUnit && !middle.showPreviousEpisodeUnit, '取消衔接未保留')
+    assert(!middle.showNextEpisodeUnit && right.showPreviousEpisodeUnit, '手动衔接上集未保留')
+  })
   await test('Old saves discard shot context fields from episodes and preparation drafts', async () => {
     const state = createInitialState(config)
     const episode = state.episodes[0]
@@ -156,7 +168,7 @@ export async function runScriptPreparationTests() {
     for (const episode of batch.episodes) for (const item of episode.units) setPreparedUnitScript(item, organizeScriptText(item.scriptText))
     assert(batch.sourceText === text && batch.episodes[0].scriptText === original, 'original imported script changed')
     assert(batch.episodes[0].units.every(item => !item.scriptText.includes('△') && item.shots.every(shot => !shot.text.includes('△'))), 'not every unit and shot was organized')
-    assert(unit.shots.length === 2 && unit.shots[1].remark === '备注' && unit.shots.every(shot => shot.thirtySecondMode), 'split markers or notes were lost')
+    assert(unit.shots.length === 2 && unit.shots[1].remark === '备注' && unit.shots.every(shot => shot.durationLimitSeconds === 30), 'split markers or notes were lost')
     assert(unit.shots[0].text.includes('林晚：你好…') && unit.shots[0].id === id && unit.shots[0].review.note === '保留评分' && unit.shots[0].characters[0].outfitId === 'original', 'shot identity or configuration was lost')
     assert(batch.episodes[0].units[1].characters.some(usage => usage.characterId === role.id), 'formatting before recognition lost an action-only role')
   })
@@ -381,10 +393,10 @@ export async function runScriptPreparationTests() {
     const repeated = createPreparation(applied, applied.episodes[0])
     const edited = repeated.episodes[0].units[0].shots[0]
     edited.text = '灯亮。\n脚步声响起。\n门开。'
-    shot.timingDisplay = 'hidden'
+    shot.showOutputSeconds = false
     const reapplied = preparationState(applied, repeated, group.id, episode.id)
     const result = reapplied.episodes[0].shots[0]
-    assert(result.timingDisplay === 'hidden', 'reapplying reset the display preference')
+    assert(result.showOutputSeconds === false, 'reapplying reset the output preference')
     const timing = outputShotTiming(result)
     assert(timing.requestedTenths === 60 && timing.rows[0].hidden, 'unmarked text stopped contributing to the duration')
     const visible = timing.rows.filter(row => !row.hidden)

@@ -5,12 +5,13 @@
       <h3 :id="`${cameraMenuId}-title`" class="shot-timing-title">镜头设置</h3>
       <div class="shot-timing-row shot-timing-secondary">
         <span>镜头预设</span>
-        <el-popover v-model:visible="cameraMenuVisible" role="dialog" trigger="click" placement="right-start" :reference-el="menuAnchor"
+        <el-popover :visible="cameraMenuVisible" role="dialog" placement="right-start" :reference-el="menuAnchor"
           :width="420" :popper-style="{ maxWidth: 'calc(100vw - 24px)' }" :offset="8" :append-to="menuHost"
           :popper-options="presetEditor ? { strategy: 'fixed' } : undefined" :show-arrow="false">
           <template #reference>
             <el-button size="small" class="shot-timing-select" :class="{ 'is-placeholder': !cameraPrefix }"
-              role="combobox" aria-label="镜头预设" :title="cameraPrefix || undefined">
+              role="combobox" aria-label="镜头预设" :title="cameraPrefix || undefined"
+              @click="cameraMenuVisible = !cameraMenuVisible">
               <span class="shot-timing-select-value">{{ cameraPrefix || '请选择' }}</span>
               <el-icon><ArrowDown /></el-icon>
             </el-button>
@@ -61,15 +62,13 @@
               class="shot-popover-segmented shot-timing-choice" size="small" :aria-label="`演出 ${index + 1} 快捷设置（秒）`"
               @change="value => setDuration(segment.config, value)" />
             <el-input-number :model-value="segmentTenths(segment.config) / 10" :min="0" :step="0.1" :precision="1"
-              :controls="false" size="small" align="right" inputmode="decimal" class="shot-timing-seconds"
+              :controls="false" size="small" align="left" inputmode="decimal" class="shot-timing-seconds"
               :aria-label="`${segment.config.kind === 'action' ? '演出' : '台词'} ${index + 1} 时长（秒）`"
               @change="value => setDuration(segment.config, value)"
-              @keydown.enter.stop.prevent="commitInput">
-              <template v-if="segment.config.kind === 'dialogue' && segment.config.durationTenths !== undefined" #prefix>
-                <el-button class="shot-timing-auto" :icon="UndoIcon" size="small" type="primary" text
-                  title="恢复自动估算" aria-label="恢复自动估算" @keydown.enter.stop @click="resetDialogueDuration(segment.config)" />
-              </template>
-            </el-input-number>
+              @keydown.enter.stop.prevent="commitInput" />
+            <el-button v-if="segment.config.kind === 'dialogue' && segment.config.durationTenths !== undefined"
+              class="shot-timing-auto" :icon="UndoIcon" size="small" text circle
+              title="恢复自动估算" aria-label="恢复自动估算" @click="resetDialogueDuration(segment.config)" />
           </div>
         </div>
 
@@ -85,7 +84,7 @@
               @change="text => emit('tone-change', segment.start, text.trim())" @keydown.enter.stop.prevent="commitInput">
               <template #suffix>
                 <el-popover :visible="openToneSegment === segment.id" role="dialog" placement="right-start" :reference-el="menuAnchor"
-                  :width="300" :offset="8" :append-to="menuHost" :show-arrow="false">
+                  :width="300" :offset="8" :append-to="menuHost" :show-arrow="false" @before-enter="cameraMenuVisible = false">
                   <template #reference>
                     <el-button size="small" text class="shot-timing-preset-trigger" :aria-label="`台词 ${index + 1} 说明选词`"
                       @mousedown.prevent @keydown.enter.stop
@@ -111,7 +110,7 @@
           <div v-if="!presetEditor && segment.voiceCue && segment.voiceCue.marker !== 'OS'" class="shot-timing-row shot-timing-secondary">
             <span>音色</span>
             <el-popover role="dialog" trigger="click" placement="right-start" :reference-el="menuAnchor"
-              :width="316" :offset="8" :append-to="menuHost" :show-arrow="false">
+              :width="316" :offset="8" :append-to="menuHost" :show-arrow="false" @before-enter="cameraMenuVisible = false">
               <template #reference>
                 <el-button size="small" class="shot-timing-select" role="combobox" :aria-label="`台词 ${index + 1} 音色`">
                   <span class="shot-timing-select-value">{{ selectedVoiceName(segment.config.voiceCharacterId) || '默认音色' }}</span>
@@ -142,12 +141,13 @@
       <div v-for="extra in extras" :key="extra.lineStart" class="shot-timing-piece shot-timing-row">
         <strong>补充时长</strong>
         <el-input-number :model-value="extra.tenths / 10" :min="0" :step="0.1" :precision="1" :controls="false"
-          size="small" align="right" inputmode="decimal" class="shot-timing-seconds" aria-label="补充时长（秒）"
+          size="small" align="left" inputmode="decimal" class="shot-timing-seconds" aria-label="补充时长（秒）"
           @change="value => setExtraDuration(extra, value)" @keydown.enter.stop.prevent="commitInput" />
       </div>
     </div>
 
-    <ShotBlockActions remove-label="移除" @remove="emit('remove')" @abandon="emit('abandon')" />
+    <ShotBlockActions remove-label="移除" :switch-label="allowFirstFrame ? '首帧' : undefined"
+      @remove="emit('remove')" @switch-block="emit('set-first-frame')" />
   </div>
 </template>
 
@@ -164,12 +164,12 @@ import ShotBlockActions from './ShotBlockActions.vue'
 import ShotDurationBadge from './ShotDurationBadge.vue'
 import UiEmoji from './UiEmoji.vue'
 
-const props = defineProps<{ row: ShotTimingRow; voices: Pick<CharacterAsset, 'id' | 'name' | 'isMain'>[]; cameraPresets: ShotCameraPreset[]; presetEditor?: boolean }>()
+const props = defineProps<{ row: ShotTimingRow; voices: Pick<CharacterAsset, 'id' | 'name' | 'isMain'>[]; cameraPresets: ShotCameraPreset[]; presetEditor?: boolean; allowFirstFrame?: boolean }>()
 const emit = defineEmits<{
   change: [segments: ResolvedTimingSegment[], extras: ShotTimingRow['extras']]
   'tone-change': [segmentStart: number, text: string]
   'camera-change': [camera?: ShotCameraSettings]
-  abandon: []
+  'set-first-frame': []
   remove: []
 }>()
 const segments = ref<ResolvedTimingSegment[]>([])
@@ -316,7 +316,6 @@ function commitInput(event: Event) {
 .shot-timing-title { margin: 0; font: inherit; font-size: 15px; font-weight: 600; }
 
 .shot-timing-numeral,
-.shot-timing-seconds :deep(.el-input__inner) { font-family: Consolas, monospace; font-variant-numeric: tabular-nums; }
 
 .shot-timing-list { min-width: 0; max-height: min(55vh, 380px); overflow: hidden auto; overscroll-behavior: contain; }
 .shot-timing-piece { min-width: 0; padding: 10px 2px; }
@@ -347,8 +346,19 @@ function commitInput(event: Event) {
 .shot-timing-controls {
   display: flex;
   align-items: center;
-  gap: 4px;
   min-width: 0;
+  background: var(--el-fill-color);
+  border-radius: var(--el-border-radius-round);
+}
+.shot-timing-controls:has(input:focus-visible) { outline: 1px solid var(--el-color-primary); }
+.shot-timing-controls .shot-timing-choice::after {
+  content: "";
+  flex: none;
+  align-self: center;
+  height: 14px;
+  width: 1px;
+  margin-left: 3px;
+  background: var(--el-border-color-darker);
 }
 .shot-timing-choice.el-segmented { flex: 0 1 172px; width: 172px; min-width: 0; font-size: 12px; }
 .shot-timing-tone.el-input,
@@ -390,14 +400,32 @@ function commitInput(event: Event) {
 .shot-voice-menu .el-button { justify-content: flex-start; min-width: 0; margin: 0; padding-inline: 6px; }
 .shot-voice-options .el-button :deep(> span) { overflow: hidden; text-overflow: ellipsis; }
 .shot-timing-seconds.el-input-number { flex: none; width: 64px; --el-input-number-width: 64px; --el-input-text-color: var(--el-text-color-primary); }
-.shot-timing-seconds :deep(.el-input__wrapper) { padding-inline: 4px; min-height: var(--timing-control-height); }
-.shot-timing-seconds :deep(.el-input__inner) { font-size: 14px; }
+.shot-timing-seconds :deep(.el-input__wrapper) {
+  padding-inline: 6px 2px;
+  min-height: var(--timing-control-height);
+  border-radius: var(--el-border-radius-round);
+}
+.shot-timing-controls .shot-timing-seconds :deep(.el-input__wrapper) {
+  background: transparent;
+  box-shadow: none;
+}
+.shot-timing-choice :deep(.el-segmented__item-label),
+.shot-timing-seconds :deep(.el-input__inner) {
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+}
 
-.shot-timing-seconds :deep(.el-input__prefix-inner) > .shot-timing-auto.el-button {
-  width: 16px;
-  height: 20px;
-  margin-inline: 0 2px;
-  padding: 0;
-  font-size: 14px;
+.shot-timing-seconds:has(+ .shot-timing-auto) { width: 40px; }
+.shot-timing-auto.el-button {
+  margin-right: 2px;
+  width: 22px;
+  height: 22px;
+  color: var(--el-text-color-secondary);
+}
+.shot-timing-auto.el-button.is-text:hover {
+  color: var(--el-color-primary);
+  background: var(--el-bg-color);
 }
 </style>

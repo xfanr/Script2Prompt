@@ -1,8 +1,7 @@
 <template>
   <el-form-item class="character-unit-assignment" for="">
     <template v-if="!hideControls" #label>
-      <span class="character-editor-section-title">分配服装</span>
-      <slot name="label-actions" />
+      <slot name="assignment-label"><span class="character-editor-section-title">分配服装</span></slot>
       <el-link type="primary" underline="never" href="#" :disabled="!pendingIds.length"
         @click.prevent="emit('assign-units', pendingIds)">全选待配</el-link>
     </template>

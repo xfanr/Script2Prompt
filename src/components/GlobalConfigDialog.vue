@@ -55,9 +55,9 @@
               <el-form-item label="预设片段">
                 <div class="preset-editor-shell">
                   <ShotTextEditor :key="selectedShotPreset.id" :history-key="selectedShotPreset" :model-value="selectedShotPreset.content"
-                    :characters="[]" :timing-character-names="[]" :voices="[]" :inline-blocks="[]" :first-frame-mode="false"
+                    :characters="[]" :timing-character-names="[]" :voices="[]" :inline-blocks="[]"
                     :timing-segments="selectedShotPreset.timingSegments ?? []" :precision-timing="selectedShotPreset.precisionTiming"
-                    :timing="shotPresetTiming" timing-display="precise" :shot-presets="[]" :camera-presets="draft.shotCameraPresets"
+                    :timing="shotPresetTiming" :shot-presets="[]" :camera-presets="draft.shotCameraPresets"
                     preset-editor @update-content="updateShotPresetContent" />
                 </div>
               </el-form-item>
@@ -298,7 +298,7 @@ const shotPresetTiming = computed(() => {
   if (!preset) return
   return outputShotTiming({
     text: preset.content, timingSegments: preset.timingSegments ?? [], precisionTiming: preset.precisionTiming,
-    inlineBlocks: [], characters: [], firstFrameMode: false, thirtySecondMode: false, timingDisplay: 'precise', timingBlocks: 'initialized',
+    inlineBlocks: [], characters: [], durationLimitSeconds: 15, timingBlocks: 'initialized',
   })
 })
 const selectedCameraPreset = computed(() => draft.value.shotCameraPresets.find(preset => preset.id === selectedCameraPresetId.value))

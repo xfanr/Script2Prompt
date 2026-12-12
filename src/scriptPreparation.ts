@@ -11,14 +11,16 @@ import {
   stripLegacyShotConnections,
 } from './defaults'
 import { normalizeSplitScriptText, splitBatchShotText } from './episodeScript'
+import { episodeNumber } from './episodeContacts'
 import { detectCharacters } from './prompt'
-import { applyScriptTiming, normalizeShotTimeSettings } from './precisionTiming'
+import { applyScriptTiming, normalizeShotTiming } from './precisionTiming'
 import { migrateBracketComments, migrateLegacyFirstFrame } from './firstFrame'
 import { initializeSharedCharacters } from './sharedCharacters'
 import { normalizeSceneAssets, preparedSceneAssets } from './sceneAssets'
 import { analyzeTimingRange, reconcileTimingSegments, resolveTimingSegments } from './timing'
 import { editDialogueNotes } from './dialogueNotes'
 import { activeShotVersion, primaryShotDetail, selectShotVersion, shotDetailFields, shotDetails } from './shotVersions'
+import { DEFAULT_SHOT_DURATION_LIMIT } from './types'
 import type {
   AppState,
   CharacterAsset,
@@ -38,7 +40,7 @@ export function setPreparedUnitScript(unit: PreparedUnit, text: string, pool = u
     const shot = pool[index] ?? createShot(unit.unitNumber)
     shot.text = segment.text
     shot.remark = segment.remark
-    shot.thirtySecondMode = true
+    shot.durationLimitSeconds = DEFAULT_SHOT_DURATION_LIMIT
     shot.unitId = unit.id
     shot.unitNumber = unit.unitNumber
     pool[index] = shot
@@ -254,15 +256,16 @@ export function outfitOptions(asset: CharacterAsset) {
 export function legacyEpisodeUnits(episode: Episode, assets: CharacterAsset[]): EpisodeUnit[] {
   return [...new Set(episode.shots.map((shot) => shot.unitNumber))].map((unitNumber) => {
     const shots = episode.shots.filter((shot) => shot.unitNumber === unitNumber)
-    const scenes = shots
-      .flatMap((shot) => shot.scenes.filter((scene) => scene.name.trim()).map(({ name, time, space }) => ({ name, time, space })))
+    const details = shots.map(primaryShotDetail)
+    const scenes = details
+      .flatMap((detail) => detail.scenes.filter((scene) => scene.name.trim()).map(({ name, time, space }) => ({ name, time, space })))
       .filter((scene, i, all) => all.findIndex((item) => sceneAssetKey(item) === sceneAssetKey(scene)) === i)
     const characters = assets
-      .filter((asset) => shots.some((shot) => shot.characters.some((c) => c.characterId === asset.id || c.name === asset.name)))
+      .filter((asset) => details.some((detail) => detail.characters.some((c) => c.characterId === asset.id || c.name === asset.name)))
       .map((asset) => ({
         characterId: asset.id,
-        voiceOnly: shots.every((shot) =>
-          shot.characters.filter((c) => c.characterId === asset.id || c.name === asset.name).every((c) => c.voiceOnly === true),
+        voiceOnly: details.every((detail) =>
+          detail.characters.filter((c) => c.characterId === asset.id || c.name === asset.name).every((c) => c.voiceOnly === true),
         ),
         outfitId:
           asset.outfits.length > 1
@@ -359,9 +362,11 @@ export function normalizePreparation(value: unknown, legacyComments = false): Sc
     ep.units.forEach((u) => {
       for (const shot of u.shots) {
         stripLegacyShotConnections(shot)
-        shot.detailVersions ??= [{ id: shot.id, detail: null }]
+        const primary = shot.detailVersions?.[0]
+        if (primary?.detail) Object.assign(shot, shotDetailFields({ ...shot, ...primary.detail }))
+        shot.detailVersions = [{ id: primary?.id ?? shot.id, detail: null }]
         if (legacyComments && typeof shot.text === 'string') shot.text = migrateBracketComments(shot.text)
-        if (shot.precisionTiming || shot.timingDisplay) Object.assign(shot, normalizeShotTimeSettings(shot, shot.precisionTiming))
+        normalizeShotTiming(shot, primary?.detail ?? shot)
         migrateLegacyFirstFrame(shot)
         const segments = resolveTimingSegments(shot.text, timingNames, shot.timingSegments, shot.inlineBlocks)
         const notes = editDialogueNotes(shot, timingNames, segments, segment => segment.dialogueNotes)
@@ -605,7 +610,9 @@ export function analyzeScript(
       }
       const text = stripScriptMetadata(u.scriptText).trim()
       u.scriptText = text
-      const previous = existing?.shots.filter((shot) => shot.unitNumber === u.unitNumber) ?? []
+      const previous = existing?.shots.filter((shot) => shot.unitNumber === u.unitNumber).map(shot => ({
+        ...shot, ...shotDetailFields(primaryShotDetail(shot)), detailVersions: [{ id: shot.detailVersions[0].id, detail: null }],
+      })) ?? []
       const oldUnit = existing?.units.find((unit) => unit.id === u.id)
       u.shots =
         oldUnit && stripScriptMetadata(oldUnit.scriptText).trim() === text && previous.length
@@ -632,6 +639,33 @@ export function analyzeScript(
     selectedUnitId: episodes[0]?.units[0]?.id ?? null,
     selectedCharacterId: null,
   }
+}
+
+export function preparationLinks(state: AppState, batch: ScriptPreparation, groupId: string | null) {
+  const links = new Map<number, 'previous' | 'next' | 'none'>()
+  const saved = new Map(state.episodes.filter(ep => ep.groupId === groupId).map(ep => [episodeNumber(ep.title), ep]))
+  const drafts = new Map(batch.episodes.filter(ep => ep.action !== 'skip').map(ep => [ep.number, ep]))
+  const scene = (unit?: EpisodeUnit) => unit?.scenes.find(item => sceneAssetKey(item) === unit.defaultSceneKey)
+  for (const number of new Set([...drafts.keys()].flatMap(n => [n - 1, n]))) {
+    const left = drafts.get(number), right = drafts.get(number + 1)
+    const before = saved.get(number), after = saved.get(number + 1)
+    const last = (left ?? before)?.units.at(-1)
+    const first = (right ?? after)?.units[0]
+    if (!last || !first) continue
+    let direction = batch.linkOverrides?.[number]
+    if (!direction) {
+      const a = scene(last), b = scene(first)
+      const same = a && b && sceneAssetKey(a) === sceneAssetKey(b) && a.space === b.space
+      const unchanged = !batch.sourceText && before && after &&
+        before.units.at(-1)?.defaultSceneKey === last.defaultSceneKey && after.units[0]?.defaultSceneKey === first.defaultSceneKey
+      if (before?.showNextEpisodeUnit) direction = 'next'
+      else if (after?.showPreviousEpisodeUnit) direction = 'previous'
+      else if (same && !unchanged) direction = left ? 'next' : 'previous'
+      else direction = 'none'
+    }
+    links.set(number, direction)
+  }
+  return links
 }
 
 export function preparationPending(batch: ScriptPreparation) {
@@ -712,7 +746,7 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
           ...JSON.parse(JSON.stringify(draft)),
           id: previous?.id ?? draft.id,
           detailVersions: previous ? base.detailVersions : draft.detailVersions,
-          timingDisplay: previous ? base.timingDisplay : draft.timingDisplay,
+          showOutputSeconds: previous ? base.showOutputSeconds : draft.showOutputSeconds,
           unitId: unit.id,
           unitNumber: unit.unitNumber,
         }
@@ -787,6 +821,11 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
     }
     if (!original) next.episodes.push(episode)
   }
+  const episodesByNumber = new Map(next.episodes.filter(ep => ep.groupId === groupId).map(ep => [episodeNumber(ep.title), ep]))
+  for (const [number, direction] of preparationLinks(state, batch, groupId)) {
+    episodesByNumber.get(number)!.showNextEpisodeUnit = direction === 'next'
+    episodesByNumber.get(number + 1)!.showPreviousEpisodeUnit = direction === 'previous'
+  }
   const group = next.episodeGroups.find((group) => group.id === groupId)
   if (group) {
     group.characters = assets
@@ -797,8 +836,8 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
     for (const ep of selected) next.episodes.find((item) => item.id === ep.episodeId)!.characters = JSON.parse(JSON.stringify(assets))
   }
   for (const ep of next.episodes.filter((ep) => (groupId ? ep.groupId === groupId : selected.some((item) => item.episodeId === ep.id)))) {
-    for (const shot of ep.shots)
-      for (const character of shot.characters) {
+    for (const shot of ep.shots) for (const detail of shotDetails(shot))
+      for (const character of detail.characters) {
         const asset = assets.find((asset) => asset.id === character.characterId)
         if (asset) character.name = asset.name
       }
@@ -822,14 +861,14 @@ export function rebindUnitCharacters(units: EpisodeUnit[], shots: Shot[], source
       usage.outfitId = selection(asset, usage.outfitId)
       usage.characterId = target.find((item) => item.name === asset.name)!.id
     }
-  for (const shot of shots) {
-    for (const character of shot.characters) {
+  for (const shot of shots) for (const detail of shotDetails(shot)) {
+    for (const character of detail.characters) {
       const asset = source.find((asset) => asset.id === character.characterId || asset.name === character.name)
       if (!asset) continue
       if (character.outfitId) character.outfitId = selection(asset, character.outfitId)
       character.characterId = target.find((item) => item.name === asset.name)!.id
     }
-    for (const segment of shotDetails(shot).flatMap(detail => detail.timingSegments)) {
+    for (const segment of detail.timingSegments) {
       if (segment.kind !== 'dialogue' || !segment.voiceCharacterId) continue
       const asset = source.find((item) => item.id === segment.voiceCharacterId)
       if (asset) segment.voiceCharacterId = target.find((item) => item.name === asset.name && !item.isEnsemble)?.id

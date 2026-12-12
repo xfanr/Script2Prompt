@@ -44,13 +44,13 @@ export async function runEpisodeScriptTests() {
     episode.shots = [
       { ...createShot(), text: '第一镜', remark: '备注', thirtySecondMode: false },
       { ...createShot(3), text: '第二镜', thirtySecondMode: true },
-    ]
+    ].map(({ durationLimitSeconds, ...shot }) => shot) as typeof episode.shots
     delete (episode as Partial<typeof episode>).splitScriptText
     const before = JSON.stringify(episode.shots)
     const migrated = normalizeAppState(state, config).episodes[0]
     assert(migrated.scriptText === episode.scriptText, 'original overwritten')
     assert(migrated.splitScriptText === '--- #备注#\n第一镜\n===\n---\n第二镜', 'shot fields lost or mixed delimiters serialized')
-    assert(!migrated.shots[0].thirtySecondMode && migrated.shots[1].thirtySecondMode, 'loading changed confirmed shot modes')
+    assert(migrated.shots[0].durationLimitSeconds === 15 && migrated.shots[1].durationLimitSeconds === 30 && !('thirtySecondMode' in migrated.shots[0]), 'loading changed confirmed shot duration limits')
     assert(JSON.stringify(episode.shots) === before, 'migration mutated its input')
   })
   await test('Legacy episodes with only blank shots do not split their original during loading', () => {
@@ -78,10 +78,10 @@ export async function runEpisodeScriptTests() {
     episode.scriptText = draft
     episode.splitScriptText = draft
     episode.shots[0].text = '已确认正文'
-    episode.shots[0].thirtySecondMode = false
+    episode.shots[0].durationLimitSeconds = 15
     const loaded = normalizeAppState(state, config).episodes[0]
     assert(loaded.splitScriptText === '  --- #备注#\r\n第一镜\r\n---\r\n第二镜\n文字A+++B\n+++普通正文', 'legacy separator or literal plus signs changed incorrectly')
-    assert(loaded.scriptText === draft && loaded.shots[0].text === '已确认正文' && !loaded.shots[0].thirtySecondMode, 'draft migration rewrote original text or confirmed shots')
+    assert(loaded.scriptText === draft && loaded.shots[0].text === '已确认正文' && loaded.shots[0].durationLimitSeconds === 15, 'draft migration rewrote original text or confirmed shots')
   })
   await test('Intentionally empty split scripts remain empty even with confirmed shots', () => {
     const state = createInitialState(config)

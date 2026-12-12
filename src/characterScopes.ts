@@ -12,8 +12,9 @@ export function initializeCharacterScopes(state: AppState, episode: Episode, ass
   if (!pending.length) return
   const episodes = state.episodes.filter(item => episode.groupId ? item.groupId === episode.groupId : item.id === episode.id)
   for (const asset of pending) {
-    const used = episodes.filter(item => item.shots.some(shot => shot.characters.some(character => character.characterId === asset.id || character.name === asset.name)
-      || shotDetails(shot).some(detail => shotReferenceRanges(detail.text, detail.inlineBlocks)
+    const used = episodes.filter(item => item.shots.some(shot => shotDetails(shot).some(detail =>
+      detail.characters.some(character => character.characterId === asset.id || character.name === asset.name)
+      || shotReferenceRanges(detail.text, detail.inlineBlocks)
         .some(({ label }) => label.replace(/\.[a-z\d]+$/i, '').replace(/\.+$/u, '').trim() === asset.name))))
     if (used.length) asset.availableUnits = used.flatMap(episodeCharacterUnits)
     else if (includeUnused) asset.availableUnits = episodeCharacterUnits(episode)
@@ -27,8 +28,8 @@ export function characterAvailableInUnit(asset: CharacterAsset, episodeId: strin
 export function referencedCharacterNames(episode: Pick<Episode, 'shots'>): Set<string> {
   const names = new Set<string>()
   for (const shot of episode.shots) {
-    shot.characters.forEach(character => names.add(character.name.trim()))
     for (const detail of shotDetails(shot)) {
+      detail.characters.forEach(character => names.add(character.name.trim()))
       for (const { label } of shotReferenceRanges(detail.text, detail.inlineBlocks)) {
         names.add(label.replace(/\.[a-z\d]+$/i, '').replace(/\.+$/u, '').trim())
       }
@@ -45,10 +46,11 @@ export function compareCharacterAssets(a: CharacterAsset, b: CharacterAsset, ref
 }
 
 export function extendCharacterScopes(assets: CharacterAsset[], candidate: Episode, previous?: Episode) {
-  for (const shot of candidate.shots) for (const character of shot.characters) {
+  for (const shot of candidate.shots) for (const detail of shotDetails(shot)) for (const character of detail.characters) {
     const asset = assets.find(asset => asset.id === character.characterId || asset.name === character.name)
     if (!asset || asset.isMain || characterAvailableInUnit(asset, candidate.id, shot.unitNumber)) continue
-    const alreadyUsed = previous?.groupId === candidate.groupId && previous.shots.some(item => item.id === shot.id && item.unitNumber === shot.unitNumber && item.characters.some(item => item.characterId === asset.id || item.name === asset.name))
+    const alreadyUsed = previous?.groupId === candidate.groupId && previous.shots.some(item => item.id === shot.id && item.unitNumber === shot.unitNumber
+      && shotDetails(item).some(detail => detail.characters.some(item => item.characterId === asset.id || item.name === asset.name)))
     if (!alreadyUsed) (asset.availableUnits ??= []).push({ episodeId: candidate.id, unitNumber: shot.unitNumber })
   }
 }
