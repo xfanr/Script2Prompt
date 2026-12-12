@@ -1,34 +1,45 @@
+import { projectDocument, shotDocumentSchema, type DocumentOptions, type EditorProjection } from './shotDocument'
 import { canonicalJson } from './dataFiles'
 import { migrateLegacyFirstFrame } from './firstFrame'
 import { isShotDurationLimit } from './precisionTiming'
 import { normalizeShotInlineBlocks } from './shotBlocks'
 import { normalizeTimingSegments } from './timing'
-import { SHOT_CAMERA_GROUPS, type ShotDetail, type ShotInlineBlock, type ShotTimeBlock, type ShotTimingSegment } from './types'
+import { SHOT_CAMERA_GROUPS } from './types'
 
 export const SHOT_CLIPBOARD_VERSION = 3
-export type ShotClipboardOptions = Pick<ShotDetail, 'durationLimitSeconds' | 'timingBlocks'>
 
-export function shotClipboardOptions({ durationLimitSeconds, timingBlocks }: ShotClipboardOptions): ShotClipboardOptions {
+export function shotClipboardOptions({ durationLimitSeconds, timingBlocks }: DocumentOptions): DocumentOptions {
   return { durationLimitSeconds, timingBlocks }
 }
 
-export type ShotClipboardContent = {
-  text: string
-  inlineBlocks: ShotInlineBlock[]
-  precisionTiming: ShotTimeBlock[]
-  timing: { from: number; to: number; config: ShotTimingSegment }[]
-}
-
-export type ShotClipboardData = ShotClipboardContent & (
+export type ShotClipboardData = EditorProjection & (
   { format: 'script2prompt/shot-fragment' }
-  | { format: 'script2prompt/shot-detail'; options: ShotClipboardOptions }
+  | { format: 'script2prompt/shot-detail'; options: DocumentOptions }
 ) & { version: typeof SHOT_CLIPBOARD_VERSION }
 
-export function readShotClipboard(text: string): ShotClipboardData | 'invalid' | 'unsupported' | undefined {
+export function readShotClipboard(text: string, report?: (message: string) => void): ShotClipboardData | 'invalid' | 'unsupported' | undefined {
   if (!text.trimStart().startsWith('{')) return
   let value
   try { value = JSON.parse(text) }
-  catch { return }
+  catch { return /"format"\s*:\s*"script2prompt(?:-fragment)?"/.test(text) ? 'invalid' : undefined }
+  if (value?.format === 'script2prompt' || value?.format === 'script2prompt-fragment') {
+    if (value.version !== 4) return 'unsupported'
+    const parsed = shotDocumentSchema.safeParse(value)
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0]
+      report?.((issue.path.join('.') || '分镜源码') + ' 的格式或字段值无效')
+      return 'invalid'
+    }
+    try {
+      const { options, ...content } = projectDocument(parsed.data)
+      return options
+        ? { ...content, format: 'script2prompt/shot-detail', version: SHOT_CLIPBOARD_VERSION, options }
+        : { ...content, format: 'script2prompt/shot-fragment', version: SHOT_CLIPBOARD_VERSION }
+    } catch (error) {
+      if (error instanceof Error) report?.(error.message)
+      return 'invalid'
+    }
+  }
   if (value?.format !== 'script2prompt/shot-fragment' && value?.format !== 'script2prompt/shot-detail') return
   if (value.version !== 1 && value.version !== 2 && value.version !== SHOT_CLIPBOARD_VERSION) return 'unsupported'
   const { text: body, inlineBlocks, precisionTiming, timing, options } = value
@@ -59,7 +70,7 @@ export function readShotClipboard(text: string): ShotClipboardData | 'invalid' |
     end = entry.to
   }
   precisionTiming.sort((a, b) => a.lineStart - b.lineStart)
-  const content: ShotClipboardContent = { text: body, inlineBlocks, precisionTiming, timing }
+  const content: EditorProjection = { text: body, inlineBlocks, precisionTiming, timing }
   if (value.format === 'script2prompt/shot-fragment') return { ...content, format: value.format, version: SHOT_CLIPBOARD_VERSION }
   if (!options || ![undefined, 'pending', 'initialized'].includes(options.timingBlocks)) return 'invalid'
   if (value.version !== SHOT_CLIPBOARD_VERSION && typeof options.thirtySecondMode !== 'boolean') return 'invalid'

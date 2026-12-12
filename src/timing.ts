@@ -130,6 +130,7 @@ export function parseTimingSegments(text: string, characterNames: string[], bloc
     // An explicitly marked dialogue may have a speaker that is not in the asset list.
     const manualSpeaker = String.raw`(?<![\p{L}\p{N}_])[\p{L}\p{N}_·]+\s*(?:${voiceMarker})?`
     const inlinePrefixPattern = new RegExp(`(?:${speakerPattern}|${manualSpeaker})${cueEnding}(?<tone>\\s*${dialogueToneGroup})?$`, 'u')
+    const references = blocks.filter(block => block.kind === 'reference')
     const dialogues = blocks.filter(block => block.kind === 'dialogue')
     const presets = blocks.filter(block => block.kind === 'preset-timing')
     const voiceOnlyPattern = presets.length && names.length
@@ -153,7 +154,7 @@ export function parseTimingSegments(text: string, characterNames: string[], bloc
         speakerStart: lineStart + cue.index,
         prefixStart: lineStart + dialoguePrefixStart(line, cue.index),
         bodyStart: lineStart + cue.index + cue.groups!.cue.length,
-      }))
+      })).filter(cue => !references.some(ref => ref.from < cue.speakerStart && cue.speakerStart < ref.to))
       const lineDialogues: { from: number; to: number; speechRate?: DialogueSpeechRate }[] = []
       while (dialogues[dialogueIndex]?.from < lineEnd) {
         const dialogue = dialogues[dialogueIndex++]

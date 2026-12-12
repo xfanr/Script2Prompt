@@ -388,6 +388,8 @@
                       <el-button class="title-copy-button" :icon="CopyDocument" text type="primary"
                         :title="shotCopyButtonLabel(shot)" :aria-label="shotCopyButtonLabel(shot)"
                         @mousedown.prevent @click="copyShotDetail(shot)" />
+                      <el-button class="title-copy-button" :icon="CodeIcon" text type="primary"
+                        title="编辑分镜源码" aria-label="编辑分镜源码" @click="shotEditorRefs.get(shot.id)?.openSource()" />
                       <div class="script-title-actions">
                         <el-button class="title-copy-button" :icon="Search" text type="primary" title="识别角色" aria-label="识别角色" @click="detectShotCharacters(shot)" />
                       </div>
@@ -422,19 +424,15 @@
                         :key="activeShotVersion(shot).id"
                         :ref="(editor) => setShotEditorRef(shot.id, editor)"
                         :history-key="activeShotVersion(shot)"
-                        :model-value="shot.text"
+                        :model-value="shotDisplay(shot).document.value"
                         :characters="shotDisplay(shot).characters.value"
-                        :timing-segments="shot.timingSegments"
                         :timing-character-names="timingCharacterNames(shot)"
-                        :inline-blocks="shot.inlineBlocks ?? emptyShotBlocks"
-                        :precision-timing="shot.precisionTiming"
                         :timing="shotDisplay(shot).timing.value"
                         :voices="shotDisplay(shot).voices.value"
                         :shot-presets="state.globalConfig.shotPresets"
                         :camera-presets="state.globalConfig.shotCameraPresets"
                         :reference-choices="shotDisplay(shot).referenceChoices"
-                        :clipboard-options="shot"
-                        @update-content="(text, blocks, durations, timings, options) => updateShotContent(shot, text, blocks, durations, timings, options)"
+                        @update:model-value="updateShotContent(shot, $event)"
                       />
                     </div>
                   </div>
@@ -1119,7 +1117,7 @@ import EpisodeSplitNumberCell from './components/EpisodeSplitNumberCell.vue'
 import { activePromptProfile, cloneGlobalConfig, mergeGlobalConfigs, normalizeGlobalConfigSnapshot, normalizeReferenceMode } from './config'
 import { resolveShotColors } from './shotAppearance'
 import { ElMessageBox, type CascaderValue, type DropdownInstance } from 'element-plus'
-import { AddIcon, ArrowDown, Check, CheckCorrectIcon, CircleCheckFilled, CloseBold, Coin, CopyDocument, DataAnalysis, DatabaseSettingIcon, DataLine, Delete, DialogueTabIcon, Download, Grape, Location, MainCharacter, ScriptAnalysisIcon, Microphone, Moon, MoreFilled, Mute, Notebook, NextEpisodeUnit, OverwriteIcon, Position, PositionReference, PreviousEpisodeUnit, Search, Setting, Sort, Star, Sunny, Switch, Upload, User, WarningFilled, WriteIcon } from './icons'
+import { AddIcon, ArrowDown, Check, CheckCorrectIcon, CircleCheckFilled, CloseBold, CodeIcon, Coin, CopyDocument, DataAnalysis, DatabaseSettingIcon, DataLine, Delete, DialogueTabIcon, Download, Grape, Location, MainCharacter, ScriptAnalysisIcon, Microphone, Moon, MoreFilled, Mute, Notebook, NextEpisodeUnit, OverwriteIcon, Position, PositionReference, PreviousEpisodeUnit, Search, Setting, Sort, Star, Sunny, Switch, Upload, User, WarningFilled, WriteIcon } from './icons'
 import { extractDialogueText, replaceDialogueText } from './dialogue'
 import { normalizeSplitScriptText } from './episodeScript'
 import { clearInteriorEpisodeContacts, contactEditableEpisodeIds, renameEpisodeContacts } from './episodeContacts'
@@ -1166,7 +1164,7 @@ import {
   reconcileTimingSegments,
   resolveTimingSegments,
 } from './timing'
-import type { AppState, CharacterConfig, CharacterUnit, Episode, EpisodeGroup, ExportPayload, GlobalConfig, PromptReview, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot, ShotDetailVersion, ShotInlineBlock, ShotMaterials, ShotTimeBlock, ShotTimingSegment } from './types'
+import type { AppState, CharacterConfig, CharacterUnit, Episode, EpisodeGroup, ExportPayload, GlobalConfig, PromptReview, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot, ShotDetailVersion, ShotInlineBlock, ShotMaterials } from './types'
 import { protectLiteralShotReferences, shotReferenceRanges } from './shotBlocks'
 import { outputShotTiming, type ShotTiming } from './precisionTiming'
 import { activeShotVersion, normalizeShotDetails, selectShotVersion, shotDetailFields, shotDetails, shotVersionLetter } from './shotVersions'
@@ -1196,11 +1194,11 @@ import type { ScriptPreparation } from './types'
 import type { CharacterOutfit, CharacterAsset } from './types'
 import { useAppState } from './useAppState'
 import { LocalRepository, readSyncTarget } from './storage'
+import { documentForDetail, editorFields, restoreEpisode, storeEpisode, type ShotDocument } from './shotDocument'
 import { buildDataFiles, canonicalJson, groupFilePath, mergeDownloadedFiles } from './dataFiles'
 import { acceptDownloadedFiles, downloadDataFiles, uploadDataFiles, type TransferItem, type TransferResult } from './webdavSync'
 import { notify } from './notification'
 import { copyText } from './clipboard'
-import type { ShotClipboardOptions } from './shotClipboard'
 import {
   loadWebDavSettings,
   saveWebDavSettings,
@@ -3664,6 +3662,7 @@ function createShotDisplay(shot: Shot) {
   const timing = computed(() => outputShotTiming(shot, resolveTimingSegments(shot.text, timingNames.value, shot.timingSegments, shot.inlineBlocks ?? [])))
   return {
     timingNames,
+    document: computed(() => documentForDetail(shot, timingNames.value, true)),
     availableCharacters: computed(() => availableCharacterAssets(shot)),
     characterRows: computed(() => shot.characters.map(character => ({ character, appearance: characterAppearanceInfo(character, shot) }))),
     characters: computed(() => shotTextCharacters(shot, episodeForShot(shot))),
@@ -3768,17 +3767,11 @@ function syncShotTimingSegments(shot: Shot) {
   }
 }
 
-function updateShotContent(shot: Shot, text: string, blocks: ShotInlineBlock[], durations: ShotTimeBlock[], timings?: ShotTimingSegment[], options?: ShotClipboardOptions) {
+function updateShotContent(shot: Shot, document: ShotDocument) {
   deferShotSave()
-  // Save the text, inline blocks and reconciled timing as one update.
   updatingShotContent = shot
-  shot.inlineBlocks = blocks
-  if (shot.precisionTiming || durations.length) shot.precisionTiming = durations.length ? durations : undefined
-  if (timings) shot.timingSegments = timings
-  if (options) Object.assign(shot, options)
-  shot.text = text
+  Object.assign(shot, editorFields(document))
   updatingShotContent = undefined
-  syncShotTimingSegments(shot)
 }
 
 function promptPreviewWarnings(shot: Shot) {
@@ -4560,7 +4553,7 @@ async function exportAllEpisodes() {
   }
 }
 
-function exportPayload(): ExportPayload {
+function exportPayload() {
   return {
     version: state.version,
     exportedAt: new Date().toISOString(),
@@ -4569,11 +4562,11 @@ function exportPayload(): ExportPayload {
       starred: isGroupAutoStarred(group.id),
     })) as EpisodeGroup[],
     episodes: state.episodes.map((episode) => ({
-      ...JSON.parse(JSON.stringify(episode)),
+      ...storeEpisode(episode, assetsFor(state, episode)),
       starred: isEpisodeAutoStarred(episode),
       characters: JSON.parse(JSON.stringify(assetsFor(state, episode))),
       confirmedMaterialReferences: [...(state.episodeGroups.find(group => group.id === episode.groupId)?.confirmedMaterialReferences ?? episode.confirmedMaterialReferences)],
-    })) as Episode[],
+    })),
     globalConfigSnapshot: JSON.parse(JSON.stringify(state.globalConfig)),
     pointInvoices: JSON.parse(JSON.stringify(state.pointInvoices)),
   }
@@ -4683,7 +4676,7 @@ function parseImportPayload(value: unknown): ImportBatch {
 
   return {
     groups: payload.episodeGroups,
-    episodes,
+    episodes: episodes.map(restoreEpisode),
     globalConfig,
     pointInvoices: normalizePointInvoices(payload.pointInvoices),
     legacyComments: storedVersion < SLASH_COMMENT_VERSION,

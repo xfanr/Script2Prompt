@@ -82,6 +82,16 @@
       </div>
     </div>
   </el-popover>
+  <el-dialog v-if="editingSource" v-model="editingSource" title="分镜源码" class="app-modal"
+    width="760px" align-center append-to-body :close-on-click-modal="false">
+    <el-input v-model="sourceDraft" type="textarea" aria-label="分镜源码" :rows="18" resize="vertical"
+      :input-style="{ fontFamily: 'var(--font-mono)' }" spellcheck="false" @keydown.stop @input="sourceError = ''" />
+    <el-text v-if="sourceError" type="danger" role="alert">{{ sourceError }}</el-text>
+    <template #footer>
+      <el-button @click="editingSource = false">取消</el-button>
+      <el-button type="primary" @click="applySource">应用源码</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <script lang="ts">
@@ -165,7 +175,8 @@ import { AddIcon, Search } from '../icons'
 import { createId } from '../defaults'
 import { editDialogueNotes } from '../dialogueNotes'
 import { notify } from '../notification'
-import { readShotClipboard, SHOT_CLIPBOARD_VERSION, shotClipboardOptions, type ShotClipboardContent, type ShotClipboardData, type ShotClipboardOptions } from '../shotClipboard'
+import { createShotDocument, documentForDetail, editorFields, type DocumentOptions, type EditorProjection, type ShotDocument } from '../shotDocument'
+import { readShotClipboard, shotClipboardOptions, type ShotClipboardData } from '../shotClipboard'
 import ShotBlockActions from './ShotBlockActions.vue'
 import { firstFrameBodyStart, hasFirstFrame, parseShotComments } from '../firstFrame'
 import { shotTimingLabel, type ShotTiming, type ShotTimingRow } from '../precisionTiming'
@@ -178,22 +189,18 @@ import ShotLineTimingFields from './ShotLineTimingFields.vue'
 
 const props = defineProps<{
   historyKey: object
-  modelValue: string
+  modelValue: ShotDocument
   characters: ShotTextCharacter[]
-  timingSegments: ShotTimingSegment[]
   timingCharacterNames: string[]
-  inlineBlocks: ShotInlineBlock[]
-  precisionTiming?: ShotTimeBlock[]
   timing: ShotTiming
   voices: Pick<CharacterAsset, 'id' | 'name' | 'isMain'>[]
   shotPresets: ShotPreset[]
   cameraPresets: ShotCameraPreset[]
   referenceChoices?: () => string[]
-  clipboardOptions?: ShotClipboardOptions
   presetEditor?: boolean
 }>()
 const emit = defineEmits<{
-  'update-content': [text: string, blocks: ShotInlineBlock[], durations: ShotTimeBlock[], timingSegments?: ShotTimingSegment[], options?: ShotClipboardOptions]
+  'update:modelValue': [document: ShotDocument]
 }>()
 const hasSelection = ref(false)
 const host = ref<HTMLElement>()
@@ -225,10 +232,11 @@ const matchingReferences = computed(() => {
   const query = token ? referenceFilter.value : referenceQuery.value
   return available.filter(name => name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
 })
-const editorText = computed(() => props.modelValue.replace(/\r\n?/g, '\n'))
-const segments = computed(() => resolveTimingSegments(editorText.value, props.timingCharacterNames, props.timingSegments, props.inlineBlocks))
+const fields = computed(() => editorFields(props.modelValue))
+const editorText = computed(() => fields.value.text)
+const segments = computed(() => resolveTimingSegments(editorText.value, props.timingCharacterNames, fields.value.timingSegments, fields.value.inlineBlocks))
 const source = computed(() => ({
-  ...shotTextTokens(editorText.value, props.characters, props.inlineBlocks),
+  ...shotTextTokens(editorText.value, props.characters, fields.value.inlineBlocks),
   activePrecisionLine: activePrecision.value?.lineStart,
   firstFrame: props.timing.firstFrame,
   precision: props.timing.rows.filter(row => !row.hidden),
@@ -236,9 +244,9 @@ const source = computed(() => ({
 let editor: EditorView | undefined
 let compositionRefresh: ReturnType<typeof setTimeout> | undefined
 
-const setClipboardOptions = StateEffect.define<ShotClipboardOptions>()
-const clipboardOptions = StateField.define<ShotClipboardOptions | undefined>({
-  create: () => props.clipboardOptions && shotClipboardOptions(props.clipboardOptions),
+const setClipboardOptions = StateEffect.define<DocumentOptions>()
+const clipboardOptions = StateField.define<DocumentOptions>({
+  create: () => shotClipboardOptions(fields.value),
   update(options, transaction) {
     return transaction.effects.find(effect => effect.is(setClipboardOptions))?.value ?? options
   },
@@ -253,7 +261,7 @@ const selectedStartBlock = StateField.define<number | undefined>({
 })
 
 const inlineBlocks = StateField.define<ShotInlineBlock[]>({
-  create: () => props.inlineBlocks,
+  create: () => fields.value.inlineBlocks,
   update(blocks, transaction) {
     for (const effect of transaction.effects) if (effect.is(setBlocks)) return effect.value
     return transaction.docChanged && blocks.length
@@ -262,14 +270,14 @@ const inlineBlocks = StateField.define<ShotInlineBlock[]>({
   },
 })
 const timeBlocks = StateField.define<ShotTimeBlock[]>({
-  create: () => props.precisionTiming ?? [],
+  create: () => fields.value.precisionTiming ?? [],
   update(blocks, transaction) {
     for (const effect of transaction.effects) if (effect.is(setPrecision)) return effect.value
     return mapTimeBlocks(blocks, transaction.changes, transaction.startState.doc, transaction.newDoc)
   },
 })
 const timingSettings = StateField.define<ShotTimingSegment[]>({
-  create: () => props.timingSegments,
+  create: () => fields.value.timingSegments,
   update(settings, transaction) {
     for (const effect of transaction.effects) if (effect.is(setTimingSegments)) return effect.value
     return settings
@@ -286,7 +294,7 @@ const blockHistory = invertedEffects.of(transaction => {
     effects.push(setTimingSegments.of(transaction.startState.field(timingSettings)))
   }
   if (transaction.effects.some(effect => effect.is(setClipboardOptions))) {
-    effects.push(setClipboardOptions.of(transaction.startState.field(clipboardOptions)!))
+    effects.push(setClipboardOptions.of(transaction.startState.field(clipboardOptions)))
   }
   return effects
 })
@@ -454,8 +462,8 @@ function refreshEditor() {
   const current = source.value
   if (!editor || editor.composing) return
   const text = editor.state.doc.toString()
-  const effects: StateEffect<unknown>[] = [updateSource.of(current), setBlocks.of(props.inlineBlocks), setPrecision.of(props.precisionTiming ?? []), setTimingSegments.of(props.timingSegments)]
-  if (props.clipboardOptions) effects.push(setClipboardOptions.of(shotClipboardOptions(props.clipboardOptions)))
+  const effects: StateEffect<unknown>[] = [updateSource.of(current), setBlocks.of(fields.value.inlineBlocks), setPrecision.of(fields.value.precisionTiming ?? []), setTimingSegments.of(fields.value.timingSegments)]
+  effects.push(setClipboardOptions.of(shotClipboardOptions(fields.value)))
   const annotations = Transaction.addToHistory.of(false)
   if (text !== editorText.value) {
     closeToken()
@@ -555,7 +563,7 @@ onMounted(() => {
         return true
       } }, ...defaultKeymap, ...historyKeymap]),
       EditorView.updateListener.of(update => {
-        if (props.clipboardOptions && (update.selectionSet || update.docChanged)) hasSelection.value = !update.state.selection.main.empty
+        if (!props.presetEditor && (update.selectionSet || update.docChanged)) hasSelection.value = !update.state.selection.main.empty
         if (!update.transactions.some(transaction => transaction.annotation(Transaction.addToHistory) !== false)) return
         const text = update.state.doc.toString()
         const blocks = update.state.field(inlineBlocks)
@@ -565,7 +573,9 @@ onMounted(() => {
         const options = update.state.field(clipboardOptions)
         const optionsChanged = options !== update.startState.field(clipboardOptions)
         if (update.docChanged || blocks !== update.startState.field(inlineBlocks) || overrides !== update.startState.field(timeBlocks) || timingChanged || optionsChanged) {
-          emit('update-content', text, blocks, overrides, timingChanged ? settings : undefined, optionsChanged ? options : undefined)
+          emit('update:modelValue', documentForDetail({
+            ...options, text, inlineBlocks: blocks, precisionTiming: overrides, timingSegments: settings,
+          }, props.timingCharacterNames, true))
         }
         if (update.docChanged && update.transactions.some(transaction => transaction.isUserEvent('input.type'))) {
           const { head, empty } = update.state.selection.main
@@ -576,7 +586,7 @@ onMounted(() => {
       }),
       EditorView.domEventHandlers({
         paste(event, view) {
-          if (!props.clipboardOptions) return false
+          if (props.presetEditor) return false
           const data = readShotClipboard(event.clipboardData?.getData('text/plain') ?? '')
           if (!data) return false
           event.preventDefault()
@@ -591,7 +601,7 @@ onMounted(() => {
       }),
     ],
   })
-  if (props.clipboardOptions) hasSelection.value = !editor.state.selection.main.empty
+  if (!props.presetEditor) hasSelection.value = !editor.state.selection.main.empty
   if (session) editor.scrollDOM.scrollTop = session.scrollTop
 })
 
@@ -619,7 +629,7 @@ function openClickedToken(event: MouseEvent) {
   if (anchor.dataset.precisionLine !== undefined) {
     const lineStart = Number(anchor.dataset.precisionLine)
     const start = editor.state.selection.main.anchor
-    if (props.clipboardOptions && event.shiftKey && start > lineStart) {
+    if (!props.presetEditor && event.shiftKey && start > lineStart) {
       closeToken(true)
       editor.dispatch({ selection: { anchor: start, head: lineStart }, effects: includeStartBlock.of(lineStart) })
       return
@@ -901,8 +911,7 @@ function insertReference(name: string, range: { from: number; to: number } = ins
   replaceRange(range, text, block, focus)
 }
 
-function clipboardContent(state: EditorState, range?: { from: number; to: number }): ShotClipboardContent {
-  const { from, to } = range ?? { from: 0, to: state.doc.length }
+function selectionContent(state: EditorState, { from, to }: { from: number; to: number }): EditorProjection {
   const blocks = state.field(inlineBlocks)
   return {
     text: state.sliceDoc(from, to),
@@ -915,7 +924,7 @@ function clipboardContent(state: EditorState, range?: { from: number; to: number
       return from <= block.from && block.to <= to ? [{ ...block, from: block.from - from, to: block.to - from }] : []
     }).sort((a, b) => a.from - b.from),
     precisionTiming: state.field(timeBlocks).flatMap(block =>
-      !range || timingBlockSelected(state, block.lineStart) ? [{ ...block, lineStart: block.lineStart - from }] : []),
+      timingBlockSelected(state, block.lineStart) ? [{ ...block, lineStart: block.lineStart - from }] : []),
     timing: resolveTimingSegments(state.doc.toString(), props.timingCharacterNames, state.field(timingSettings), blocks).flatMap(piece => {
       if (from > piece.start || to < piece.end) return []
       return [{ from: piece.start - from, to: piece.end - from, config: piece.config }]
@@ -923,18 +932,37 @@ function clipboardContent(state: EditorState, range?: { from: number; to: number
   }
 }
 
+const editingSource = ref(false)
+const sourceDraft = ref('')
+const sourceError = ref('')
+
+function sourceJson(document: ShotDocument) {
+  return JSON.stringify(document, (key, value) => key === 'id' ? undefined : value, 2)
+}
+
+function openSource() {
+  sourceDraft.value = sourceJson(props.modelValue)
+  sourceError.value = ''
+  editingSource.value = true
+}
+
+function applySource() {
+  sourceError.value = ''
+  const data = readShotClipboard(sourceDraft.value, message => { sourceError.value = message })
+  if (!data || typeof data === 'string' || data.format !== 'script2prompt/shot-detail') {
+    sourceError.value ||= data === 'unsupported' ? '此分镜源码版本暂不支持' : '请填写完整的分镜 JSON，检查格式、节点类型和字段值。'
+    return
+  }
+  if (pasteShotContent(editor!, data, true)) editingSource.value = false
+  else sourceError.value = '请检查自定义时长片段的边界，每个片段应对应完整的演出或台词。'
+}
+
 function copySource() {
   if (!editor) return
   const { state } = editor
   const range = state.selection.main
-  const fragment = !range.empty
-  const data: ShotClipboardData = fragment
-    ? { format: 'script2prompt/shot-fragment', version: SHOT_CLIPBOARD_VERSION, ...clipboardContent(state, range) }
-    : { format: 'script2prompt/shot-detail', version: SHOT_CLIPBOARD_VERSION, options: state.field(clipboardOptions)!, ...clipboardContent(state) }
-  return {
-    text: JSON.stringify(data, null, 2),
-    fragment,
-  }
+  const data = range.empty ? props.modelValue : createShotDocument(selectionContent(state, range))
+  return { text: sourceJson(data), fragment: !range.empty }
 }
 
 function revealReference(from: number, to: number) {
@@ -946,7 +974,7 @@ function revealReference(from: number, to: number) {
   editor.focus()
 }
 
-defineExpose({ hasSelection, copySource, revealReference })
+defineExpose({ hasSelection, copySource, openSource, revealReference })
 
 function hasCustomTiming(config: ShotTimingSegment) {
   return config.kind === 'dialogue'
@@ -954,13 +982,13 @@ function hasCustomTiming(config: ShotTimingSegment) {
     : config.shotCount !== 1 || config.secondsPerShot !== 2
 }
 
-function pasteShotContent(view: EditorView, data: ShotClipboardData) {
+function pasteShotContent(view: EditorView, data: ShotClipboardData, replaceAll = false) {
   const { state } = view
   const { doc } = state
-  const { from, to } = state.selection.main
-  const previousBlocks = state.field(inlineBlocks)
-  const previousDurations = state.field(timeBlocks)
-  const importOptions = data.format === 'script2prompt/shot-detail' && doc.length === 0 && previousDurations.length === 0
+  const { from, to } = replaceAll ? { from: 0, to: doc.length } : state.selection.main
+  const previousBlocks = replaceAll ? [] : state.field(inlineBlocks)
+  const previousDurations = replaceAll ? [] : state.field(timeBlocks)
+  const importOptions = data.format === 'script2prompt/shot-detail' && (replaceAll || (doc.length === 0 && previousDurations.length === 0))
     ? data.options : undefined
   const retainsFirstFrame = hasFirstFrame(previousDurations) && !timingBlockSelected(state, 0)
   if (hasFirstFrame(data.precisionTiming)) {
@@ -1021,7 +1049,7 @@ function pasteShotContent(view: EditorView, data: ShotClipboardData) {
     blocks.sort((a, b) => a.from - b.from)
     parsed = resolveTimingSegments(text, names, [], blocks)
   }
-  const existing = resolveTimingSegments(doc.toString(), names, state.field(timingSettings), previousBlocks)
+  const existing = replaceAll ? [] : resolveTimingSegments(doc.toString(), names, state.field(timingSettings), previousBlocks)
   const settingsByPosition = new Map(existing.filter(piece => piece.end <= from || piece.start >= to).map(piece => [
     segmentKey(changes.mapPos(piece.start, 1), changes.mapPos(piece.end, -1), piece.kind), piece.config,
   ]))
@@ -1054,7 +1082,8 @@ function pasteShotContent(view: EditorView, data: ShotClipboardData) {
   view.dispatch({ changes, effects, selection: { anchor: offset + data.text.length },
     annotations: isolateHistory.of('full'), userEvent: 'input.paste' })
   view.focus()
-  if (missing.size || missingVoice) notify.warning('内容已粘贴，部分引用素材或音色需要在当前项目匹配')
+  if (missing.size || missingVoice) notify.warning('部分引用素材或音色需要在当前项目匹配')
+  return true
 }
 
 function replaceRange(range: { from: number; to: number }, text: string, block?: ShotInlineBlock, focus = true) {

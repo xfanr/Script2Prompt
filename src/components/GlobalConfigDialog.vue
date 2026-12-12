@@ -51,14 +51,13 @@
                 @add="addShotPreset" @rename="renameShotPreset" @remove="removeShotPreset"
                 @move="(id, direction) => moveManagedScheme(draft.shotPresets, id, direction)" />
             </el-form-item>
-            <template v-if="selectedShotPreset && shotPresetTiming">
+            <template v-if="selectedShotPreset && shotPresetEditor">
               <el-form-item label="预设片段">
                 <div class="preset-editor-shell">
-                  <ShotTextEditor :key="selectedShotPreset.id" :history-key="selectedShotPreset" :model-value="selectedShotPreset.content"
-                    :characters="[]" :timing-character-names="[]" :voices="[]" :inline-blocks="[]"
-                    :timing-segments="selectedShotPreset.timingSegments ?? []" :precision-timing="selectedShotPreset.precisionTiming"
-                    :timing="shotPresetTiming" :shot-presets="[]" :camera-presets="draft.shotCameraPresets"
-                    preset-editor @update-content="updateShotPresetContent" />
+                  <ShotTextEditor :key="selectedShotPreset.id" :history-key="selectedShotPreset" :model-value="shotPresetEditor.document"
+                    :characters="[]" :timing-character-names="[]" :voices="[]"
+                    :timing="shotPresetEditor.timing" :shot-presets="[]" :camera-presets="draft.shotCameraPresets"
+                    preset-editor @update:model-value="updateShotPresetContent" />
                 </div>
               </el-form-item>
             </template>
@@ -216,8 +215,8 @@ import ShotTextEditor from './ShotTextEditor.vue'
 import { activeEnsembleAppearanceTemplate, cloneGlobalConfig, loadRuntimeDefaultConfig, normalizeGlobalConfig } from '../config'
 import { createContactPersonOption, createDialogueReplacementRule, createId, createReviewNotePrefixOption } from '../defaults'
 import { outputShotTiming } from '../precisionTiming'
-import { reconcileTimingSegments } from '../timing'
-import { SHOT_CAMERA_GROUPS, type GlobalConfig, type ShotInlineBlock, type ShotTimeBlock, type ShotTimingSegment } from '../types'
+import { documentForDetail, editorFields, type ShotDocument } from '../shotDocument'
+import { SHOT_CAMERA_GROUPS, type GlobalConfig } from '../types'
 import { notify } from '../notification'
 
 type GlobalConfigTab = 'prompt' | 'presets' | 'data' | 'dialogue' | 'appearance'
@@ -252,13 +251,14 @@ const selectedProfile = computed(() => draft.value.prompt.profiles.find((profile
 const selectedTemplate = computed(() => activeEnsembleAppearanceTemplate(draft.value))
 const shotPresetOptions = computed(() => draft.value.shotPresets.map(({ id, title }) => ({ id, name: title })))
 const selectedShotPreset = computed(() => draft.value.shotPresets.find(preset => preset.id === selectedShotPresetId.value))
-const shotPresetTiming = computed(() => {
+const shotPresetEditor = computed(() => {
   const preset = selectedShotPreset.value
   if (!preset) return
-  return outputShotTiming({
+  const fields = {
     text: preset.content, timingSegments: preset.timingSegments ?? [], precisionTiming: preset.precisionTiming,
-    inlineBlocks: [], characters: [], durationLimitSeconds: 15, timingBlocks: 'initialized',
-  })
+    inlineBlocks: [], characters: [], durationLimitSeconds: 15 as const, timingBlocks: 'initialized' as const,
+  }
+  return { timing: outputShotTiming(fields), document: documentForDetail(fields, [], true) }
 })
 const selectedCameraPreset = computed(() => draft.value.shotCameraPresets.find(preset => preset.id === selectedCameraPresetId.value))
 const isDirty = computed(() => JSON.stringify(draft.value) !== initialSignature.value)
@@ -322,12 +322,12 @@ function addShotPreset(title: string) {
   selectedShotPresetId.value = id
 }
 
-function updateShotPresetContent(text: string, _blocks: ShotInlineBlock[], durations: ShotTimeBlock[], timings?: ShotTimingSegment[]) {
+function updateShotPresetContent(document: ShotDocument) {
   const preset = selectedShotPreset.value!
+  const { text, precisionTiming, timingSegments } = editorFields(document)
   preset.content = text
-  preset.precisionTiming = durations.length ? durations : undefined
-  const segments = reconcileTimingSegments(text, [], timings ?? preset.timingSegments, [])
-  preset.timingSegments = segments.length ? segments : undefined
+  preset.precisionTiming = precisionTiming
+  preset.timingSegments = timingSegments.length ? timingSegments : undefined
 }
 
 function renameShotPreset(id: string, title: string) {

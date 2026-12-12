@@ -3,7 +3,8 @@ import { DEFAULT_SHOT_DURATION_LIMIT } from './types'
 
 export const STORAGE_KEY = 'script2prompt.appState.v1'
 export const SLASH_COMMENT_VERSION = 13
-export const APP_VERSION = SLASH_COMMENT_VERSION
+export const SHOT_DOCUMENT_VERSION = 14
+export const APP_VERSION = SHOT_DOCUMENT_VERSION
 export const DEFAULT_OUTFIT_NAME = '原始'
 export const DEFAULT_ENSEMBLE_APPEARANCE_TEMPLATE = '一组外貌、发型和服装各不相同的角色，保持个体差异，避免重复面孔。'
 

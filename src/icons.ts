@@ -1,7 +1,7 @@
 import { defineComponent, h, type Component } from 'vue'
 import {
   AddFour, Attention, Baby, CheckCorrect, CheckOne, CheckSmall, CircleRightUp, CityOne,
-  Close as ParkClose, CloseSmall, Copy, Creative, Crown, DataArrival, DatabaseSetting, Delete as ParkDelete, DeleteThree, Down, DownloadTwo,
+  Close as ParkClose, CloseSmall, CodeBrackets, Copy, Creative, Crown, DataArrival, DatabaseSetting, Delete as ParkDelete, DeleteThree, Down, DownloadTwo,
   ExpandDown, FileMusic as ParkFileMusic, FileRemoval, FileSuccess as ParkFileSuccess, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Left, Lightning, ListView, Local, Logout, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
   FolderConversion as ParkFolderConversion, Peoples, PlaybackProgress, Plus as ParkPlus, PreviewOpen, ReduceUser, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingTwo,
   Slide, SlideTwo, SortTwo, SplitTurnDownRight as ParkSplitTurnDownRight, Star as ParkStar, SubtractSelection, SubtractSelectionOne, SunOne, Switch as ParkSwitch, Sync,
@@ -40,6 +40,7 @@ export const CloseIcon = icon(ParkClose)
 export const Coin = icon(Wallet)
 export const OverwriteIcon = icon(Format)
 export const OutfitDescriptionIcon = icon(Socks)
+export const CodeIcon = icon(CodeBrackets)
 export const CopyDocument = icon(Copy)
 export const CrownFilled = icon(Crown, 'filled')
 export const DataAnalysis = icon(SlideTwo)

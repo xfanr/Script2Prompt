@@ -1,5 +1,6 @@
+import { restoreEpisode, storeEpisode, type StoredEpisode } from './shotDocument'
 import { activePromptProfile, cloneGlobalConfig, normalizeGlobalConfig } from './config'
-import { APP_VERSION, LEGACY_EPISODE_PROJECT_PREFIX, SLASH_COMMENT_VERSION } from './defaults'
+import { APP_VERSION, LEGACY_EPISODE_PROJECT_PREFIX, SHOT_DOCUMENT_VERSION, SLASH_COMMENT_VERSION } from './defaults'
 import { normalizeAppState } from './stateNormalization'
 import { normalizePointInvoices } from './pointLedger'
 import type { AppState, Episode, EpisodeGroup, GlobalConfig, PointInvoice } from './types'
@@ -17,7 +18,7 @@ export interface GroupFile {
   appVersion: number
   kind: 'group'
   group: (Omit<EpisodeGroup, 'promptProfileId'> & { promptProfileSlot: number; promptProfileId?: string }) | null
-  episodes: Episode[]
+  episodes: (Episode | StoredEpisode)[]
 }
 export type DataFile = SettingsFile | GroupFile
 export const groupFilePath = (id: string) => `groups/${encodeURIComponent(id)}.json`
@@ -38,7 +39,8 @@ export function buildDataFiles(state: AppState): Map<string, DataFile> {
         promptProfileId: group.promptProfileId,
         promptProfileSlot: Math.max(0, state.globalConfig.prompt.profiles.findIndex((profile) => profile.id === promptProfileId)),
       } : null,
-      episodes: state.episodes.filter((episode) => episode.groupId === (group?.id ?? null)),
+      episodes: state.episodes.filter(episode => episode.groupId === (group?.id ?? null))
+        .map(episode => state.version < SHOT_DOCUMENT_VERSION ? episode : storeEpisode(episode, group?.characters ?? episode.characters)),
     }
     files.set(group ? groupFilePath(group.id) : 'ungrouped.json', file)
   }
@@ -89,7 +91,7 @@ export function parseDataFile(text: string, path: string): DataFile {
       const shotIds = new Set<string>()
       for (const shot of episode.shots) {
         if (!object(shot) || typeof shot.id !== 'string' || !shot.id || shotIds.has(shot.id)
-          || typeof shot.text !== 'string' || !Array.isArray(shot.characters)
+          || (typeof shot.text !== 'string' && !object(shot.document)) || !Array.isArray(shot.characters)
           || shot.characters.some((character: unknown) => !object(character) || typeof character.name !== 'string')
           || !Array.isArray(shot.scenes) || shot.scenes.some((scene: unknown) => !object(scene) || typeof scene.name !== 'string')) throw new Error()
         shotIds.add(shot.id)
@@ -123,7 +125,7 @@ export function assembleDataFiles(files: Map<string, DataFile>, ui: Pick<AppStat
       if (!file.group && files.has(groupFilePath(LEGACY_EPISODE_PROJECT_PREFIX + episode.id))) continue
       if (ids.has(episode.id)) throw new Error(`单集同时出现在多个分组：${episode.title}（${episode.id}）`)
       ids.add(episode.id)
-      episodes.push(episode)
+      episodes.push(restoreEpisode(episode))
       if (file.appVersion < SLASH_COMMENT_VERSION) legacyCommentFiles.episodes.add(episode.id)
     }
   }
