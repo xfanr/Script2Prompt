@@ -1,5 +1,5 @@
 import { activePromptProfile, cloneGlobalConfig, migrateLegacyGlobalConfig, normalizeGlobalConfig, normalizeReferenceMode } from './config'
-import { APP_VERSION, createEpisodeProductionData, createPromptReview, createSceneConfig, normalizeCharacterAssets, normalizeShotSceneSelection, promoteEpisodeToProject, SLASH_COMMENT_VERSION, stripLegacyShotConnections } from './defaults'
+import { APP_VERSION, SHOT_DOCUMENT_VERSION, createEpisodeProductionData, createPromptReview, createSceneConfig, normalizeCharacterAssets, normalizeShotSceneSelection, promoteEpisodeToProject, SLASH_COMMENT_VERSION, stripLegacyShotConnections } from './defaults'
 import { normalizeSceneAssets, remapSceneUnitNumbers } from './sceneAssets'
 import { linkedSourceShotIds, visibleShotCards } from './neighborUnits'
 import { initializeProjectScopes, mapCharacterUnitReferences, pruneCharacterScopes } from './characterScopes'
@@ -11,7 +11,7 @@ import { normalizeGroupResults } from './groupResults'
 import { normalizeSplitScriptText } from './episodeScript'
 import { clearInteriorEpisodeContacts } from './episodeContacts'
 import { clearInteriorSplitEpisodeNumbers, normalizeSplitEpisodeNumber } from './episodeSplits'
-import { normalizeEpisodeUnits, normalizePreparation } from './scriptPreparation'
+import { normalizeEpisodeUnits, normalizePreparation, rebuildEpisodeFromScript } from './scriptPreparation'
 import type { AppState, EpisodeProductionData, GlobalConfig, PromptReview, SceneAsset, SceneConfig, ShotViewMode } from './types'
 
 const shotViewModes: ShotViewMode[] = ['expanded', 'single-expanded']
@@ -77,10 +77,9 @@ export function normalizeEpisodeProductionData(data: unknown): EpisodeProduction
   }
 }
 
-export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalConfig, legacyCommentFiles?: {
+export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalConfig, migration?: {
   settings: boolean
-  groups: ReadonlySet<string>
-  episodes: ReadonlySet<string>
+  oldShots: ReadonlySet<string>
 }): AppState {
     const parsed = JSON.parse(JSON.stringify(value)) as AppState
     const storedVersion = parsed?.version
@@ -101,14 +100,14 @@ export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalCon
     const legacyComments = storedVersion < SLASH_COMMENT_VERSION
     const normalizedGlobalConfig = storedVersion < 3
       ? migrateLegacyGlobalConfig(parsed.globalConfig, storedVersion, defaultGlobalConfig)
-      : normalizeGlobalConfig(parsed.globalConfig, legacyComments || legacyCommentFiles?.settings)
+      : normalizeGlobalConfig(parsed.globalConfig, legacyComments || migration?.settings)
 
     parsed.globalConfig = normalizedGlobalConfig ?? cloneGlobalConfig(defaultGlobalConfig)
     parsed.version = APP_VERSION
     parsed.pointInvoices = normalizePointInvoices(parsed.pointInvoices)
     parsed.episodeGroups ??= []
     parsed.episodeGroups.forEach((group) => {
-      group.preparation = normalizePreparation(group.preparation, legacyComments || legacyCommentFiles?.groups.has(group.id))
+      group.preparation = normalizePreparation(group.preparation)
       group.confirmedMaterialReferences = normalizeMaterialConfirmations(group.confirmedMaterialReferences)
       group.characters = group.characters == null ? null : normalizeCharacterAssets(group.characters)
       group.starred ??= false
@@ -124,8 +123,7 @@ export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalCon
     const groupIds = new Set(parsed.episodeGroups.map((group) => group.id))
 
     parsed.episodes.forEach((episode) => {
-      const legacyEpisodeComments = legacyComments || legacyCommentFiles?.episodes.has(episode.id)
-      episode.preparation = normalizePreparation(episode.preparation, legacyEpisodeComments)
+      episode.preparation = normalizePreparation(episode.preparation)
       episode.showPreviousEpisodeUnit = episode.showPreviousEpisodeUnit === true
       episode.showNextEpisodeUnit = episode.showNextEpisodeUnit === true
       episode.confirmedMaterialReferences = normalizeMaterialConfirmations(episode.confirmedMaterialReferences)
@@ -139,12 +137,14 @@ export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalCon
       episode.productionData = normalizeEpisodeProductionData(episode.productionData)
       episode.scriptText = typeof episode.scriptText === 'string' ? episode.scriptText : ''
       episode.extractedDialogueText = typeof episode.extractedDialogueText === 'string' ? episode.extractedDialogueText : null
+      if (storedVersion < SHOT_DOCUMENT_VERSION || migration?.oldShots.has(episode.id)) {
+        rebuildEpisodeFromScript(episode, parsed.episodeGroups.find(group => group.id === episode.groupId)?.characters ?? episode.characters)
+      }
       episode.shots?.forEach((shot) => {
         stripLegacyShotConnections(shot)
         shot.remark = typeof shot.remark === 'string' ? shot.remark : ''
         shot.unitNumber = normalizeShotUnitNumber(shot.unitNumber)
-        const timingNames = (parsed.episodeGroups.find(group => group.id === episode.groupId)?.characters ?? episode.characters).map(character => character.name)
-        normalizeShotDetails(shot, timingNames, detail => {
+        normalizeShotDetails(shot, detail => {
           detail.referenceShotNumber ??= null
           detail.referenceEpisodeId = typeof detail.referenceEpisodeId === 'string' ? detail.referenceEpisodeId : null
           detail.scenes = normalizeShotScenes(detail.scenes, episode.scenes)
@@ -159,7 +159,7 @@ export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalCon
             character.statusText ??= ''
             delete (character as typeof character & { statusBindingId?: unknown }).statusBindingId
           })
-        }, legacyEpisodeComments)
+        })
         shot.review = normalizePromptReview(shot.review)
       })
       const unitMap = Array.isArray(episode.units) && episode.units.length

@@ -10,6 +10,8 @@
         <nav class="preparation-header-menu stage-header workbench-menu" aria-label="剧本操作">
           <el-button size="large" text :icon="PreparationScriptImportIcon" @click="importVisible = true">导入剧本</el-button>
           <el-button size="large" text :icon="PreparationCharacterImportIcon" @click="characterImportVisible = true">导入角色</el-button>
+          <el-divider direction="vertical" />
+          <el-button size="large" text :icon="ScriptAnalysisIcon" :disabled="!current" @click="exchange = 'export'">导出分镜</el-button>
         </nav>
         <el-button class="workspace-back-button preparation-exit-button" :icon="CloseIcon" aria-label="退出剧本处理" title="退出剧本处理" @click="emit('close')" />
       </div>
@@ -256,7 +258,7 @@
                       </span>
                       <span class="preparation-shot-preview-content">
                         <span v-if="item.shot.remark" class="secondary preparation-shot-preview-remark">{{ item.shot.remark }}</span>
-                        <span class="preparation-shot-preview-text">{{ item.shot.text }}</span>
+                        <span class="preparation-shot-preview-text">{{ shotText(item.shot) }}</span>
                       </span>
                     </button>
                     <p v-if="!shotPreviews.length" class="empty-note">使用 --- 划分分镜，实时预览拆分结果。</p>
@@ -319,12 +321,15 @@
             <template v-else>
               <el-button v-if="unsplitShots.length" type="warning" link :disabled="saving" @click="showUnsplitShot">{{ unsplitShots.length }} 条分镜待拆分</el-button>
               <el-button round :disabled="saving" @click="setMaterialStep('character')">上一步</el-button>
-              <el-button type="primary" round :loading="saving" :disabled="Boolean(pending.length || unsplitShots.length)" @click="emit('apply')">应用集数</el-button>
+              <el-button round :loading="saving && !exchange" :disabled="!canApply" @click="emit('apply')">应用原文</el-button>
+              <el-button type="primary" round :disabled="!canApply" @click="exchange = 'import'">导入分镜</el-button>
             </template>
           </template>
         </div>
       </main>
     </div>
+    <PreparationShotExchange v-if="exchange && current" :mode="exchange" :episodes="batch.episodes"
+      :current-number="current.episode.number" :saving="saving" @close="exchange = null" @apply="emit('apply', $event)" />
     <el-dialog v-model="characterImportVisible" title="导入角色" width="720px" align-center append-to-body class="app-modal"
       @closed="characterImportText = ''; simpleCharacterImport = false">
       <el-input v-model="characterImportText" type="textarea" :rows="14" :aria-label="simpleCharacterImport ? '角色姓名' : '人物小传'"
@@ -356,6 +361,7 @@
 </template>
 
 <script setup lang="ts">
+import { shotText, type ShotDocument } from '../shotDocument'
 import { computed, nextTick, ref, watch } from 'vue'
 import type { InputInstance } from 'element-plus'
 import {
@@ -372,7 +378,8 @@ import {
 import { analyzeScript, initialUnitScene, legacyEpisodeUnits, outfitOptions, parseCharacterBiographies, parseCharacterNames, preparationLinks, preparationPending, preparationUnsplitShots, preparedShotTiming, setPreparedUnitScript, stripScriptMetadata } from '../scriptPreparation'
 import { normalizeSplitScriptText, organizeScriptText } from '../episodeScript'
 import { detectCharacters } from '../prompt'
-import { HomeBackIcon, AddIcon, CharacterNameListIcon, Check, CloseIcon, Delete, DeleteThreeIcon, NextEpisodeUnit, PreviousEpisodeUnit, OrganizeScriptIcon, PreparationCharacterIcon, PreparationCharacterImportIcon, PreparationScriptImportIcon, PreparationShotIcon, WarningFilled, WriteIcon } from '../icons'
+import { HomeBackIcon, AddIcon, CharacterNameListIcon, Check, CloseIcon, Delete, DeleteThreeIcon, NextEpisodeUnit, PreviousEpisodeUnit, OrganizeScriptIcon, PreparationCharacterIcon, PreparationCharacterImportIcon, PreparationScriptImportIcon, PreparationShotIcon, ScriptAnalysisIcon, WarningFilled, WriteIcon } from '../icons'
+import PreparationShotExchange from './PreparationShotExchange.vue'
 import CharacterOutfitPicker from './CharacterOutfitPicker.vue'
 import CharacterUnitAssignment from './CharacterUnitAssignment.vue'
 import CharacterTypeMenu from './CharacterTypeMenu.vue'
@@ -388,11 +395,12 @@ const batch = defineModel<ScriptPreparation>({ required: true })
 const props = defineProps<{ state: AppState; groupId: string | null; groupTitle: string; appliedEpisode?: Episode; appliedCharacters: CharacterAsset[]; saving: boolean }>()
 const emit = defineEmits<{
   close: []
-  apply: []
+  apply: [documents?: ReadonlyMap<string, ShotDocument>]
   'add-material': [kind: 'characters' | 'scenes', unitIds: string[]]
   'edit-character': [characterId: string]
   'edit-scene': [scene: SceneAsset, unitId: string]
 }>()
+const exchange = ref<'import' | 'export' | null>(null)
 const importVisible = ref(false)
 const organizeOnImport = ref(true)
 const characterImportVisible = ref(false)
@@ -434,6 +442,7 @@ const canClearPreparation = computed(() => Boolean(
 const currentIssues = computed(() => current.value ? [...new Set([...current.value.episode.issues, ...current.value.unit.issues])] : [])
 const pending = computed(() => preparationPending(batch.value))
 const unsplitShots = computed(() => batch.value.materialView === 'shots' ? preparationUnsplitShots(batch.value) : [])
+const canApply = computed(() => !props.saving && !pending.value.length && !unsplitShots.value.length)
 const pendingCharacterIds = computed(() => new Set(pending.value.map(({ asset }) => asset.id)))
 const unsplitShotIds = computed(() => new Set(unsplitShots.value.map(({ shot }) => shot.id)))
 const unitWarningIds = computed(() => {
@@ -542,17 +551,17 @@ watch(() => current.value?.unit, unit => {
   }
   if (unit) {
     const body = stripScriptMetadata(unit.scriptText)
-    if (body !== unit.scriptText || (body.trim() && !unit.shots.some(shot => shot.text.trim()))) updateSplitShots(body)
+    if (body !== unit.scriptText || (body.trim() && !unit.shots.some(shot => shotText(shot).trim()))) updateSplitShots(body)
   }
 }, { immediate: true })
 const shotPreviews = computed(() => {
   const names = batch.value.characters.map(asset => asset.name)
   const unitNames = unitCharacters.value.map(usage => assetFor(usage.characterId)!.name)
   return current.value?.unit.shots.map((shot, index) => ({ shot, index,
-    characters: detectCharacters(shot.text, unitNames).length,
-    timing: preparedShotTiming(shot.text, names),
+    characters: detectCharacters(shotText(shot), unitNames).length,
+    timing: preparedShotTiming(shotText(shot), names),
     unsplit: unsplitShotIds.value.has(shot.id),
-  })).filter(item => item.shot.text.trim()) ?? []
+  })).filter(item => shotText(item.shot).trim()) ?? []
 })
 const assetFor = (id: string) => batch.value.characters.find((asset) => asset.id === id)
 const sceneLabel = (scene: SceneAsset) => `${scene.time} · ${scene.space} · ${scene.name}`
@@ -905,6 +914,7 @@ function setShotOutfit(characterId: string, outfitId: string) {
   align-items: center;
 }
 .preparation-header-main .stage-page-title { margin-left: 0; }
+.preparation-header-menu .el-divider { margin-inline: -12px; }
 .preparation-projectbar > :slotted(.sidebar-brand) {
   width: 100%;
   height: 100%;
@@ -1390,6 +1400,7 @@ function setShotOutfit(characterId: string, outfitId: string) {
 @media (max-width: 800px) {
   .preparation-workspace { --preparation-sidebar-width: 150px; }
   .preparation-header-menu { gap: 8px; }
+  .preparation-header-menu .el-divider { margin-inline: 0; }
   .preparation-header-menu .el-button { padding-inline: 4px; }
   .preparation-steps { font-size: var(--el-font-size-base); }
   .preparation-shot-pane { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; overflow-y: auto; }

@@ -8,7 +8,7 @@ import type { AppState } from '../src/types'
 import { databaseRecords, recordingDatabase, testDatabaseName } from './indexeddb-helper'
 import { MemoryStorage } from './point-ledger'
 
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message) }
+function assert(value: unknown, message: string) { if (!value) throw new Error(message) }
 async function rejects(action: () => Promise<unknown>) {
   let failed = false
   try { await action() } catch { failed = true }
@@ -140,10 +140,10 @@ export async function runIndexedDBTests() {
     try {
       const shot = controller.state.episodes[0].shots[0]
       controller.deferShotSave()
-      shot.text = '第一行'
+      shot.content[0] = '第一行'
       await settle()
       controller.deferShotSave()
-      shot.text += '，再加一句。'
+      shot.content[0] += '，再加一句。'
       await settle()
       assert(writes.length === 0, 'typing immediately triggered a whole-state save')
       const pending = new Event('beforeunload', { cancelable: true })
@@ -151,7 +151,7 @@ export async function runIndexedDBTests() {
       assert(pending.defaultPrevented, 'pending shot edit was not protected on departure')
 
       await new Promise(resolve => window.setTimeout(resolve, 550))
-      assert(writes.length === 1 && writes[0].snapshot.episodes[0].shots[0].text === shot.text, 'idle save missed the latest edit')
+      assert(writes.length === 1 && writes[0].snapshot.episodes[0].shots[0].content[0] === shot.content[0], 'idle save missed the latest edit')
       writes[0].resolve('2026-10-02')
       await settle()
       const saved = new Event('beforeunload', { cancelable: true })
@@ -163,9 +163,9 @@ export async function runIndexedDBTests() {
     const { controller, writes, stop } = savingFixture()
     try {
       controller.deferShotSave()
-      controller.state.episodes[0].shots[0].text = '手动保存前的修改'
+      controller.state.episodes[0].shots[0].content[0] = '手动保存前的修改'
       const saved = controller.saveNow()
-      assert(writes.length === 1 && writes[0].snapshot.episodes[0].shots[0].text === '手动保存前的修改', 'explicit save skipped the queued edit')
+      assert(writes.length === 1 && writes[0].snapshot.episodes[0].shots[0].content[0] === '手动保存前的修改', 'explicit save skipped the queued edit')
       writes[0].resolve('2026-10-02')
       assert(await saved, 'explicit shot save did not finish')
     } finally { stop() }

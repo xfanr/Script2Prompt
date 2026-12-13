@@ -1,5 +1,5 @@
 import { normalizeGlobalConfig } from '../src/config'
-import { APP_VERSION, createEpisode, createInitialState } from '../src/defaults'
+import { APP_VERSION, createEpisode, createEpisodeGroup, createInitialState } from '../src/defaults'
 import { assembleDataFiles, buildDataFiles, canonicalJson, parseDataFile } from '../src/dataFiles'
 import { canSelectPointEpisode, createPointInvoice, createPointUsage, effectiveProductionData, formatPointInvoiceExport, invoicePointPrice, mergePointInvoices, normalizePointInvoices, remapPointInvoices } from '../src/pointLedger'
 import { copyText } from '../src/clipboard'
@@ -177,8 +177,8 @@ export async function runPointLedgerTests() {
     const episodes = [createEpisode(38), createEpisode(39), createEpisode(40), createEpisode(9), createEpisode(10)]
     episodes.forEach((item, index) => { item.groupId = index < 3 ? 'a' : 'b' })
     const groups = [
-      { id: 'a', title: 'A', archived: false, starred: false, promptProfileId: '' },
-      { id: 'b', title: 'B', archived: true, starred: false, promptProfileId: '' },
+      { ...createEpisodeGroup(''), id: 'a', title: 'A', archived: false },
+      { ...createEpisodeGroup(''), id: 'b', title: 'B', archived: true },
     ]
     const references = episodes.map((item) => ({ episodeId: item.id, episodeTitle: item.title, groupTitle: 'old' }))
     const exported = { ...invoice, amount: 999, initialPoints: 11039, receivedPoints: 0, rechargeDate: '2026-09-18', usages: [
@@ -201,7 +201,7 @@ export async function runPointLedgerTests() {
   })
   await test('Cross-drama export preserves deleted shares, custom titles and negative balances', async () => {
     const moved = { ...episode, title: 'special\tname\n', groupId: 'moved' }
-    const groups = [{ id: 'moved', title: 'Moved', archived: false, starred: false, promptProfileId: '' }]
+    const groups = [{ ...createEpisodeGroup(''), id: 'moved', title: 'Moved', archived: false }]
     const exported = { ...invoice, producer: 'person\tname', amount: 10, initialPoints: 3, receivedPoints: 0, rechargeDate: '', usages: [
       { ...usage, points: 10, episodes: [usage.episodes[0],
         { episodeId: 'gone', episodeTitle: '第 02 集', groupTitle: 'Old' },
@@ -220,7 +220,7 @@ export async function runPointLedgerTests() {
   })
   await test('Single-drama selection allows clear-to-switch and legacy removals only', async () => {
     const episodes = state.episodes.map((item, index) => ({ ...item, groupId: index ? 'b' : 'a' }))
-    const groups = ['a', 'b'].map((id) => ({ id, title: id, archived: false, starred: false, promptProfileId: '' }))
+    const groups = ['a', 'b'].map((id) => ({ ...createEpisodeGroup(''), id, title: id, archived: false }))
     const selected = { ...usage, episodes: usage.episodes.slice(0, 1) }
     assert(canSelectPointEpisode({ ...selected, episodes: [] }, usage.episodes[1], episodes, groups), 'empty selection locked')
     assert(!canSelectPointEpisode(selected, usage.episodes[1], episodes, groups), 'cross-drama selection accepted')

@@ -1,3 +1,4 @@
+import { shotText } from './shotDocument'
 import { normalizeShotUnitNumber } from './shotNumber'
 import { primaryShotDetail } from './shotVersions'
 import type { Shot } from './types'
@@ -7,7 +8,7 @@ export function normalizeSplitScriptText(value: unknown, shots: Shot[]): string 
   const lines: string[] = []
   let previousUnit: number | null = null
   shots.forEach((shot) => {
-    const text = primaryShotDetail(shot).text.trim()
+    const text = shotText(primaryShotDetail(shot)).trim()
     if (!text) return
     const unit = normalizeShotUnitNumber(shot.unitNumber)
     if (previousUnit !== null && unit !== previousUnit) lines.push('===')

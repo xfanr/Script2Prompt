@@ -2,20 +2,18 @@ import { normalizeDialogueReplacementRules } from './dialogue'
 import { createId, createReviewNotePrefixOption, DEFAULT_ENSEMBLE_APPEARANCE_TEMPLATE, normalizeReviewNotePrefixOptions, SLASH_COMMENT_VERSION } from './defaults'
 import { mergeContactPersonOptions } from './episodeContacts'
 import { migrateBracketComments } from './firstFrame'
-import { migrateTimingBlocks, normalizeShotTimeSettings } from './precisionTiming'
+import { documentFromText, shotDocumentSchema, shotText } from './shotDocument'
 import { normalizeShotColors } from './shotAppearance'
-import { normalizeTimingSegments, resolveTimingSegments } from './timing'
-import { editDialogueNotes } from './dialogueNotes'
 import { SHOT_CAMERA_GROUPS, type ContactPersonOption, type DialogueReplacementRule, type EnsembleAppearanceTemplate, type GlobalConfig, type PromptProfile, type ReferenceMode, type ReviewNotePrefixOption, type ShotCameraPreset, type ShotCameraSettings, type ShotPreset } from './types'
 
 const RUNTIME_CONFIG_SCHEMA_VERSION = 1
 const RUNTIME_CONFIG_CACHE_KEY = 'script2prompt.runtimeDefaultConfig.v1'
 const DEFAULT_SHOT_CAMERA_PRESETS: ShotCameraPreset[] = [
   { id: 'camera-over-shoulder', name: '对话过肩', camera: { scale: '中景', composition: '过肩镜头', movement: '镜头静止', text: '前景肩部虚化，焦点落在说话者脸上。' } },
-  { id: 'camera-follow-entry', name: '跟随入场', camera: { scale: '中景', composition: '单人构图', angle: '背面', movement: '跟随拍摄', text: '从人物身后跟入，人物停步时镜头随之停下。' } },
-  { id: 'camera-push-in', name: '压迫逼近', camera: { scale: '近景', composition: '单人构图', angle: '低角度仰拍', movement: '缓慢推进', text: '随人物说出关键一句逐步收紧画面。' } },
+  { id: 'camera-follow-entry', name: '跟随入场', camera: { scale: '中景', angle: '背面', movement: '跟随拍摄', text: '从人物身后跟入，人物停步时镜头随之停下。' } },
+  { id: 'camera-push-in', name: '压迫逼近', camera: { scale: '近景', angle: '低角度仰拍', movement: '缓慢推进', text: '随人物说出关键一句逐步收紧画面。' } },
   { id: 'camera-foreground', name: '隔物窥视', camera: { scale: '中景', composition: '前景遮挡', movement: '焦点转移', text: '焦点先落在前景遮挡物上，再转到遮挡后的人物。' } },
-  { id: 'camera-pull-back', name: '拉远收尾', camera: { scale: '全景', composition: '单人构图', angle: '正面', movement: '缓慢拉远', text: '从人物身上拉开，逐渐露出周围空间。' } },
+  { id: 'camera-pull-back', name: '拉远收尾', camera: { scale: '全景', angle: '正面', movement: '缓慢拉远', text: '从人物身上拉开，逐渐露出周围空间。' } },
 ]
 
 type UnknownRecord = Record<string, unknown>
@@ -435,23 +433,16 @@ function normalizeShotPresets(value: unknown, legacyComments: boolean): ShotPres
     if (!isRecord(item)) return null
     const id = normalizedRequiredString(item.id)
     const title = normalizedRequiredString(item.title)
-    if (!id || !title || typeof item.content !== 'string' || !item.content.trim()) return null
-    const text = item.content.replace(/\r\n?/g, '\n')
-    const content = legacyComments ? migrateBracketComments(text) : text
-    const source = { text: content,
-      timingBlocks: item.timingBlocks === 'initialized' ? 'initialized' as const : undefined }
-    const timing = { ...source, ...normalizeShotTimeSettings(source, item.precisionTiming, 'precise') }
-    migrateTimingBlocks(timing)
-    const { precisionTiming } = timing
-    const timingSegments = normalizeTimingSegments(item.timingSegments)
-    const notes = editDialogueNotes({ text: content, precisionTiming, timingSegments }, [],
-      resolveTimingSegments(content, [], timingSegments), segment => segment.dialogueNotes)
-    const durations = notes?.precisionTiming ?? precisionTiming
-    const settings = notes?.timingSegments ?? timingSegments
-    presets.push({ id, title, content: notes?.text ?? content, timingBlocks: 'initialized',
-      ...(durations?.length ? { precisionTiming: durations } : {}),
-      ...(settings.length ? { timingSegments: settings } : {}),
-    })
+    if (!id || !title) return null
+    if (typeof item.content === 'string') {
+      const text = item.content.replace(/\r\n?/g, '\n')
+      if (!text.trim()) return null
+      presets.push({ id, title, content: documentFromText(legacyComments ? migrateBracketComments(text) : text) })
+    } else {
+      const parsed = shotDocumentSchema.safeParse(item.content)
+      if (!parsed.success || !shotText({ content: parsed.data }).trim()) return null
+      presets.push({ id, title, content: parsed.data })
+    }
   }
   return new Set(presets.map(preset => preset.id)).size === presets.length ? presets : null
 }

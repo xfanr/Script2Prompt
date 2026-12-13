@@ -16,7 +16,7 @@ export async function runReferenceNameTests() {
       const shot = createShot()
       shot.usePositionReference = true
       shot.characters = [createCharacterConfig('宋绪', true)]
-      shot.text = '道具[徽章]，宋绪OS：你好。'
+      shot.content = [{ type: 'paragraph', content: ['道具', { type: 'reference', value: '徽章' }, '，', { type: 'dialogue', speaker: '宋绪OS', content: ['你好。'] }] }]
       const output = composePrompt(config, shot, undefined, 8, [], '10-6', mode, '10-1')
       assert(output.includes(mode === 'basic' ? '宋绪的妆造是@' : '[宋绪.png]'), 'appearance')
       assert(output.includes(mode === 'basic' ? '音色是@' : '[宋绪.mp3]'), 'voice')

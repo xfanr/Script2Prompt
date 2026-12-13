@@ -2,7 +2,7 @@ import { defineComponent, h, type Component } from 'vue'
 import {
   AddFour, Attention, Baby, CheckCorrect, CheckOne, CheckSmall, CircleRightUp, CityOne,
   Close as ParkClose, CloseSmall, CodeBrackets, Copy, Creative, Crown, DataArrival, DatabaseSetting, Delete as ParkDelete, DeleteThree, Down, DownloadTwo,
-  ExpandDown, FileMusic as ParkFileMusic, FileRemoval, FileSuccess as ParkFileSuccess, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Left, Lightning, ListView, Local, Logout, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
+  ClearFormat, ExpandDown, FileMusic as ParkFileMusic, FileRemoval, FileSuccess as ParkFileSuccess, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Left, Lightning, ListView, Local, Logout, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
   FolderConversion as ParkFolderConversion, Peoples, PlaybackProgress, Plus as ParkPlus, PreviewOpen, ReduceUser, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingTwo,
   Slide, SlideTwo, SortTwo, SplitTurnDownRight as ParkSplitTurnDownRight, Star as ParkStar, SubtractSelection, SubtractSelectionOne, SunOne, Switch as ParkSwitch, Sync,
   Undo, Up, UploadTwo, User as ParkUser, VipOne, Voice, VoiceOff, Wallet, Write,
@@ -30,6 +30,7 @@ export const ArrowRight = icon(Right)
 export const HomeBackIcon = icon(Logout)
 export const PointBalanceIcon = icon(Lightning, 'filled', headerIconFill)
 export const OrganizeScriptIcon = icon(FormatBrush)
+export const ClearFormatIcon = icon(ClearFormat)
 export const CharacterNameListIcon = icon(ListView)
 export const Check = icon(CheckSmall)
 export const CheckCorrectIcon = icon(CheckCorrect)

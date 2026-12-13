@@ -14,11 +14,11 @@ export async function runNeighborUnitTests() {
   state.episodeGroups = [group]
   state.episodes = [previous, current, next]
   state.activeEpisodeId = current.id
-  state.episodes.forEach(episode => { episode.groupId = group.id; episode.shots[0].text = episode.title })
+  state.episodes.forEach(episode => { episode.groupId = group.id; episode.shots[0].content = [episode.title] })
   previous.shots = [createShot(1), createShot(2), createShot(2)]
   next.shots = [createShot(1), createShot(1), createShot(2)]
-  previous.shots[2].text = '上一集末镜'
-  next.shots[0].text = '下一集首镜'
+  previous.shots[2].content = ['上一集末镜']
+  next.shots[0].content = ['下一集首镜']
   test('defaults show current episode only', () => {
     assert(!current.showPreviousEpisodeUnit && !current.showNextEpisodeUnit, 'flags not false')
     assert(visibleShotCards(state, current).length === current.shots.length, 'neighbor enabled by default')
@@ -65,14 +65,14 @@ export async function runNeighborUnitTests() {
     assert(!neighboringEpisode(state, next, 1).episode, 'last episode wrapped')
   })
   test('all blank source hides but retains stored preference', () => {
-    previous.shots[2].text = ''
+    previous.shots[2].content = ['']
     assert(!visibleShotCards(state, current).some(card => card.region === 'previous'), 'blank source still displayed')
     assert(current.showPreviousEpisodeUnit, 'blank source cleared flag')
-    previous.shots[2].text = '恢复正文'
+    previous.shots[2].content = ['恢复正文']
     assert(visibleShotCards(state, current)[0].region === 'previous', 'restored source not shown')
   })
   test('deleting boundary unit selects new source boundary', () => {
-    const shots = previous.shots; previous.shots = [shots[0]]; shots[0].text = '较早单元'
+    const shots = previous.shots; previous.shots = [shots[0]]; shots[0].content = ['较早单元']
     assert(visibleShotCards(state, current)[0].shot === shots[0], 'boundary not recalculated')
     previous.shots = shots
   })
@@ -103,10 +103,10 @@ export async function runNeighborUnitTests() {
     state.activeEpisodeId = current.id
   })
   test('blank source and changed boundary update linked status', () => {
-    const texts = previous.shots.map(shot => shot.text)
-    previous.shots.forEach(shot => { shot.text = '' })
+    const texts = previous.shots.map(shot => shot.content)
+    previous.shots.forEach(shot => { shot.content = [''] })
     assert(!linkedSourceShotIds(state).has(previous.shots[2].id), 'blank source remains linked')
-    previous.shots.forEach((shot, index) => { shot.text = texts[index] })
+    previous.shots.forEach((shot, index) => { shot.content = texts[index] })
     previous.shots[2].unitNumber = 3
     const linked = linkedSourceShotIds(state)
     assert(!linked.has(previous.shots[1].id) && linked.has(previous.shots[2].id), 'old boundary remains linked')
@@ -168,7 +168,7 @@ export async function runNeighborUnitTests() {
       const episode = createEpisode(index + 1)
       episode.groupId = snapshot.episodeGroups[0].id
       episode.shots = [createShot(), createShot()]
-      episode.shots.forEach(shot => shot.text = `第${index + 1}集正文`)
+      episode.shots.forEach(shot => shot.content = [`第${index + 1}集正文`])
       episode.showPreviousEpisodeUnit = episode.showNextEpisodeUnit = true
       return episode
     })
@@ -213,10 +213,10 @@ export async function runNeighborUnitTests() {
     further.groupId = null
     assert(!visibleShotCards(snapshot, current).some(card => card.episode === further), 'chain crossed groups')
     further.groupId = current.groupId
-    next.shots.forEach(shot => shot.text = '')
+    next.shots.forEach(shot => shot.content = [''])
     assert(!visibleShotCards(snapshot, current).some(card => card.region === 'next'), 'blank episode allowed onward references')
     assert(next.showNextEpisodeUnit && current.showNextEpisodeUnit, 'blank source cleared preferences')
-    next.shots[0].text = '恢复'
+    next.shots[0].content = ['恢复']
     assert(visibleShotCards(snapshot, current).some(card => card.episode === further), 'restoring source text did not restore onward chain')
   })
   test('far reference selections and ownership survive JSON, WebDAV and reload validation', () => {

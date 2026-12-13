@@ -42,9 +42,9 @@ export async function runEpisodeScriptTests() {
     const episode = state.episodes[0]
     episode.scriptText = '原始剧本，与实际分镜不同'
     episode.shots = [
-      { ...createShot(), text: '第一镜', remark: '备注', thirtySecondMode: false },
-      { ...createShot(3), text: '第二镜', thirtySecondMode: true },
-    ].map(({ durationLimitSeconds, ...shot }) => shot) as typeof episode.shots
+      { ...createShot(), content: ['第一镜'], remark: '备注', durationLimitSeconds: 15 },
+      { ...createShot(3), content: ['第二镜'], durationLimitSeconds: 30 },
+    ]
     delete (episode as Partial<typeof episode>).splitScriptText
     const before = JSON.stringify(episode.shots)
     const migrated = normalizeAppState(state, config).episodes[0]
@@ -59,7 +59,7 @@ export async function runEpisodeScriptTests() {
     delete (state.episodes[0] as Partial<typeof state.episodes[0]>).splitScriptText
     delete (state.episodes[0] as Partial<typeof state.episodes[0]>).extractedDialogueText
     const migrated = normalizeAppState(state, config).episodes[0]
-    assert(migrated.splitScriptText === null && migrated.shots[0].text === '', 'load applied original to shots')
+    assert(migrated.splitScriptText === null && migrated.shots[0].content.join('') === '', 'load applied original to shots')
     assert(migrated.extractedDialogueText === null, 'legacy dialogue should start uninitialized')
   })
   await test('Saved split drafts remain independent from confirmed shots and retain exact spacing', () => {
@@ -67,39 +67,39 @@ export async function runEpisodeScriptTests() {
     const episode = state.episodes[0]
     episode.scriptText = '原始剧本'
     episode.splitScriptText = '\n---\n尚未确认的拆分草稿\n\n'
-    episode.shots[0].text = '此前确认的实际分镜'
+    episode.shots[0].content = ['此前确认的实际分镜']
     const migrated = normalizeAppState(state, config).episodes[0]
     assert(migrated.splitScriptText === episode.splitScriptText, 'draft reformatted or overwritten by actual shots')
-    assert(migrated.shots[0].text === episode.shots[0].text && migrated.scriptText === episode.scriptText, 'normalization applied pending draft')
+    assert(migrated.shots[0].content.join('') === episode.shots[0].content.join('') && migrated.scriptText === episode.scriptText, 'normalization applied pending draft')
   })
   await test('Legacy separator lines become ordinary separators without changing original text or literal plus signs', () => {
     const state = createInitialState(config), episode = state.episodes[0]
     const draft = '  +++ #备注#\r\n第一镜\r\n+++\r\n第二镜\n文字A+++B\n+++普通正文'
     episode.scriptText = draft
     episode.splitScriptText = draft
-    episode.shots[0].text = '已确认正文'
+    episode.shots[0].content = ['已确认正文']
     episode.shots[0].durationLimitSeconds = 15
     const loaded = normalizeAppState(state, config).episodes[0]
     assert(loaded.splitScriptText === '  --- #备注#\r\n第一镜\r\n---\r\n第二镜\n文字A+++B\n+++普通正文', 'legacy separator or literal plus signs changed incorrectly')
-    assert(loaded.scriptText === draft && loaded.shots[0].text === '已确认正文' && loaded.shots[0].durationLimitSeconds === 15, 'draft migration rewrote original text or confirmed shots')
+    assert(loaded.scriptText === draft && loaded.shots[0].content.join('') === '已确认正文' && loaded.shots[0].durationLimitSeconds === 15, 'draft migration rewrote original text or confirmed shots')
   })
   await test('Intentionally empty split scripts remain empty even with confirmed shots', () => {
     const state = createInitialState(config)
     state.episodes[0].scriptText = '原始剧本'
     state.episodes[0].splitScriptText = ''
-    state.episodes[0].shots[0].text = '已确认正文'
+    state.episodes[0].shots[0].content = ['已确认正文']
     const migrated = normalizeAppState(state, config).episodes[0]
-    assert(migrated.splitScriptText === '' && migrated.shots[0].text === '已确认正文', 'empty draft regenerated')
+    assert(migrated.splitScriptText === '' && migrated.shots[0].content.join('') === '已确认正文', 'empty draft regenerated')
   })
   await test('Data-file JSON validates and retains the optional split field independently', () => {
     const state = createInitialState(config)
     state.episodes[0].scriptText = '原始剧本'
     state.episodes[0].splitScriptText = '---\n拆分草稿'
-    state.episodes[0].shots[0].text = '已确认正文'
+    state.episodes[0].shots[0].content = ['已确认正文']
     state.episodes[0].extractedDialogueText = '\n第一句\n\n第二句\n'
     const files = new Map([...buildDataFiles(state)].map(([path, file]) => [path, parseDataFile(JSON.stringify(file), path)]))
     const loaded = assembleDataFiles(files, state).episodes[0]
-    assert(loaded.scriptText === '原始剧本' && loaded.splitScriptText === '---\n拆分草稿' && loaded.shots[0].text === '已确认正文', 'JSON roundtrip conflated data')
+    assert(loaded.scriptText === '原始剧本' && loaded.splitScriptText === '---\n拆分草稿' && loaded.shots[0].content.join('') === '已确认正文', 'JSON roundtrip conflated data')
     assert(loaded.extractedDialogueText === '\n第一句\n\n第二句\n', 'JSON lost dialogue line breaks')
     const path = groupFilePath(state.episodeGroups[0].id)
     const invalid = JSON.parse(JSON.stringify(files.get(path)))
@@ -119,16 +119,16 @@ export async function runEpisodeScriptTests() {
       const state = createInitialState(config)
       state.episodes[0].scriptText = '原始剧本'
       state.episodes[0].splitScriptText = '+++\n拆分草稿'
-      state.episodes[0].shots[0].text = '已确认正文'
+      state.episodes[0].shots[0].content = ['已确认正文']
       state.episodes[0].extractedDialogueText = '\n第一句\n\n第二句\n'
       await repository.save(state)
       let loaded = await repository.load(config)
-      assert(loaded.episodes[0].scriptText === '原始剧本' && loaded.episodes[0].splitScriptText === '---\n拆分草稿' && loaded.episodes[0].shots[0].text === '已确认正文', 'reload applied or lost draft')
+      assert(loaded.episodes[0].scriptText === '原始剧本' && loaded.episodes[0].splitScriptText === '---\n拆分草稿' && loaded.episodes[0].shots[0].content.join('') === '已确认正文', 'reload applied or lost draft')
       assert(loaded.episodes[0].extractedDialogueText === '\n第一句\n\n第二句\n', 'IndexedDB lost dialogue line breaks')
       loaded.episodes[0].splitScriptText = ''
       await repository.save(loaded)
       loaded = await repository.load(config)
-      assert(loaded.episodes[0].splitScriptText === '' && loaded.episodes[0].shots[0].text === '已确认正文', 'empty draft not retained')
+      assert(loaded.episodes[0].splitScriptText === '' && loaded.episodes[0].shots[0].content.join('') === '已确认正文', 'empty draft not retained')
     } finally { repository.close() }
   })
   await test('WebDAV roundtrip retains original, pending draft and confirmed shots', async () => {
@@ -137,7 +137,7 @@ export async function runEpisodeScriptTests() {
       const state = createInitialState(config)
       state.episodes[0].scriptText = '原始剧本'
       state.episodes[0].splitScriptText = '---\n拆分草稿'
-      state.episodes[0].shots[0].text = '已确认正文'
+      state.episodes[0].shots[0].content = ['已确认正文']
       state.episodes[0].extractedDialogueText = '\n第一句\n\n第二句\n'
       const dav = new MockDav()
       const result = await uploadDataFiles(dav.client(), buildDataFiles(state), {
@@ -147,7 +147,7 @@ export async function runEpisodeScriptTests() {
       assert(result.complete, 'upload failed')
       const downloaded = await downloadDataFiles(dav.client())
       const episode = assembleDataFiles(downloaded.files, state).episodes[0]
-      assert(episode.scriptText === '原始剧本' && episode.splitScriptText === '---\n拆分草稿' && episode.shots[0].text === '已确认正文', 'WebDAV conflated script data')
+      assert(episode.scriptText === '原始剧本' && episode.splitScriptText === '---\n拆分草稿' && episode.shots[0].content.join('') === '已确认正文', 'WebDAV conflated script data')
       assert(episode.extractedDialogueText === '\n第一句\n\n第二句\n', 'WebDAV lost dialogue line breaks')
     } finally { repository.close() }
   })

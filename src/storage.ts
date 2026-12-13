@@ -1,11 +1,12 @@
 import { assembleDataFiles, buildDataFiles, canonicalJson, parseDataFile } from './dataFiles'
-import { createId, createInitialState, STORAGE_KEY } from './defaults'
+import { SHOT_DOCUMENT_VERSION, createId, createInitialState, STORAGE_KEY } from './defaults'
 import { normalizeAppState } from './stateNormalization'
 import type { AppState, GlobalConfig } from './types'
 
 export const STORE_PREFIX = 'script2prompt.files.v1.'
 export const DATABASE_NAME = 'script2prompt.data.v1'
 const RECORDS = 'records'
+export const SCRIPT_BACKUP_KEY = 'script2prompt.before-content'
 const DIRECTORY_KEY = `${STORE_PREFIX}directory`
 const UI_KEY = `${STORE_PREFIX}ui`
 const JOURNAL_KEY = `${STORE_PREFIX}transaction`
@@ -30,7 +31,7 @@ function readRegistry(records: Records): SyncRegistry {
   return value
 }
 
-function stateFromRecords(records: Records): AppState {
+function stateFromRecords(records: Records, beforeMigration?: () => void): AppState {
   const directory = JSON.parse(records.get(DIRECTORY_KEY) ?? 'null')
   if (directory?.formatVersion !== 1 || !Array.isArray(directory.paths)) throw new Error('本地分组目录格式无效')
   const files = new Map()
@@ -41,6 +42,7 @@ function stateFromRecords(records: Records): AppState {
     files.set(path, parseDataFile(raw, path))
   }
   readRegistry(records)
+  if (beforeMigration && [...files.values()].some(file => file.appVersion < SHOT_DOCUMENT_VERSION)) beforeMigration()
   return assembleDataFiles(files, JSON.parse(records.get(UI_KEY) ?? '{}'))
 }
 
@@ -81,6 +83,7 @@ export function updateSyncTarget(repository: LocalRepository, identity: string, 
 
 export class LocalRepository {
   private database: Promise<IDBDatabase> | null = null
+  private scriptBackup?: string
   private directory: string | null = null
   private pending: Promise<unknown> = Promise.resolve()
 
@@ -121,10 +124,15 @@ export class LocalRepository {
       cursor.onsuccess = () => {
         try {
           const entry = cursor.result
+          if (entry?.key === SCRIPT_BACKUP_KEY) { entry.continue(); return }
           if (entry) { records.set(String(entry.key), entry.value); entry.continue(); return }
           const before = new Map(records)
           result = action(records)
           if (mode === 'readonly') return
+          if (this.scriptBackup && before.get(DIRECTORY_KEY) !== records.get(DIRECTORY_KEY)) {
+            store.put(this.scriptBackup, SCRIPT_BACKUP_KEY)
+            transaction.addEventListener('complete', () => { this.scriptBackup = undefined })
+          }
           for (const [key, value] of records) if (before.get(key) !== value) store.put(value, key)
           for (const key of before.keys()) if (!records.has(key)) store.delete(key)
         } catch (error) { failure = error; transaction.abort() }
@@ -154,6 +162,7 @@ export class LocalRepository {
         const oldSnapshot = legacy.get(STORAGE_KEY)
         const state = legacy.has(DIRECTORY_KEY) ? stateFromRecords(legacy)
           : oldSnapshot ? normalizeAppState(JSON.parse(oldSnapshot), defaultConfig) : createInitialState(defaultConfig)
+        if (source.size) this.scriptBackup = JSON.stringify(Object.fromEntries(source))
         const registry = readRegistry(legacy)
         const migrated = await this.transaction('readwrite', records => {
           if (records.has(DIRECTORY_KEY)) return null
@@ -179,7 +188,9 @@ export class LocalRepository {
         }
       }
       return this.transaction('readonly', records => {
-        const state = stateFromRecords(records)
+        const state = stateFromRecords(records, () => {
+          this.scriptBackup = JSON.stringify(Object.fromEntries(records))
+        })
         this.directory = records.get(DIRECTORY_KEY)!
         return state
       })

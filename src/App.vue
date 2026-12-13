@@ -386,19 +386,21 @@
                     <div class="script-title-main">
                       <span class="script-title-label">分镜详情</span>
                       <el-button class="title-copy-button" :icon="CopyDocument" text type="primary"
-                        :title="shotCopyButtonLabel(shot)" :aria-label="shotCopyButtonLabel(shot)"
-                        @mousedown.prevent @click="copyShotDetail(shot)" />
+                        :title="shotCopyButtonLabel(shot) + '，右键复制纯文本'" :aria-label="shotCopyButtonLabel(shot)"
+                        @mousedown.prevent @click="copyShotDetail(shot)" @contextmenu.prevent.stop="copyShotDetail(shot, true)" />
                       <el-button class="title-copy-button" :icon="CodeIcon" text type="primary"
                         title="编辑分镜源码" aria-label="编辑分镜源码" @click="shotEditorRefs.get(shot.id)?.openSource()" />
                       <div class="script-title-actions">
                         <el-button class="title-copy-button" :icon="Search" text type="primary" title="识别角色" aria-label="识别角色" @click="detectShotCharacters(shot)" />
+                        <el-button v-if="shotEditorRefs.get(shot.id)?.hasCameraNotes" class="title-copy-button" :icon="ClearFormatIcon" text type="primary"
+                          title="清除全部镜头说明" aria-label="清除全部镜头说明" @click="shotEditorRefs.get(shot.id)?.clearCameraNotes()" />
                       </div>
                     </div>
                     <div class="script-title-stats" role="group" aria-label="分镜时长">
                       <el-dropdown :persistent="false" trigger="click" @command="shot.durationLimitSeconds = $event" @dblclick.stop>
                         <el-button
                           class="shot-mode-trigger"
-                          :type="shot.text.trim() && shotDisplay(shot).timing.value.totalTenths < 40 ? 'danger' : 'default'"
+                          :type="shotDisplay(shot).view.value.text.trim() && shotDisplay(shot).timing.value.totalTenths < 40 ? 'danger' : 'default'"
                           text
                           :aria-label="`时长上限 ${shot.durationLimitSeconds} 秒`"
                           :title="`时长上限 ${shot.durationLimitSeconds} 秒。右键切换并应用到本集。`"
@@ -424,7 +426,7 @@
                         :key="activeShotVersion(shot).id"
                         :ref="(editor) => setShotEditorRef(shot.id, editor)"
                         :history-key="activeShotVersion(shot)"
-                        :model-value="shotDisplay(shot).document.value"
+                        :model-value="shot.content"
                         :characters="shotDisplay(shot).characters.value"
                         :timing-character-names="timingCharacterNames(shot)"
                         :timing="shotDisplay(shot).timing.value"
@@ -1143,7 +1145,7 @@ import {
   normalizeShotSceneSelection,
   promoteEpisodeToProject,
   sceneAssetKey,
-  SLASH_COMMENT_VERSION,
+  SHOT_DOCUMENT_VERSION,
   stripLegacyShotConnections,
 } from './defaults'
 import {
@@ -1160,11 +1162,7 @@ import {
   sceneReferenceName,
 } from './prompt'
 import { compactShotUnitNumbers, continuousEpisodes, formatShotNumber, formatShotReference, reconcileShotReferences, normalizeShotUnitNumber } from './shotNumber'
-import {
-  reconcileTimingSegments,
-  resolveTimingSegments,
-} from './timing'
-import type { AppState, CharacterConfig, CharacterUnit, Episode, EpisodeGroup, ExportPayload, GlobalConfig, PromptReview, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot, ShotDetailVersion, ShotInlineBlock, ShotMaterials } from './types'
+import type { AppState, CharacterConfig, CharacterUnit, Episode, EpisodeGroup, ExportPayload, GlobalConfig, PromptReview, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot, ShotDetailVersion, ShotMaterials } from './types'
 import { protectLiteralShotReferences, shotReferenceRanges } from './shotBlocks'
 import { outputShotTiming, type ShotTiming } from './precisionTiming'
 import { activeShotVersion, normalizeShotDetails, selectShotVersion, shotDetailFields, shotDetails, shotVersionLetter } from './shotVersions'
@@ -1173,7 +1171,7 @@ import { characterAssetsFor as assetsFor, initializeSharedCharacters, characterA
 import { compareCharacterAssets, episodeCharacterUnits, extendCharacterScopes, initializeProjectScopes, mapCharacterUnitReferences, pruneCharacterScopes, referencedCharacterNames } from './characterScopes'
 import { formatPromptReferences } from './prompt'
 import { firstFrameBodyStart, hasFirstFrame, parseShotComments } from './firstFrame'
-import { DeleteCharacterIcon, HomeBackIcon, GoStart, GoEnd, OutfitDescriptionIcon, PointBalanceIcon } from './icons'
+import { ClearFormatIcon, DeleteCharacterIcon, HomeBackIcon, GoStart, GoEnd, OutfitDescriptionIcon, PointBalanceIcon } from './icons'
 import { ProjectFolder, ProjectFolderFilled, ArchiveFolder, HistoryFolder, HistoryFolderFilled, MoreOneIcon } from './icons'
 import { normalizePromptReview, normalizeEpisodeProductionData } from './stateNormalization'
 import ShotRow from './components/ShotRow.vue'
@@ -1189,12 +1187,12 @@ import { normalizeMaterialConfirmations } from './defaults'
 import CharacterOutfitEditor from './components/CharacterOutfitEditor.vue'
 import CharacterTypeMenu from './components/CharacterTypeMenu.vue'
 import ScriptPreparationWorkspace from './components/ScriptPreparationWorkspace.vue'
-import { createPreparation, preparationState, normalizeEpisodeUnits, normalizePreparation, outfitOptions, remapPreparation, rebindUnitCharacters, stripScriptMetadata } from './scriptPreparation'
+import { createPreparation, preparationState, rebuildEpisodeFromScript, normalizeEpisodeUnits, normalizePreparation, outfitOptions, remapPreparation, rebindUnitCharacters, stripScriptMetadata } from './scriptPreparation'
 import type { ScriptPreparation } from './types'
 import type { CharacterOutfit, CharacterAsset } from './types'
 import { useAppState } from './useAppState'
 import { LocalRepository, readSyncTarget } from './storage'
-import { documentForDetail, editorFields, restoreEpisode, storeEpisode, type ShotDocument } from './shotDocument'
+import { dialogueNodes, projectDocument, shotText, type ShotDocument } from './shotDocument'
 import { buildDataFiles, canonicalJson, groupFilePath, mergeDownloadedFiles } from './dataFiles'
 import { acceptDownloadedFiles, downloadDataFiles, uploadDataFiles, type TransferItem, type TransferResult } from './webdavSync'
 import { notify } from './notification'
@@ -1249,7 +1247,7 @@ type ImportBatch = {
   episodes: Episode[]
   globalConfig: GlobalConfig | null
   pointInvoices: PointInvoice[]
-  legacyComments: boolean
+  rebuildShots: boolean
 }
 const reviewDrawCountOptions = [1, 1.5, 2, 2.5, 3, 3.5, 4] as const
 type ReviewDrawCountMode = '' | typeof reviewDrawCountOptions[number]
@@ -1497,11 +1495,8 @@ const fileInputRef = ref<HTMLInputElement | null>(null)
 const shotListRef = ref<HTMLElement | null>(null)
 const visibleShotIds = shallowRef(new Set<string>())
 const focusedShotId = ref('')
-const emptyShotBlocks: ShotInlineBlock[] = []
 const shotDisplays = new WeakMap<Shot, ReturnType<typeof createShotDisplay>>()
-const shotTimingWatchers = new Map<Shot, () => void>()
 const pendingShotDeletion = shallowRef<{ shotId: string; versionId: string; title: string; anchor: HTMLElement } | null>(null)
-let updatingShotContent: Shot | undefined
 const dataDialogVisible = ref(false)
 const reviewDialogVisible = ref(false)
 const dialogueDialogVisible = ref(false)
@@ -1552,11 +1547,12 @@ function materialReferencesForShot(shot: Shot) {
       const voiceIds = new Set<string>()
       const names = new Set<string>()
       for (const detail of shotDetails(shot)) {
-        for (const segment of detail.timingSegments) {
-          if (segment.kind === 'dialogue' && segment.voiceCharacterId) voiceIds.add(segment.voiceCharacterId)
+        for (const segment of dialogueNodes(detail.content)) {
+          if (segment.voiceCharacterId) voiceIds.add(segment.voiceCharacterId)
         }
-        const { detailText, timingText } = parseShotComments(protectLiteralShotReferences(detail.text, detail.inlineBlocks))
-        if (!detail.usePositionReference && hasFirstFrame(detail.precisionTiming) && !timingText.slice(0, firstFrameBodyStart(timingText, detail.precisionTiming)).trim()) {
+        const view = projectDocument(detail.content)
+        const { detailText, timingText } = parseShotComments(protectLiteralShotReferences(view.text, view.inlineBlocks))
+        if (!detail.usePositionReference && hasFirstFrame(view.precisionTiming) && !timingText.slice(0, firstFrameBodyStart(timingText, view.precisionTiming)).trim()) {
           const scene = firstFrameSceneReference(detail)
           if (scene) names.add(scene)
         }
@@ -2387,7 +2383,7 @@ async function leavePreparation() {
   }
 }
 
-async function applyPreparation() {
+async function applyPreparation(documents?: ReadonlyMap<string, ShotDocument>) {
   preparationSaving.value = true
   try {
     const names = preparationBatch.value.characters.map(asset => asset.name.trim())
@@ -2399,7 +2395,7 @@ async function applyPreparation() {
         if (notes.some(note => !note) || new Set(notes).size !== notes.length) throw new Error(`请为 ${asset.name} 填写不为空且不重复的服装备注`)
       }
     }
-    const next = preparationState(state, preparationBatch.value, preparationGroup.value!.id)
+    const next = preparationState(state, preparationBatch.value, preparationGroup.value!.id, undefined, documents)
     await replaceState(next)
     workspaceView.value = 'editor'
     notify.success('已应用剧本、素材与分镜')
@@ -2638,22 +2634,6 @@ function syncDialogueHighlightScroll() {
   dialogueHighlightRef.scrollLeft = dialogueInputRef.textarea.scrollLeft
 }
 
-watch(displayedShotCards, cards => {
-  const shots = new Set(cards.map(card => card.shot))
-  for (const [shot, stop] of shotTimingWatchers) {
-    if (shots.has(shot)) continue
-    stop()
-    shotTimingWatchers.delete(shot)
-  }
-  for (const shot of shots) {
-    if (shotTimingWatchers.has(shot)) continue
-    shotTimingWatchers.set(shot, watch(
-      [() => shot.text, () => shot.inlineBlocks, shotDisplay(shot).timingNames],
-      () => { if (updatingShotContent !== shot) syncShotTimingSegments(shot) },
-      { flush: 'sync' },
-    ))
-  }
-}, { immediate: true })
 
 watch([shotListRef, () => displayedShotCards.value.map(card => card.shot.id).join('\u0000')], ([list], _, onCleanup) => {
   if (!list) {
@@ -3659,19 +3639,21 @@ function createShotDisplay(shot: Shot) {
     const names = episode ? assetsFor(state, episode).map(character => character.name) : []
     return [...new Set([...names, ...shot.characters.map(character => character.name)].map(name => name.trim()).filter(Boolean))]
   })
-  const timing = computed(() => outputShotTiming(shot, resolveTimingSegments(shot.text, timingNames.value, shot.timingSegments, shot.inlineBlocks ?? [])))
+  const view = computed(() => projectDocument(shot.content))
+  const timing = computed(() => outputShotTiming(shot, view.value))
   return {
     timingNames,
-    document: computed(() => documentForDetail(shot, timingNames.value, true)),
+    view,
     availableCharacters: computed(() => availableCharacterAssets(shot)),
     characterRows: computed(() => shot.characters.map(character => ({ character, appearance: characterAppearanceInfo(character, shot) }))),
     characters: computed(() => shotTextCharacters(shot, episodeForShot(shot))),
     propReferences: computed(() => {
-      const { ranges } = parseShotComments(shot.text)
+      const { text, inlineBlocks } = view.value
+      const { ranges } = parseShotComments(text)
       const names = new Set<string>()
-      return shotReferenceRanges(shot.text, shot.inlineBlocks ?? emptyShotBlocks).filter(({ from, to, label }) => {
+      return shotReferenceRanges(text, inlineBlocks).filter(({ from, to, label }) => {
         if (ranges.some(({ start, end }) => from < end && to > start)) return false
-        const name = formatPromptReferenceName(prepareManualReferenceName(label, shot.text.slice(0, from)))
+        const name = formatPromptReferenceName(prepareManualReferenceName(label, text.slice(0, from)))
         if (names.has(name)) return false
         names.add(name)
         return true
@@ -3706,14 +3688,10 @@ function shotDetailSuffix(shot: Shot) {
 
 function switchShotVersion(shot: Shot, version: ShotDetailVersion) {
   if (version.detail === null) return
-  // The text and its offsets belong to the same version and must switch together.
-  updatingShotContent = shot
   selectShotVersion(shot, version)
-  updatingShotContent = undefined
   shot.pendingDetection = null
   shot.autoSyncNotice = null
   shot.undoCharacters = null
-  syncShotTimingSegments(shot)
 }
 
 async function addShotVersion(shot: Shot, event: MouseEvent) {
@@ -3735,7 +3713,7 @@ function requestShotDeletion(shot: Shot, versionId = '') {
   if (versionId) {
     const index = shot.detailVersions.findIndex(version => version.id === versionId)
     const detail = shot.detailVersions[index].detail ?? shot
-    if (!detail.text.trim()) {
+    if (!shotText(detail).trim()) {
       pendingShotDeletion.value = null
       deleteShotVersion(shot, versionId)
       return
@@ -3760,24 +3738,15 @@ function deleteShotVersion(shot: Shot, versionId: string) {
   shot.detailVersions.splice(index, 1)
 }
 
-function syncShotTimingSegments(shot: Shot) {
-  const reconciled = reconcileTimingSegments(shot.text, timingCharacterNames(shot), shot.timingSegments, shot.inlineBlocks ?? [])
-  if (JSON.stringify(reconciled) !== JSON.stringify(shot.timingSegments)) {
-    shot.timingSegments = reconciled
-  }
-}
-
 function updateShotContent(shot: Shot, document: ShotDocument) {
   deferShotSave()
-  updatingShotContent = shot
-  Object.assign(shot, editorFields(document))
-  updatingShotContent = undefined
+  shot.content = document
 }
 
 function promptPreviewWarnings(shot: Shot) {
   const warnings: string[] = []
   const configuredCharacters = shot.characters.filter((character) => character.name.trim())
-  const text = shot.text.trim()
+  const text = shotText(shot).trim()
 
   if (!configuredCharacters.length) {
     warnings.push('未配置角色')
@@ -3843,8 +3812,9 @@ function shotReferenceChoices(episode: Episode) {
   const choices = new Set<string>()
   for (const item of episodes) {
     for (const shot of item.shots) for (const detail of shotDetails(shot)) {
-      for (const reference of shotReferenceRanges(detail.text, detail.inlineBlocks)) {
-        const name = prepareManualReferenceName(reference.label, detail.text.slice(0, reference.from))
+      const { text, inlineBlocks } = projectDocument(detail.content)
+      for (const reference of shotReferenceRanges(text, inlineBlocks)) {
+        const name = prepareManualReferenceName(reference.label, text.slice(0, reference.from))
         if (/\.mp3$/i.test(formatPromptReferenceName(name)) || configuredAssets.has(name.replace(/\.[a-z\d]+$/i, ''))) continue
         choices.add(reference.label)
       }
@@ -3905,7 +3875,7 @@ async function detectShotCharacters(shot: Shot, options: { silent?: boolean; sho
     return false
   }
 
-  const detected = detectCharacters(shot.text, assetsFor(state, episode).map((character) => character.name))
+  const detected = detectCharacters(shotText(shot), assetsFor(state, episode).map((character) => character.name))
     .map((character) => ({ ...character, includeVoice: character.includeVoice && !isEnsembleCharacter(character.name, episode) }))
   shot.autoSyncNotice = null
 
@@ -4468,13 +4438,13 @@ function shotCopyButtonLabel(shot: Shot) {
   return shotEditorRefs.get(shot.id)?.hasSelection ? '复制所选源码' : '复制整段源码'
 }
 
-async function copyShotDetail(shot: Shot) {
-  const source = shotEditorRefs.get(shot.id)?.copySource()
+async function copyShotDetail(shot: Shot, plain = false) {
+  const source = shotEditorRefs.get(shot.id)?.copySource(plain)
   if (!source || !await copyText(source.text)) {
     notify.error('复制失败，请重试')
     return
   }
-  notify.success(source.fragment ? '已复制所选源码' : '已复制整段源码')
+  notify.success((source.fragment ? '已复制所选' : '已复制整段') + (plain ? '纯文本' : '源码'))
 }
 
 async function copyCharacterSettings(shot: Shot) {
@@ -4515,8 +4485,6 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  shotTimingWatchers.forEach(stop => stop())
-  shotTimingWatchers.clear()
   cancelAnimationFrame(shotScrollAnimation)
   groupSummaryTableObserver?.disconnect()
   window.clearTimeout(historyDateTimer)
@@ -4562,7 +4530,7 @@ function exportPayload() {
       starred: isGroupAutoStarred(group.id),
     })) as EpisodeGroup[],
     episodes: state.episodes.map((episode) => ({
-      ...storeEpisode(episode, assetsFor(state, episode)),
+      ...episode,
       starred: isEpisodeAutoStarred(episode),
       characters: JSON.parse(JSON.stringify(assetsFor(state, episode))),
       confirmedMaterialReferences: [...(state.episodeGroups.find(group => group.id === episode.groupId)?.confirmedMaterialReferences ?? episode.confirmedMaterialReferences)],
@@ -4676,10 +4644,10 @@ function parseImportPayload(value: unknown): ImportBatch {
 
   return {
     groups: payload.episodeGroups,
-    episodes: episodes.map(restoreEpisode),
+    episodes,
     globalConfig,
     pointInvoices: normalizePointInvoices(payload.pointInvoices),
-    legacyComments: storedVersion < SLASH_COMMENT_VERSION,
+    rebuildShots: storedVersion < SHOT_DOCUMENT_VERSION,
   }
 }
 
@@ -4703,12 +4671,11 @@ function applyImportBatches(batches: ImportBatch[], importMode: ImportMode, stat
       batch.groups,
       sourceConfig,
       state.globalConfig,
-      batch.legacyComments,
     )
     const groupIdMap = new Map(importedGroups.map((group) => [group.sourceId, group.group.id]))
     const importedEpisodes = batch.episodes.map((episode) => {
       const group = importedGroups.find(item => item.sourceId === episode.groupId)?.group
-      return normalizeImportedEpisode(episode, groupIdMap, batch.legacyComments, group?.characters ?? normalizeCharacterAssets(episode.characters))
+      return normalizeImportedEpisode(episode, groupIdMap, batch.rebuildShots, group?.characters ?? normalizeCharacterAssets(episode.characters))
     })
     const episodeIds = new Map(batch.episodes.map((episode, index) => [episode.id, importedEpisodes[index].id]))
     for (const group of importedGroups) remapPreparation(group.group.preparation, episodeIds, importedEpisodes)
@@ -4932,27 +4899,9 @@ function episodeComparableSignature(episode: Episode, contactPerson: string, spl
           includeAppearance: character.includeAppearance,
           statusText: character.statusText ?? '',
         })),
-        text: detail.text,
+        content: JSON.stringify(detail.content, (key, value) => key === 'voiceCharacterId'
+          ? assets.find(asset => asset.id === value)?.name : value),
         durationLimitSeconds: detail.durationLimitSeconds,
-        timingSegments: detail.timingSegments.map((segment) => segment.kind === 'dialogue'
-          ? {
-              kind: segment.kind,
-              sourceText: segment.sourceText,
-              speechRate: segment.speechRate,
-              toneText: segment.toneText,
-              tonePresets: segment.tonePresets,
-              voiceCharacter: assets.find(asset => asset.id === segment.voiceCharacterId)?.name,
-              durationTenths: segment.durationTenths,
-            }
-          : {
-              kind: segment.kind,
-              sourceText: segment.sourceText,
-              shotCount: segment.shotCount,
-              secondsPerShot: segment.secondsPerShot,
-            }),
-        inlineBlocks: detail.inlineBlocks,
-        precisionTiming: detail.precisionTiming,
-        timingBlocks: detail.timingBlocks,
         showOutputSeconds: detail.showOutputSeconds !== false,
       })),
       status: shot.status,
@@ -5009,7 +4958,6 @@ function normalizeImportedEpisodeGroups(
   groups: unknown,
   sourceConfig: GlobalConfig,
   targetConfig: GlobalConfig,
-  legacyComments: boolean,
 ): Array<{ sourceId: string; group: EpisodeGroup }> {
   if (!Array.isArray(groups)) {
     return []
@@ -5032,7 +4980,7 @@ function normalizeImportedEpisodeGroups(
       return {
         sourceId,
         group: {
-          preparation: normalizePreparation(value.preparation, legacyComments),
+          preparation: normalizePreparation(value.preparation),
           id: sourceId.startsWith(LEGACY_EPISODE_PROJECT_PREFIX) ? sourceId : createId('group'),
           characters: value.characters === null || value.characters === undefined ? null : normalizeCharacterAssets(value.characters),
           confirmedMaterialReferences: normalizeMaterialConfirmations(value.confirmedMaterialReferences),
@@ -5051,11 +4999,11 @@ function normalizeImportedEpisodeGroups(
     .filter((group): group is { sourceId: string; group: EpisodeGroup } => Boolean(group))
 }
 
-function normalizeImportedEpisode(episode: Episode, groupIdMap: Map<string, string>, legacyComments: boolean, timingAssets: CharacterAsset[]): Episode {
+function normalizeImportedEpisode(episode: Episode, groupIdMap: Map<string, string>, rebuildShots: boolean, timingAssets: CharacterAsset[]): Episode {
   const scenes = normalizeSceneAssets(episode.scenes)
-  const shots = Array.isArray(episode.shots) ? episode.shots : []
+  if (rebuildShots) rebuildEpisodeFromScript(episode, timingAssets)
+  const shots = episode.shots
   const groupId = typeof episode.groupId === 'string' ? groupIdMap.get(episode.groupId) ?? null : null
-  const timingNames = timingAssets.map(character => character.name)
   const normalizedShots = shots.map((shot) => {
     const normalized = stripLegacyShotConnections({
       ...createShot(),
@@ -5069,7 +5017,7 @@ function normalizeImportedEpisode(episode: Episode, groupIdMap: Map<string, stri
       undoCharacters: null,
       review: normalizePromptReview(shot.review),
     })
-    normalizeShotDetails(normalized, timingNames, detail => {
+    normalizeShotDetails(normalized, detail => {
       detail.referenceShotNumber ??= null
       detail.referenceEpisodeId = typeof detail.referenceEpisodeId === 'string' ? detail.referenceEpisodeId : null
       detail.usePositionReference = detail.usePositionReference === true
@@ -5077,7 +5025,7 @@ function normalizeImportedEpisode(episode: Episode, groupIdMap: Map<string, stri
       detail.scenes = normalizeImportedShotScenes(detail.scenes, scenes)
       detail.characters = Array.isArray(detail.characters)
         ? detail.characters.map(character => ({ ...character, id: createId('character') })) : []
-    }, legacyComments)
+    })
     return normalized
   })
   if (!episode.units?.length) remapSceneUnitNumbers(scenes, compactShotUnitNumbers(normalizedShots))
@@ -5095,14 +5043,14 @@ function normalizeImportedEpisode(episode: Episode, groupIdMap: Map<string, stri
     contactPerson: typeof episode.contactPerson === 'string' ? episode.contactPerson.trim() : '',
     splitEpisodeNumber: normalizeSplitEpisodeNumber(episode.splitEpisodeNumber),
     scenes,
-    props: [],
+    props: episode.props ?? [],
     productionData: normalizeEpisodeProductionData(episode.productionData),
     scriptText: typeof episode.scriptText === 'string' ? episode.scriptText : '',
     splitScriptText: normalizeSplitScriptText(episode.splitScriptText, normalizedShots),
     extractedDialogueText: typeof episode.extractedDialogueText === 'string' ? episode.extractedDialogueText : null,
     shots: normalizedShots,
   }
-  normalized.preparation = normalizePreparation(episode.preparation, legacyComments)
+  normalized.preparation = normalizePreparation(episode.preparation)
   normalized.units = normalizeEpisodeUnits(episode.units, normalized, normalizeCharacterAssets(episode.characters))
   normalized.units.forEach(unit => { unit.id = createId('unit') })
   normalized.shots.forEach(shot => { shot.unitId = normalized.units.find(unit => unit.unitNumber === shot.unitNumber)?.id ?? null })

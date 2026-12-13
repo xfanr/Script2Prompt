@@ -1,95 +1,55 @@
-import { projectDocument, shotDocumentSchema, type DocumentOptions, type EditorProjection } from './shotDocument'
-import { canonicalJson } from './dataFiles'
-import { migrateLegacyFirstFrame } from './firstFrame'
-import { isShotDurationLimit } from './precisionTiming'
-import { normalizeShotInlineBlocks } from './shotBlocks'
-import { normalizeTimingSegments } from './timing'
-import { SHOT_CAMERA_GROUPS } from './types'
+import { shotNodeTypes, projectDocument, shotDocumentSchema, type ShotDocument } from './shotDocument'
 
-export const SHOT_CLIPBOARD_VERSION = 3
-
-export function shotClipboardOptions({ durationLimitSeconds, timingBlocks }: DocumentOptions): DocumentOptions {
-  return { durationLimitSeconds, timingBlocks }
-}
-
-export type ShotClipboardData = EditorProjection & (
-  { format: 'script2prompt/shot-fragment' }
-  | { format: 'script2prompt/shot-detail'; options: DocumentOptions }
-) & { version: typeof SHOT_CLIPBOARD_VERSION }
-
-export function readShotClipboard(text: string, report?: (message: string) => void): ShotClipboardData | 'invalid' | 'unsupported' | undefined {
-  if (!text.trimStart().startsWith('{')) return
+export function readShotClipboard(text: string, mode: 'paste' | 'source' = 'paste'): ShotDocument | string | undefined {
+  if (!text.trimStart().startsWith('[')) return
   let value
   try { value = JSON.parse(text) }
-  catch { return /"format"\s*:\s*"script2prompt(?:-fragment)?"/.test(text) ? 'invalid' : undefined }
-  if (value?.format === 'script2prompt' || value?.format === 'script2prompt-fragment') {
-    if (value.version !== 4) return 'unsupported'
-    const parsed = shotDocumentSchema.safeParse(value)
-    if (!parsed.success) {
-      const issue = parsed.error.issues[0]
-      report?.((issue.path.join('.') || '分镜源码') + ' 的格式或字段值无效')
-      return 'invalid'
+  catch (error) {
+    if (mode !== 'source') return
+    return 'JSON 语法错误，' + (error as SyntaxError).message
+  }
+
+  // The source dialog accepts all arrays. Ordinary paste needs a recognizable node.
+  if (mode === 'paste' && !value.some((item: unknown) => typeof item === 'object' && item && 'type' in item
+    && typeof item.type === 'string' && shotNodeTypes.has(item.type)
+    && (item.type === 'reference' || item.type === 'comment' ? 'value' in item
+      : item.type === 'presetStart' || item.type === 'presetEnd' || 'content' in item))) return
+  return readShotDocument(value)
+}
+
+export function readShotDocument(value: unknown): ShotDocument | string {
+  const parsed = shotDocumentSchema.safeParse(value)
+  if (!parsed.success) {
+    // Each node is a union of plain text and a typed object. Follow the object branch.
+    let issue = parsed.error.issues[0]
+    const path = [...issue.path]
+    while (issue.code === 'invalid_union' && issue.errors[1]?.length) {
+      issue = issue.errors[1][0]
+      path.push(...issue.path)
     }
-    try {
-      const { options, ...content } = projectDocument(parsed.data)
-      return options
-        ? { ...content, format: 'script2prompt/shot-detail', version: SHOT_CLIPBOARD_VERSION, options }
-        : { ...content, format: 'script2prompt/shot-fragment', version: SHOT_CLIPBOARD_VERSION }
-    } catch (error) {
-      if (error instanceof Error) report?.(error.message)
-      return 'invalid'
-    }
+    const labels: Record<string, string> = { shot: '镜头', firstFrame: '首帧', paragraph: '段落', dialogue: '台词', action: '演出', reference: '引用' }
+    let node = value
+    const location = path.map(key => {
+      node = node && typeof node === 'object' ? Reflect.get(node, key) : undefined
+      if (typeof key === 'number') {
+        const type = node && typeof node === 'object' && 'type' in node ? String(node.type) : ''
+        return '第 ' + (key + 1) + ' 项' + (labels[type] ?? '')
+      }
+      return String(key)
+    }).join(' → ')
+    const field = path.at(-1)
+    if (issue.code === 'unrecognized_keys') return location + ' 包含未知字段 ' + issue.keys.join('、')
+    if (field === 'speed') return location + ' 必须是 4～8 的整数'
+    if (field === 'duration') return location + ' 应为非负秒数，台词时长最多保留一位小数'
+    if (field === 'type') return location + ' 不支持此节点类型'
+    if (field === 'content') return location + ' 应填写有效的内容数组'
+    return location + ' 的格式或字段值无效'
   }
-  if (value?.format !== 'script2prompt/shot-fragment' && value?.format !== 'script2prompt/shot-detail') return
-  if (value.version !== 1 && value.version !== 2 && value.version !== SHOT_CLIPBOARD_VERSION) return 'unsupported'
-  const { text: body, inlineBlocks, precisionTiming, timing, options } = value
-  if (typeof body !== 'string' || body.includes('\r') || !Array.isArray(inlineBlocks)
-    || !Array.isArray(precisionTiming) || !Array.isArray(timing)) return 'invalid'
-  // Importing clipboard JSON must not silently strip a block or its settings.
-  if (canonicalJson(normalizeShotInlineBlocks(inlineBlocks, body)) !== canonicalJson(inlineBlocks)) return 'invalid'
-  const cameraKeys = new Set<string>([...SHOT_CAMERA_GROUPS.map(group => group.key), 'text'])
-  const positions = new Set<number>()
-  for (const block of precisionTiming) {
-    if (!block || !Number.isInteger(block.lineStart) || block.lineStart < 0 || block.lineStart > body.length
-      || (block.lineStart > 0 && body[block.lineStart - 1] !== '\n') || positions.has(block.lineStart)
-      || (block.hidden !== undefined && block.hidden !== true)
-      || (block.firstFrame !== undefined && (value.version === 1 || block.firstFrame !== true || block.lineStart !== 0 || block.hidden))
-      || (block.keepOnEmpty !== undefined && block.keepOnEmpty !== true)
-      || (block.tenths !== undefined && (!Number.isSafeInteger(block.tenths) || block.tenths < 0))
-      || (block.camera !== undefined && (!block.camera || typeof block.camera !== 'object'
-        || Object.entries(block.camera).some(([key, part]) => !cameraKeys.has(key) || typeof part !== 'string')))
-      || Object.keys(block).some(key => !['lineStart', 'hidden', 'firstFrame', 'keepOnEmpty', 'tenths', 'camera'].includes(key))) return 'invalid'
-    positions.add(block.lineStart)
+  try {
+    projectDocument(parsed.data)
+    return parsed.data
   }
-  let end = 0
-  for (const entry of timing) {
-    if (!entry || !Number.isInteger(entry.from) || !Number.isInteger(entry.to) || entry.from < end
-      || entry.to <= entry.from || entry.to > body.length
-      || canonicalJson(normalizeTimingSegments([entry.config])[0]) !== canonicalJson(entry.config)
-      || typeof entry.config?.sourceText !== 'string') return 'invalid'
-    end = entry.to
+  catch (error) {
+    return error instanceof Error ? error.message : '分镜源码格式无效'
   }
-  precisionTiming.sort((a, b) => a.lineStart - b.lineStart)
-  const content: EditorProjection = { text: body, inlineBlocks, precisionTiming, timing }
-  if (value.format === 'script2prompt/shot-fragment') return { ...content, format: value.format, version: SHOT_CLIPBOARD_VERSION }
-  if (!options || ![undefined, 'pending', 'initialized'].includes(options.timingBlocks)) return 'invalid'
-  if (value.version !== SHOT_CLIPBOARD_VERSION && typeof options.thirtySecondMode !== 'boolean') return 'invalid'
-  const durationLimitSeconds = value.version === SHOT_CLIPBOARD_VERSION ? options.durationLimitSeconds
-    : options.thirtySecondMode ? 30 : 15
-  if (!isShotDurationLimit(durationLimitSeconds)) return 'invalid'
-  if (value.version === 1) {
-    if (typeof options.firstFrameMode !== 'boolean' || ![undefined, 'line'].includes(options.firstFrameLayout)) return 'invalid'
-    const legacy = { text: body, inlineBlocks, precisionTiming, firstFrameMode: options.firstFrameMode, firstFrameLayout: options.firstFrameLayout }
-    const changes = migrateLegacyFirstFrame(legacy)
-    content.text = legacy.text
-    content.inlineBlocks = legacy.inlineBlocks
-    content.precisionTiming = legacy.precisionTiming
-    if (changes) content.timing = content.timing.flatMap(entry => {
-      const from = changes.mapPos(entry.from, 1)
-      const to = changes.mapPos(entry.to, -1)
-      return from < to ? [{ ...entry, from, to }] : []
-    })
-  }
-  return { ...content, format: value.format, version: SHOT_CLIPBOARD_VERSION,
-    options: shotClipboardOptions({ durationLimitSeconds, timingBlocks: options.timingBlocks }) }
 }

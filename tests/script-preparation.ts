@@ -1,3 +1,6 @@
+import { projectDocument, shotText } from '../src/shotDocument'
+import { batchEpisodes, exportShotText, readShotBatch } from '../src/shotBatch'
+import { continuousRange } from '../src/shotNumber'
 import { normalizeGlobalConfig } from '../src/config'
 import {
   createCharacterAsset,
@@ -36,6 +39,43 @@ export async function runScriptPreparationTests() {
       results.push({ name, passed: false, error: String(error) })
     }
   }
+  await test('导出连续邻集及带编号的分镜正文，导入按编号匹配并保留原文与备注', () => {
+    const state = createInitialState(config)
+    const group = state.episodeGroups[0].id
+    const batch = analyzeScript([1, 2, 24, 25, 26, 27, 28, 44].map(n => `第${n}集\n${n}-1 日 外 门口\n开门。`).join('\n'), state, group, [])
+    batch.episodes[6].action = 'skip'
+    const unit = batch.episodes[3].units[0]
+    setPreparedUnitScript(unit, '停步。\n林晚：谁？\n--- #保留备注#\n回头。')
+    const episodes = batchEpisodes(batch.episodes)
+    const { first, last } = continuousRange(episodes.map(ep => ep.number), 25)
+    assert(first === 24 && last === 27 && !episodes.some(ep => ep.number === 28), '邻集跨过断档或包含跳过的集数')
+    const shots = episodes.find(ep => ep.number === 25)!.shots
+    assert(exportShotText(shots) === '--- 25-1-1\n停步。\n林晚：谁？\n\n--- 25-1-2\n回头。', '导出编号、正文或备注错误')
+    const [entry] = readShotBatch(JSON.stringify({ '25-1-1': [
+      { type: 'shot', camera: { scale: '近景' }, content: ['停步。'] },
+      { type: 'shot', content: [{ type: 'dialogue', speaker: '林晚', content: ['谁？'] }] },
+    ] }), new Map(shots.map(shot => [shot.key, shot])))
+    const next = preparationState(state, batch, group, undefined, new Map([[entry.id, entry.content]]))
+    const [a, b] = next.episodes.find(ep => ep.id === batch.episodes[3].episodeId)!.shots
+    assert(shotText(a) === shots[0].text && projectDocument(a.content).precisionTiming.length === 2, '未采用导入的镜头拆分')
+    assert(shotText(b) === '回头。' && b.remark === '保留备注' && projectDocument(b.content).precisionTiming.length === 1, '未匹配的分镜应按原文应用')
+  })
+  await test('批量分镜拒绝错误编号、同文件重复键、无效节点和改写的正文', () => {
+    const key = '24-1-1'
+    const originals = new Map([[key, { key, id: 'draft', text: '回头。' }]])
+    const value = '[{"type":"shot","content":["回头。"]}]'
+    for (const [input, expected] of [
+      ['{', '语法错误'], [value, '分镜号'], ['{}', '分镜号'],
+      [`{"24-1-2":${value}}`, '24-1-2'], [`{"24-1-1":${value},"24-1-1":${value}}`, '重复'],
+      ['{"24-1-1":[]}', 'shot'], ['{"24-1-1":["回头。"]}', 'shot'],
+      ['{"24-1-1":[{"type":"shot","camera":{"wrong":"中景"},"content":["回头。"]}]}', 'wrong'],
+      [`{"24-1-1":${value.replace('。', '！')}}`, '第 1 行'],
+    ]) {
+      let message = ''
+      try { readShotBatch(input, originals) } catch (error) { message = String(error) }
+      assert(message.includes(expected), `${input} 未正确提示 ${expected}，实际为 ${message}`)
+    }
+  })
   await test('相邻集按交界场景向下衔接，手动取消和反向选择随草稿保存', () => {
     const state = createInitialState(config)
     const group = state.episodeGroups[0].id
@@ -53,7 +93,7 @@ export async function runScriptPreparationTests() {
     const episode = state.episodes[0]
     const group = state.episodeGroups[0]
     const legacy = { connectPrevious: true, connectPreviousCount: 2, connectNext: true, connectNextCount: 1 }
-    episode.shots[0].text = '林晚关上门。'
+    episode.shots[0].content = ['林晚关上门。']
     Object.assign(episode.shots[0], legacy)
     group.preparation = analyzeScript('第2集\n2-1 夜 内 客厅\n林晚拿起雨伞。', state, group.id, [])
     Object.assign(group.preparation.episodes[0].units[0].shots[0], legacy)
@@ -61,7 +101,7 @@ export async function runScriptPreparationTests() {
     const loaded = normalizeAppState(state, config)
     const shot = loaded.episodes[0].shots[0]
     const draft = loaded.episodeGroups[0].preparation!.episodes[0].units[0].shots[0]
-    assert(shot.text === '林晚关上门。' && draft.text === '林晚拿起雨伞。', 'normalization changed shot text')
+    assert(shotText(shot) === '林晚关上门。' && shotText(draft) === '林晚拿起雨伞。', 'normalization changed shot text')
     assert(Object.keys(legacy).every(key => !(key in shot) && !(key in draft)), 'old connection fields survived loading')
 
     const repository = new LocalRepository(new MemoryStorage(), testDatabaseName())
@@ -162,14 +202,15 @@ export async function runScriptPreparationTests() {
     const batch = analyzeScript(text, state, group.id, [role])
     const original = batch.episodes[0].scriptText
     const unit = batch.episodes[0].units[0]
+    assert(exportShotText(batchEpisodes(batch.episodes)[0].shots).startsWith('--- 2-1-1\n△林晚坐下。\n林晚:你好......\n\n--- 2-1-2\n林晚:再见。'), '未开启自动整理时仍需按分隔符导出原文，排除备注')
     const id = unit.shots[0].id
     unit.shots[0].review.note = '保留评分'
     unit.shots[0].characters = [{ ...createCharacterConfig(role.name), characterId: role.id, outfitId: 'original' }]
     for (const episode of batch.episodes) for (const item of episode.units) setPreparedUnitScript(item, organizeScriptText(item.scriptText))
     assert(batch.sourceText === text && batch.episodes[0].scriptText === original, 'original imported script changed')
-    assert(batch.episodes[0].units.every(item => !item.scriptText.includes('△') && item.shots.every(shot => !shot.text.includes('△'))), 'not every unit and shot was organized')
+    assert(batch.episodes[0].units.every(item => !item.scriptText.includes('△') && item.shots.every(shot => !shotText(shot).includes('△'))), 'not every unit and shot was organized')
     assert(unit.shots.length === 2 && unit.shots[1].remark === '备注' && unit.shots.every(shot => shot.durationLimitSeconds === 30), 'split markers or notes were lost')
-    assert(unit.shots[0].text.includes('林晚：你好…') && unit.shots[0].id === id && unit.shots[0].review.note === '保留评分' && unit.shots[0].characters[0].outfitId === 'original', 'shot identity or configuration was lost')
+    assert(shotText(unit.shots[0]).includes('林晚：你好…') && unit.shots[0].id === id && unit.shots[0].review.note === '保留评分' && unit.shots[0].characters[0].outfitId === 'original', 'shot identity or configuration was lost')
     assert(batch.episodes[0].units[1].characters.some(usage => usage.characterId === role.id), 'formatting before recognition lost an action-only role')
   })
   await test('Editing organized unit text retains shot IDs and overrides when a removed split is restored', () => {
@@ -212,7 +253,7 @@ export async function runScriptPreparationTests() {
     assert(['林晚', '护士', '司机', '助理'].every(name => names.includes(name)), 'roster roles were lost')
     assert(!batch.characters.some(asset => asset.name === '角色' || asset.name === '只是台词'), 'roster label or words in dialogue became a role')
     assert(unit.scriptText === '林晚：人物：只是台词，不是名单。\n△护士走近。', 'cast line remained or dialogue was removed')
-    assert(unit.shots[0].text === unit.scriptText, 'initial shot contains cast metadata')
+    assert(shotText(unit.shots[0]) === unit.scriptText, 'initial shot contains cast metadata')
     assert(batch.sourceText === text && batch.episodes[0].scriptText.includes('人物：林晚'), 'original imported script was changed')
   })
   await test('Dialogue source and extraction exclude scene headings and cast lists but preserve spoken words', () => {
@@ -224,9 +265,9 @@ export async function runScriptPreparationTests() {
     const body = stripScriptMetadata(episode.scriptText)
     assert(body === '第1集\n林晚：人物：只是台词。\n司机：来了。', 'scene headings or cast lists leaked into the dialogue source')
     assert(extractDialogueText(body) === '人物\n只是台词\n来了', 'metadata leaked into extracted dialogue or spoken words changed')
-    const dialogues = episode.shots.flatMap(shot => shot.timingSegments.filter(segment => segment.kind === 'dialogue').map(segment => segment.sourceText))
+    const dialogues = episode.shots.flatMap(shot => projectDocument(shot.content).timing.map(piece => piece.config).filter(segment => segment.kind === 'dialogue').map(segment => segment.sourceText))
     assert(dialogues.join('/') === '人物：只是台词。/来了。', 'applying imported script did not retain dialogue timing')
-    assert(episode.shots.every(shot => !shot.inlineBlocks?.some(block => block.kind === 'dialogue')), 'applying imported script created dialogue widgets')
+    assert(episode.shots.every(shot => !('inlineBlocks' in shot)), 'applying imported script created dialogue widgets')
   })
   await test('Applying script preparation preserves explicit scene scopes and legacy scenes', () => {
     const { state, group } = setup()
@@ -250,8 +291,8 @@ export async function runScriptPreparationTests() {
     episode.scriptText = text
     episode.shots = [createShot(1), createShot(1)]
     episode.shots.forEach(shot => { shot.unitId = unit.id; shot.review.drawCount = 7 })
-    episode.shots[0].text = '林晚：你好。'
-    episode.shots[1].text = '△林晚坐下。'
+    episode.shots[0].content = ['林晚：你好。']
+    episode.shots[1].content = ['△林晚坐下。']
     const restored = analyzeScript(text, state, group.id, [role]).episodes[0].units[0]
     assert(restored.shots.length === 2 && restored.shots.every(shot => shot.review.drawCount === 7), 'cast cleanup reset shot configuration')
     assert(restored.shots[0].id === episode.shots[0].id && !restored.scriptText.includes('人物：'), 'identity or cleaned body changed')
@@ -334,7 +375,7 @@ export async function runScriptPreparationTests() {
   await test('Only shots over 45 seconds in episodes being applied require splitting', () => {
     const { state, group } = setup()
     const existing = state.episodes[0]
-    existing.shots[0].text = '既有分镜'
+    existing.shots[0].content = ['既有分镜']
     const dialogue = (length: number) => `演员：${'好'.repeat(length)}`
     const batch = analyzeScript([
       '第1集', '1-1 日 内 客厅', dialogue(300),
@@ -357,7 +398,7 @@ export async function runScriptPreparationTests() {
     const { state, group, role } = setup(),
       episode = state.episodes[0],
       shot = episode.shots[0]
-    shot.text = '林晚：旧正文'
+    shot.content = ['林晚：旧正文']
     shot.characters = [{ ...createCharacterConfig('林晚', true), characterId: role.id, statusText: '戴手表' }]
     shot.review.rating = 4
     shot.review.drawCount = 2
@@ -373,7 +414,7 @@ export async function runScriptPreparationTests() {
         next.episodes[0].shots[0].characters[0].statusText === '戴手表',
       'configured data was lost',
     )
-    assert(state.episodes[0].shots[0].text === '林晚：旧正文', 'candidate apply mutated original')
+    assert(shotText(state.episodes[0].shots[0]) === '林晚：旧正文', 'candidate apply mutated original')
   })
   await test('Script application initializes each shot once and reapplying preserves deleted and edited markers', () => {
     const { state, group } = setup()
@@ -382,17 +423,17 @@ export async function runScriptPreparationTests() {
     const prepared = batch.episodes[0]
     prepared.action = 'update'
     const draft = prepared.units[0].shots[0]
-    assert(!draft.precisionTiming && !outputShotTiming(draft).rows.some(row => !row.hidden), 'import generated markers before applying')
+    assert(!outputShotTiming(draft).rows.some(row => !row.hidden), 'import generated markers before applying')
 
     const applied = preparationState(state, batch, group.id, episode.id)
     const shot = applied.episodes[0].shots[0]
-    const secondLine = shot.text.indexOf('门开')
-    assert(shot.timingBlocks === 'initialized' && shot.precisionTiming?.map(block => block.lineStart).join() === `0,${secondLine}`, 'first application did not create the markers')
-    shot.precisionTiming = [{ lineStart: 0, hidden: true }, { lineStart: secondLine, camera: { scale: '近景' } }]
+    const secondLine = shotText(shot).indexOf('门开')
+    assert(projectDocument(shot.content).precisionTiming.map(block => block.lineStart).join() === `0,${secondLine}`, 'first application did not create the markers')
+    shot.content = ['灯亮。', { type: 'shot', camera: { scale: '近景' }, content: ['门开。'] }]
 
     const repeated = createPreparation(applied, applied.episodes[0])
     const edited = repeated.episodes[0].units[0].shots[0]
-    edited.text = '灯亮。\n脚步声响起。\n门开。'
+    edited.content = ['灯亮。', '脚步声响起。', '门开。']
     shot.showOutputSeconds = false
     const reapplied = preparationState(applied, repeated, group.id, episode.id)
     const result = reapplied.episodes[0].shots[0]
@@ -400,11 +441,11 @@ export async function runScriptPreparationTests() {
     const timing = outputShotTiming(result)
     assert(timing.requestedTenths === 60 && timing.rows[0].hidden, 'unmarked text stopped contributing to the duration')
     const visible = timing.rows.filter(row => !row.hidden)
-    assert(visible.length === 1 && visible[0].lineStart === edited.text.indexOf('门开') && visible[0].camera?.scale === '近景'
+    assert(visible.length === 1 && visible[0].lineStart === shotText(edited).indexOf('门开') && visible[0].camera?.scale === '近景'
       && visible[0].requestedStartTenths === 40, 'reapplying duplicated a marker or misplaced its settings')
-    result.precisionTiming = undefined
+    result.content = shotText(result).split('\n')
     const reloaded = normalizeAppState(reapplied, config).episodes[0].shots[0]
-    assert(!reloaded.precisionTiming && outputShotTiming(reloaded).requestedTenths === 60, 'loading resurrected absent markers')
+    assert(!projectDocument(reloaded.content).precisionTiming.length && outputShotTiming(reloaded).requestedTenths === 60, 'loading resurrected absent markers')
   })
   await test('Unit defaults and per-shot outfit overrides share the same prompt renderer', () => {
     const { state, group, role } = setup()
@@ -475,7 +516,7 @@ export async function runScriptPreparationTests() {
       ...JSON.parse(JSON.stringify(units[0])),
       id: 'new-unit',
       unitNumber: 2,
-      shots: [{ ...createShot(2), text: '林晚：新增片段' }],
+      shots: [{ ...createShot(2), content: ['林晚：新增片段'] }],
     }
     units.splice(1, 0, extra)
     units.forEach((unit, i) => {
@@ -498,20 +539,25 @@ export async function runScriptPreparationTests() {
     const formal = preparationState(state, initial, group.id, state.episodes[0].id)
     const episode = formal.episodes[0]
     const shot = episode.shots[0]
-    const mainText = shot.text
-    const alternate = { id: 'alternate', detail: { ...createShotDetail(), text: '这个版本正在使用。' } }
+    const mainText = shotText(shot)
+    const alternate = { id: 'alternate', detail: { ...createShotDetail(), content: ['这个版本正在使用。'] } }
     shot.detailVersions.push(alternate)
     selectShotVersion(shot, alternate)
-    shot.precisionTiming = [{ lineStart: 0, tenths: 34, camera: { scale: '特写' } }]
+    shot.content = [{ type: 'shot', tenths: 34, camera: { scale: '特写' }, content: ['这个版本正在使用。'] }]
 
     const batch = createPreparation(formal, episode)
     const draft = batch.episodes[0].units[0].shots[0]
-    assert(draft.text === mainText && draft.precisionTiming?.[0]?.lineStart === 0
-      && !draft.precisionTiming[0].camera && draft.detailVersions.length === 1, 'the active alternate leaked into the prepared draft')
-    draft.text = '更新第一版。'
+    assert(shotText(draft) === mainText && projectDocument(draft.content).precisionTiming?.[0]?.lineStart === 0
+      && !projectDocument(draft.content).precisionTiming[0].camera && draft.detailVersions.length === 1, 'the active alternate leaked into the prepared draft')
+    draft.content = ['更新第一版。']
     const result = preparationState(formal, batch, group.id, episode.id).episodes[0].shots[0]
-    assert(primaryShotDetail(result).text === draft.text, 'the primary version was not updated')
-    assert(result.text === '这个版本正在使用。' && result.precisionTiming?.[0]?.camera?.scale === '特写' && result.detailVersions[1].detail === null, 'reapplying replaced the selected alternate')
+    assert(shotText(primaryShotDetail(result)) === shotText(draft), 'the primary version was not updated')
+    assert(shotText(result) === '这个版本正在使用。' && projectDocument(result.content).precisionTiming?.[0]?.camera?.scale === '特写' && result.detailVersions[1].detail === null, 'reapplying replaced the selected alternate')
+    const imported = preparationState(formal, batch, group.id, episode.id, new Map([[draft.id, [
+      { type: 'shot' as const, camera: { scale: '远景' }, content: ['更新第一版。'] },
+    ]]])).episodes[0].shots[0]
+    assert(projectDocument(primaryShotDetail(imported).content).precisionTiming[0].camera?.scale === '远景'
+      && shotText(imported) === '这个版本正在使用。' && imported.detailVersions[1].detail === null, '批量导入应只写入第一版并保留当前版本')
   })
   await test('Renaming a draft role preserves configured shots by role ID and enters the selected episode', () => {
     const { state, group, role } = setup(),
@@ -554,8 +600,8 @@ export async function runScriptPreparationTests() {
     const { state, group, role } = setup()
     role.note = '原皮'
     role.outfits = [
-      { id: 'casual', note: '常服', appearanceDescription: '保留描述', units: [] },
-      { id: 'formal', note: '晚礼服', appearanceDescription: '', units: [] },
+      { id: 'casual', note: '常服', appearanceDescription: '保留描述', appearanceDescriptionEnabled: true, units: [] },
+      { id: 'formal', note: '晚礼服', appearanceDescription: '', appearanceDescriptionEnabled: false, units: [] },
     ]
     const batch = analyzeScript(source, state, group.id, [role])
     batch.episodes[0].units[0].characters[0].outfitId = 'casual'
@@ -590,7 +636,7 @@ export async function runScriptPreparationTests() {
   await test('Legacy configured shots initialize independent units without changing formal text', () => {
     const { state, group, role } = setup(),
       episode = state.episodes[0]
-    episode.shots[0].text = '林晚：原文'
+    episode.shots[0].content = ['林晚：原文']
     episode.shots[0].characters = [{ ...createCharacterConfig('林晚'), characterId: role.id }]
     delete (episode as Partial<typeof episode>).units
     const restored = normalizeAppState(state, config),

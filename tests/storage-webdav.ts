@@ -1,14 +1,15 @@
+import { projectDocument, shotText } from '../src/shotDocument'
 import { buildDataFiles, canonicalJson, groupFilePath, mergeDownloadedFiles, parseDataFile } from '../src/dataFiles'
-import { APP_VERSION, createCharacterAsset, createCharacterConfig, createEpisode, createEpisodeGroup, createInitialState, createSceneConfig, createShotDetail, SLASH_COMMENT_VERSION, STORAGE_KEY } from '../src/defaults'
+import { APP_VERSION, createCharacterAsset, createCharacterConfig, createEpisode, createEpisodeGroup, createInitialState, createSceneConfig, createShotDetail, STORAGE_KEY } from '../src/defaults'
 import { cloneGlobalConfig, mergeGlobalConfigs, normalizeGlobalConfig } from '../src/config'
-import { LocalRepository, STORE_PREFIX, readSyncTarget, updateSyncTarget } from '../src/storage'
+import { SCRIPT_BACKUP_KEY, LocalRepository, STORE_PREFIX, readSyncTarget, updateSyncTarget } from '../src/storage'
 import { WebDavClient, parseWebDavListing, type WebDavSettings } from '../src/webdav'
 import { acceptDownloadedFiles, downloadDataFiles, uploadDataFiles, type UploadOptions } from '../src/webdavSync'
 import type { AppState, GlobalConfig } from '../src/types'
 import { normalizeAppState } from '../src/stateNormalization'
 import { normalizeGroupResults, pendingGroupResults } from '../src/groupResults'
 import { resolveShotColors } from '../src/shotAppearance'
-import { selectShotVersion, shotDetails } from '../src/shotVersions'
+import { selectShotVersion, shotDetails, shotDetailFields } from '../src/shotVersions'
 import { databaseRecords, recordingDatabase, testDatabaseName } from './indexeddb-helper'
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -149,11 +150,10 @@ export async function runTests() {
   await test('Shot presets survive settings downloads and legacy settings preserve local presets', () => {
     const state = createInitialState(config)
     state.globalConfig.shotPresets = [
-      { id: 'wide', title: '全景', content: ' 全景。\n镜头缓慢推进。', timingBlocks: 'initialized',
-        precisionTiming: [{ lineStart: 0, camera: { scale: '全景', movement: '缓慢推进' } }, { lineStart: 5, hidden: true }],
-        timingSegments: [{ id: 'advance', kind: 'action', sourceText: '镜头缓慢推进。', shotCount: 1, secondsPerShot: 3.7 }],
-      },
-      { id: 'close', title: '特写', content: '切至手部特写。 ', timingBlocks: 'initialized' },
+      { id: 'wide', title: '全景', content: [
+        { type: 'shot', camera: { scale: '全景', movement: '缓慢推进' }, content: [' 全景。', { type: 'action', duration: 3.7, content: ['镜头缓慢推进。'] }] },
+      ] },
+      { id: 'close', title: '特写', content: ['切至手部特写。 '] },
     ]
     const settings = buildDataFiles(state).get('settings.json')!
     assert(settings.kind === 'settings', 'settings file missing')
@@ -166,9 +166,6 @@ export async function runTests() {
     assert(canonicalJson(restore(settings.globalConfig, createInitialState(config))) === canonicalJson(shotPresets), 'download changed preset order or content')
     const withVisibility = { ...settings.globalConfig, shotPresets: shotPresets.map((preset, index) => ({ ...preset, showOnHome: index === 0 })) }
     assert(canonicalJson(restore(withVisibility, state)) === canonicalJson(shotPresets), 'legacy visibility removed a preset or survived normalization')
-    const oldPresets = shotPresets.map(preset => ({ ...preset, timingBlocks: undefined }))
-    const migrated = restore({ ...settings.globalConfig, shotPresets: oldPresets }, state)
-    assert(migrated[0].precisionTiming?.[1]?.hidden && migrated[1].precisionTiming?.[0]?.lineStart === 0, 'legacy preset markers did not migrate')
     assert(canonicalJson(restore(legacyConfig, state)) === canonicalJson(shotPresets), 'old settings overwrote local presets')
     assert(restore({ ...settings.globalConfig, shotPresets: [] }, state).length === 0, 'explicit empty list did not clear presets')
     const jsonBackup = JSON.parse(JSON.stringify({ globalConfigSnapshot: state.globalConfig }))
@@ -193,58 +190,41 @@ export async function runTests() {
     assert(canonicalJson(download(legacy, state)) === canonicalJson(shotCameraPresets), 'old settings overwrote local camera presets')
     assert(download({ ...settings.globalConfig, shotCameraPresets: [] }, state).length === 0, 'an empty list restored removed defaults')
   })
-  await test('Legacy first frames migrate from both a local snapshot and a downloaded project exactly once', () => {
-    const state = createInitialState(config)
-    state.version = SLASH_COMMENT_VERSION - 1
+  await test('Legacy downloads and snapshots restart from the applied script, ignoring all editor data', async () => {
+    const { state, a } = await fixture()
     const episode = state.episodes[0]
+    episode.splitScriptText = '--- #开场#\n林晚：你好。\n---\n回头。'
+    episode.scriptText = '更早的剧本'
     const shot = episode.shots[0]
-    Object.assign(shot, { firstFrameMode: true })
-    shot.text = '【【首帧\n抬手。】】[杯子]\n下一镜。'
-    const from = shot.text.indexOf('[杯子]')
-    shot.inlineBlocks = [{ kind: 'reference', from, to: from + '[杯子]'.length }]
-    shot.precisionTiming = [{ lineStart: shot.text.indexOf('下一镜'), tenths: 30 }]
-    shot.detailVersions.push({ id: 'other-first-frame', detail: Object.assign(createShotDetail(), {
-      text: '开场。\n退场。', firstFrameMode: true, firstFrameLayout: 'line',
-      precisionTiming: [{ lineStart: 0, tenths: 18, camera: { scale: '近景' } }, { lineStart: 4 }],
-    }) })
-    const restored = normalizeAppState(JSON.parse(JSON.stringify(state)), config)
-    const downloaded = new Map([...buildDataFiles(state)].map(([path, file]) => [path, parseDataFile(JSON.stringify({ ...file, appVersion: state.version }), path)]))
-    const synced = mergeDownloadedFiles(state, downloaded)
-    for (const snapshot of [restored, synced, normalizeAppState(synced, config)]) {
-      const result = snapshot.episodes[0].shots[0]
-      assert(result.text === '首帧\n抬手。[杯子]\n下一镜。' && result.precisionTiming?.[0]?.firstFrame
-        && !('firstFrameMode' in result), 'legacy description was lost or migrated twice')
-      assert(result.inlineBlocks?.[0]?.from === result.text.indexOf('[杯子]'), 'first-frame material moved to the wrong offset')
-      assert(result.precisionTiming[1]?.hidden && result.precisionTiming[2]?.lineStart === result.text.indexOf('下一镜')
-        && result.precisionTiming[2]?.tenths === 30, 'saved body timing changed during migration')
-      const alternate = result.detailVersions[1]?.detail
-      assert(alternate?.text === '开场。\n退场。' && alternate.precisionTiming?.[0]?.firstFrame
-        && alternate.precisionTiming[0].tenths === 18 && alternate.precisionTiming[0].camera?.scale === '近景'
-        && !('firstFrameMode' in alternate), 'inactive version lost its first frame or ordinary settings')
+    shot.characters = [createCharacterConfig('林晚', true)]
+    Object.assign(shot, { text: '用户改写', content: [{ type: 'obsolete' }], status: 'complete', detailVersions: [{ id: 'old', detail: {} }] })
+    const files = buildDataFiles(state)
+    files.get(a)!.appVersion = 14
+    const remote = mergeDownloadedFiles(createInitialState(config), new Map([...files].map(([path, file]) => [path, parseDataFile(JSON.stringify(file), path)])))
+    for (const result of [normalizeAppState({ ...state, version: 14 }, config), remote]) {
+      const [first, next] = result.episodes.find(item => item.id === episode.id)!.shots
+      assert(first.id === shot.id && first.remark === '开场' && shotText(first) === '林晚：你好。' && shotText(next) === '回头。', 'script or shot identity lost')
+      assert(first.status === 'incomplete' && first.detailVersions.length === 1 && !('text' in first) && first.characters[0].name === '林晚', 'legacy details leaked or assets lost')
+      assert(projectDocument(first.content).timing[0].config.kind === 'dialogue', 'dialogue was not recognized')
     }
   })
-  await test('Shot detail versions survive legacy migration, local saves, and WebDAV files', async () => {
+  await test('Shot detail versions survive local saves and WebDAV files', async () => {
     const { state, repository } = await fixture()
     const episode = state.episodes[0]
     const shot = episode.shots[0]
-    shot.text = '保留这个旧分镜。'
-    const legacy = clone(state)
-    Reflect.deleteProperty(legacy.episodes[0].shots[0], 'detailVersions')
-    const migrated = normalizeAppState(legacy, config).episodes[0].shots[0]
-    assert(migrated.detailVersions.length === 1 && migrated.text === shot.text, 'old detail was not preserved as the single version')
-
-    const alternate = { id: 'alternate', detail: { ...createShotDetail(), text: '备用镜头。', durationLimitSeconds: 15 as const } }
+    shot.content = ['保留这个旧分镜。']
+    const alternate = { id: 'alternate', detail: { ...createShotDetail(), content: ['备用镜头。'], durationLimitSeconds: 15 as const } }
     shot.detailVersions.push(alternate)
     selectShotVersion(shot, alternate)
     shot.showOutputSeconds = true
-    shot.precisionTiming = [{ lineStart: 0, tenths: 38, camera: { scale: '近景' } }]
+    shot.content = [{ type: 'shot', tenths: 38, camera: { scale: '近景' }, content: ['备用镜头。'] }]
     await repository.save(state)
     const files = new Map([...buildDataFiles(state)].map(([path, file]) => [path, parseDataFile(JSON.stringify(file), path)]))
     for (const restored of [await repository.load(config), mergeDownloadedFiles(state, files)]) {
       const result = restored.episodes.find(item => item.id === episode.id)!.shots[0]
       assert(result.detailVersions[1].id === alternate.id && result.detailVersions[1].detail === null, 'active version was not restored')
-      assert(shotDetails(result).map(detail => detail.text).join('|') === '保留这个旧分镜。|备用镜头。', 'version texts were mixed')
-      assert(result.durationLimitSeconds === 15 && result.showOutputSeconds === true && result.precisionTiming?.[0]?.camera?.scale === '近景', 'independent settings were lost')
+      assert(shotDetails(result).map(shotText).join('|') === '保留这个旧分镜。|备用镜头。', 'version texts were mixed')
+      assert(result.durationLimitSeconds === 15 && result.showOutputSeconds === true && projectDocument(result.content).precisionTiming[0]?.camera?.scale === '近景', 'independent settings were lost')
     }
   })
   await test('Shared materials migrate to independent version snapshots and retain separate settings on reload', async () => {
@@ -254,11 +234,7 @@ export async function runTests() {
     shot.characters = [{ ...createCharacterConfig('林晚', true), outfitId: 'original', statusText: '站在门口' }]
     shot.usePositionReference = true
     shot.referenceShotNumber = 1
-    const legacyAlternate = createShotDetail()
-    for (const key of ['scenes', 'characters', 'usePositionReference', 'referenceShotNumber', 'referenceEpisodeId', 'useReverseAngle']) {
-      Reflect.deleteProperty(legacyAlternate, key)
-    }
-    shot.detailVersions.push({ id: 'alternate-materials', detail: legacyAlternate })
+    shot.detailVersions.push({ id: 'alternate-materials', detail: clone(shotDetailFields(shot)) })
     const migrated = normalizeAppState(state, config)
     const result = migrated.episodes[0].shots[0]
     selectShotVersion(result, result.detailVersions[1])
@@ -279,61 +255,39 @@ export async function runTests() {
         && !second.usePositionReference && second.referenceShotNumber === null, 'the alternate materials did not survive reloading')
     }
   })
-  await test('Dialogue notes migrate idempotently in both shot versions and preset clips', async () => {
-    const { state, repository } = await fixture()
-    const episode = state.episodes[0]
-    const shot = episode.shots[0]
-    const speaker = createCharacterAsset('林晚')
-    state.episodeGroups[0].characters = [speaker]
-    shot.text = '林晚VO（压低声音）：（紧张[钥匙]）别动。\n停下脚步。'
-    const ref = shot.text.indexOf('[钥匙]')
-    shot.inlineBlocks = [{ kind: 'reference', from: ref, to: ref + '[钥匙]'.length, showPrefix: false }]
-    shot.precisionTiming = [{ lineStart: shot.text.indexOf('\n') + 1, tenths: 33, camera: { scale: '中景' } }]
-    shot.timingSegments = [{ kind: 'dialogue', id: 'legacy-vo', sourceText: '别动。', speechRate: 'fast', durationTenths: 59, voiceCharacterId: speaker.id }]
-    shot.detailVersions.push({ id: 'alternate', detail: { ...createShotDetail(), text: '林晚（压低声音）：别动。', timingSegments: [
-      { kind: 'dialogue', id: 'legacy-ordinary', sourceText: '别动。', speechRate: 'medium', toneText: '紧张' },
-    ] } })
-    state.globalConfig.shotPresets = [{ id: 'old-clip', title: '旧预设', content: 'VO（远处）：（慌张）收到。' }]
+  await test('Legacy IndexedDB is backed up once and the next load uses the edited document', async () => {
+    const { repository, storage, a } = await fixture()
+    const key = STORE_PREFIX + a
+    const records = await databaseRecords(repository.databaseName, data => {
+      const old = JSON.parse(data.get(key)!)
+      old.appVersion = 14
+      old.episodes[0].scriptText = '第1集\n1-1 日 内 大厅\n走进大厅。\n1-2 夜 外 门前\n离开。'
+      delete old.episodes[0].shots[0].content
+      old.episodes[0].shots[0].document = { content: ['旧文档'] }
+      data.set(key, JSON.stringify(old))
+      data.delete(SCRIPT_BACKUP_KEY)
+    })
+    const state = await repository.load(config)
+    const [shot, next] = state.episodes.find(item => item.groupId === JSON.parse(records.get(key)!).group.id)!.shots
+    assert(shotText(shot) === '走进大厅。' && shotText(next) === '离开。' && next.unitNumber === 2 && !('document' in shot), 'original script fallback failed')
+    shot.content = [{ type: 'shot', content: [{ type: 'dialogue', speaker: '林晚', description: '紧张', speed: 5, content: ['别动。'] }] }]
     await repository.save(state)
-    const files = new Map([...buildDataFiles(state)].map(([path, file]) => [path, parseDataFile(JSON.stringify(file), path)]))
-    for (const restored of [await repository.load(config), mergeDownloadedFiles(state, files)]) {
-      const [current, alternate] = shotDetails(restored.episodes.find(item => item.id === episode.id)!.shots[0])
-      assert(current.text === '林晚VO（压低声音，紧张[钥匙]）：别动。\n停下脚步。', current.text)
-      assert(alternate.text === '林晚（压低声音，紧张）：别动。' && alternate.timingSegments[0].kind === 'dialogue'
-        && alternate.timingSegments[0].toneText === undefined, 'inactive version lost its note or left a duplicate')
-      const reference = current.inlineBlocks?.[0]
-      assert(reference?.kind === 'reference' && reference.showPrefix === false && current.text.slice(reference.from, reference.to) === '[钥匙]', 'material reference did not move with its text')
-      assert(current.precisionTiming?.[0]?.lineStart === current.text.indexOf('\n') + 1 && current.precisionTiming[0].camera?.scale === '中景', 'camera block moved to the wrong line')
-      const dialogue = current.timingSegments[0]
-      assert(dialogue.kind === 'dialogue' && dialogue.speechRate === 'fast' && dialogue.durationTenths === 59 && dialogue.voiceCharacterId === speaker.id, 'non-note timing settings were lost')
-      assert(restored.globalConfig.shotPresets[0].content === 'VO（远处，慌张）：收到。', 'preset clip did not migrate')
-      assert(canonicalJson(normalizeAppState(restored, config)) === canonicalJson(restored), 'repeated normalization changed the notes')
-    }
+    const fresh = new LocalRepository(storage, repository.databaseName)
+    const reloaded = await fresh.load(config)
+    assert(shotText(reloaded.episodes.flatMap(item => item.shots).find(item => item.id === shot.id)!) === '林晚（紧张）：别动。', 'document was rebuilt twice')
+    await fresh.save(reloaded)
+    const saved = await databaseRecords(repository.databaseName)
+    assert(JSON.parse(saved.get(SCRIPT_BACKUP_KEY)!)[key] === records.get(key), 'original file not backed up')
   })
-  await test('Old bracket comments migrate while current project and preset text keeps literal brackets', () => {
-    const old = createInitialState(config)
-    old.version = SLASH_COMMENT_VERSION - 1
-    const shot = old.episodes[0].shots[0]
-    shot.text = '【【旧注释\n备注】】[杯子]\n/*【【原有注释】】*/'
-    const from = shot.text.indexOf('[杯子]')
-    shot.inlineBlocks = [{ kind: 'reference', from, to: from + '[杯子]'.length }]
-    old.globalConfig.shotPresets = [{ id: 'old-clip', title: '旧片段', content: '【【片段注释】】正文' }]
-    const local = createInitialState(config)
-    local.episodes[0].shots[0].text = '【【作为正文】】'
-    local.globalConfig.shotPresets = [{ id: 'new-clip', title: '新片段', content: '【【普通文字】】' }]
-    const downloaded = new Map([...buildDataFiles(old)].map(([path, file]) => [path, parseDataFile(JSON.stringify({ ...file, appVersion: old.version }), path)]))
-    for (const restored of [normalizeAppState(old, config), mergeDownloadedFiles(local, downloaded)]) {
-      const result = restored.episodes.find(episode => episode.id === old.episodes[0].id)!.shots[0]
-      assert(result.text === '/*旧注释\n备注*/[杯子]\n/*【【原有注释】】*/' && result.inlineBlocks?.[0].from === from, 'bracket migration changed the nested text or reference offsets')
-      assert(restored.globalConfig.shotPresets[0].content === '/*片段注释*/正文', 'old preset comments were not migrated')
-    }
-    const remoteSettings = downloaded.get('settings.json')!
-    assert(remoteSettings.kind === 'settings', 'settings file missing')
-    const { shotPresets: _presets, ...legacySettings } = remoteSettings.globalConfig
-    downloaded.set('settings.json', parseDataFile(JSON.stringify({ ...remoteSettings, globalConfig: legacySettings }), 'settings.json'))
-    const mixed = mergeDownloadedFiles(local, downloaded)
-    assert(mixed.episodes.find(episode => episode.id === local.episodes[0].id)?.shots[0].text === '【【作为正文】】', 'a current project was treated as legacy')
-    assert(mixed.globalConfig.shotPresets[0].content === '【【普通文字】】', 'local preset text was treated as legacy')
+  await test('Legacy projects use unit script text when available and never fall back to the old editor', () => {
+    const state = createInitialState(config)
+    state.version = 14
+    const episode = state.episodes[0]
+    episode.shots[0].content = ['旧正文']
+    episode.units = [{ id: 'unit', unitNumber: 1, scriptText: '单元原文' } as typeof episode.units[number]]
+    assert(shotText(normalizeAppState(state, config).episodes[0].shots[0]) === '单元原文', 'unit script lost')
+    episode.units = []
+    assert(shotText(normalizeAppState(state, config).episodes[0].shots[0]) === '', 'old editor was used as fallback')
   })
   await test('Profile lists retain any positive count, custom names, order and active ID', () => {
     for (const count of [1, 7, 40]) {

@@ -1,3 +1,4 @@
+import type { ShotDocument } from './shotDocument'
 import type { ShotColors } from './shotAppearance'
 
 export type CompletionStatus = 'incomplete' | 'complete'
@@ -80,10 +81,7 @@ export interface DialogueExtractionConfig {
 export interface ShotPreset {
   id: string
   title: string
-  content: string
-  timingBlocks?: 'initialized'
-  precisionTiming?: ShotTimeBlock[]
-  timingSegments?: ShotTimingSegment[]
+  content: ShotDocument
 }
 
 export interface GlobalConfig {
@@ -232,14 +230,14 @@ export interface ActionTimingSegment {
 export type ShotTimingSegment = DialogueTimingSegment | ActionTimingSegment
 
 export type ShotInlineBlock = { from: number; to: number } & (
-  { kind: 'dialogue'; speechRate: DialogueSpeechRate } | { kind: 'reference'; showPrefix?: false } | { kind: 'preset-timing' }
+  { kind: 'action' } | { kind: 'dialogue'; speechRate: DialogueSpeechRate } | { kind: 'reference'; showPrefix?: false } | { kind: 'preset-timing' }
 )
 
 export const SHOT_CAMERA_GROUPS = [
   { key: 'scale', label: '景别', options: ['特写', '近景', '中景', '全景', '远景'] },
-  { key: 'composition', label: '构图', options: ['单人构图', '双人同框', '多人同框', '过肩镜头', '前后错位', '前景遮挡', '窥探视角'] },
+  { key: 'composition', label: '构图', options: ['过肩镜头', '前景遮挡', '窥探视角'] },
   { key: 'angle', label: '角度', options: ['低角度仰拍', '仰拍', '正面', '侧面', '背面', '俯拍', '鸟瞰'] },
-  { key: 'movement', label: '运镜', options: ['镜头静止', '跟随拍摄', '焦点转移', '镜头摇摄', '快速摇摄', '镜头左移', '镜头右移', '镜头上移', '镜头下移', '缓慢推进', '缓慢拉远', '急速推进', '急速拉远', '低角度环绕', '盘旋抬升'] },
+  { key: 'movement', label: '运镜', options: ['镜头静止', '跟随拍摄', '焦点转移', '镜头摇摄', '快速摇摄', '缓慢推进', '缓慢拉远', '低角度环绕', '盘旋抬升'] },
 ] as const
 
 export type ShotCameraField = typeof SHOT_CAMERA_GROUPS[number]['key']
@@ -275,13 +273,9 @@ export type ShotDurationLimit = typeof SHOT_DURATION_LIMITS[number]
 export const DEFAULT_SHOT_DURATION_LIMIT: ShotDurationLimit = 30
 
 export interface ShotDetail extends ShotMaterials {
-  text: string
+  content: ShotDocument
   durationLimitSeconds: ShotDurationLimit
-  timingSegments: ShotTimingSegment[]
-  inlineBlocks?: ShotInlineBlock[]
   showOutputSeconds?: boolean
-  timingBlocks?: 'pending' | 'initialized'
-  precisionTiming?: ShotTimeBlock[]
 }
 
 export interface ShotDetailVersion {

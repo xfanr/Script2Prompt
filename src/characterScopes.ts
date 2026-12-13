@@ -1,3 +1,4 @@
+import { projectDocument } from './shotDocument'
 import type { AppState, CharacterAsset, CharacterUnit, Episode } from './types'
 import { shotReferenceRanges } from './shotBlocks'
 import { shotDetails } from './shotVersions'
@@ -46,7 +47,8 @@ export function referencedCharacterNames(episode: Pick<Episode, 'shots'>, ids?: 
         names.add(ids ? character.name : character.name.trim())
         if (character.characterId) ids?.add(character.characterId)
       }
-      for (const { label } of shotReferenceRanges(detail.text, detail.inlineBlocks)) {
+      const { text, inlineBlocks } = projectDocument(detail.content)
+      for (const { label } of shotReferenceRanges(text, inlineBlocks)) {
         names.add(label.replace(/\.[a-z\d]+$/i, '').replace(/\.+$/u, '').trim())
       }
     }

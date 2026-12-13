@@ -1,3 +1,4 @@
+import { projectDocument } from './shotDocument'
 import { characterAppearance } from './sharedCharacters'
 import { createCharacterConfig } from './defaults'
 import { activePromptProfile } from './config'
@@ -162,9 +163,10 @@ export function composeShotDetail(
     const shortName = separator > 0 && stem.slice(0, separator).trim() ? stem.slice(separator + 1).trim() : ''
     return `${shortName || name}[${reference}]`
   }), names)
-  const protectedText = protectLiteralShotReferences(shot.text, shot.inlineBlocks, true)
+  const view = projectDocument(shot.content)
+  const protectedText = protectLiteralShotReferences(view.text, view.inlineBlocks, true)
   const precise = shot.showOutputSeconds !== false
-  const { rows, bodyStart, firstFrame: frameTiming } = timing ?? outputShotTiming(shot)
+  const { rows, bodyStart, firstFrame: frameTiming } = timing ?? outputShotTiming(shot, view)
   const { ranges } = parseShotComments(protectedText)
   const crossingComment = ranges.find(range => range.start < bodyStart && bodyStart < range.end)
   const voiceCandidates = buildCharacterMatchCandidates(names)

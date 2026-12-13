@@ -147,7 +147,7 @@
     </div>
 
     <ShotBlockActions remove-label="移除" :switch-label="allowFirstFrame ? '首帧' : undefined"
-      @remove="emit('remove')" @switch-block="emit('set-first-frame')" />
+      @remove="emit('remove')" @switch-block="emit('set-first-frame')"><slot /></ShotBlockActions>
   </div>
 </template>
 

@@ -1,0 +1,91 @@
+// Run with playwright-cli run-code --filename tests/shot-editor-ui.js on tests/episode-script-ui.html.
+async page => {
+  const check = (result, message) => { if (!result) throw Error(message) }
+  await page.locator('article.project-card').first().click()
+  const editor = page.locator('.shot-row .cm-content').first()
+  const press = key => page.keyboard.press(key)
+  const button = name => page.getByRole('button', { name, exact: true }).first()
+  const read = () => page.evaluate(() => window.episodeScriptTest.state.episodes[0].shots[0].content)
+  const text = () => page.evaluate(async () => {
+    const { shotText } = await import('/src/shotDocument.ts')
+    return shotText(window.episodeScriptTest.state.episodes[0].shots[0])
+  })
+  const paste = async content => editor.evaluate((el, content) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', JSON.stringify(content))
+    el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
+  }, content)
+  const shot = (scale, ...content) => ({ type: 'shot', camera: { scale }, content })
+  const say = (speaker, duration) => ({ type: 'dialogue', speaker, duration, content: ['好。'] })
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    configurable: true, value: { writeText: async text => { window.copied = text } },
+  }))
+  await editor.focus()
+  await paste([shot('中景', say('甲', 1)), shot('近景', say('乙', 4))])
+  await press('Control+Home')
+  await press('End')
+  await press('ArrowLeft')
+  await page.keyboard.insertText('的')
+  check((await read()).map(shot => shot.content[0].duration).join() === '1,4', 'editing swapped duplicate settings')
+  await press('Control+z')
+  await press('Control+Home')
+  await press('Shift+ArrowDown')
+  await press('Backspace')
+  const remaining = await read()
+  check(remaining[0].camera.scale === '近景' && remaining[0].content[0].duration === 4, 'deleted row replaced next shot')
+  await press('Control+End')
+  await paste([{ type: 'paragraph', content: ['再见。'] }])
+  check((await read())[0].content[0].duration === 4, 'end paste reset duration')
+  await press('Control+a')
+  await paste([{ type: 'firstFrame', content: ['开场'] }, shot('近景', '/*备注*/', '她点头。'), shot('全景', '她离开。')])
+  await press('Control+a')
+  await page.locator('.shot-row .title-copy-button').first().click()
+  check(await page.evaluate(() => JSON.parse(window.copied)[0].type === 'firstFrame'), 'lost first frame')
+  await paste([shot('中景', '新正文')])
+  check(await text() === '新正文', 'select-all did not replace first frame')
+  await press('Control+z')
+  await editor.locator('[data-precision-line]').nth(1).click()
+  await button('下移镜头').click()
+  check(await text() === '开场\n她离开。\n/*备注*/\n她点头。', 'move lost a continuation or moved the first frame')
+  await press('Control+z')
+  check(await text() === '开场\n/*备注*/\n她点头。\n她离开。', 'move undo failed')
+  await editor.focus()
+  await press('Control+a')
+  await paste([shot('特写', { type: 'dialogue', speaker: '甲', duration: 4, content: ['（紧张）好。'] })])
+  await editor.locator('[data-precision-line]').first().click()
+  const notes = page.locator('.shot-timing-tone input').first()
+  check(await notes.inputValue() === '紧张', 'missing inline notes')
+  await notes.fill('伤心')
+  await press('Enter')
+  check(await text() === '甲（伤心）：好。' && (await read())[0].content[0].duration === 4, 'notes duplicated or changed timing')
+  await editor.focus()
+  await press('Control+z')
+  check(await text() === '甲：（紧张）好。', 'notes undo lost the original node')
+  const clear = button('清除全部镜头说明')
+  check(!await clear.count(), 'clear shown without camera notes')
+  await press('Control+a')
+  await paste([
+    { type: 'firstFrame', camera: { text: '首帧保留' }, content: ['开场'] },
+    { type: 'shot', camera: { scale: '近景', composition: '过肩镜头', angle: '侧面', movement: '缓慢推进', text: '看向窗外' },
+      content: [{ ...say('甲', 3), description: '紧张' }] },
+    { type: 'shot', hidden: true, camera: { text: '隐藏保留' }, content: ['续行'] },
+    { type: 'shot', camera: { text: '推向门口' }, content: ['她回头。'] },
+  ])
+  const original = await read()
+  await page.locator('.shot-row').first().hover()
+  await button('添加版本').click()
+  check(await clear.evaluate(el => getComputedStyle(el).opacity === '1' && getComputedStyle(el).pointerEvents !== 'none'), 'clear hidden outside details')
+  await clear.click()
+  const expected = JSON.parse(JSON.stringify(original))
+  delete expected[1].camera.text
+  delete expected[3].camera
+  check(JSON.stringify(await read()) === JSON.stringify(expected) && !await clear.count(), 'clear changed other fields or left notes')
+  await press('Control+z')
+  check(JSON.stringify(await read()) === JSON.stringify(original), 'undo must restore all notes at once')
+  await press('Control+y')
+  check(JSON.stringify(await read()) === JSON.stringify(expected), 'redo did not clear notes')
+  await page.locator('.shot-version-switch').getByText('A', { exact: true }).click()
+  check(JSON.stringify(await read()) === JSON.stringify(original), 'clear modified another version')
+  await page.evaluate(() => { delete navigator.clipboard })
+  return 'Shot editor checks passed'
+}

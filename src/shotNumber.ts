@@ -6,15 +6,20 @@ export function continuousEpisodes(episodes: Episode[], current: Episode) {
   const number = episodeNumber(current.title)
   if (!number) return [current]
   const group = episodes.filter(episode => episode.groupId === current.groupId)
-  const numbers = new Set(group.map(episode => episodeNumber(episode.title)))
-  let first = number
-  let last = number
-  while (numbers.has(first - 1) && first > 1) first--
-  while (numbers.has(last + 1)) last++
+  const { first, last } = continuousRange(group.map(episode => episodeNumber(episode.title)), number)
   return group.filter(episode => {
     const value = episodeNumber(episode.title)
     return value >= first && value <= last
   }).sort((a, b) => episodeNumber(a.title) - episodeNumber(b.title))
+}
+
+export function continuousRange(values: number[], number: number) {
+  const numbers = new Set(values)
+  let first = number
+  let last = number
+  while (numbers.has(first - 1) && first > 1) first--
+  while (numbers.has(last + 1)) last++
+  return { first, last }
 }
 
 export function normalizeShotUnitNumber(value: unknown) {

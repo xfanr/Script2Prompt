@@ -215,7 +215,7 @@ import ShotTextEditor from './ShotTextEditor.vue'
 import { activeEnsembleAppearanceTemplate, cloneGlobalConfig, loadRuntimeDefaultConfig, normalizeGlobalConfig } from '../config'
 import { createContactPersonOption, createDialogueReplacementRule, createId, createReviewNotePrefixOption } from '../defaults'
 import { outputShotTiming } from '../precisionTiming'
-import { documentForDetail, editorFields, type ShotDocument } from '../shotDocument'
+import { shotText, type ShotDocument } from '../shotDocument'
 import { SHOT_CAMERA_GROUPS, type GlobalConfig } from '../types'
 import { notify } from '../notification'
 
@@ -254,11 +254,7 @@ const selectedShotPreset = computed(() => draft.value.shotPresets.find(preset =>
 const shotPresetEditor = computed(() => {
   const preset = selectedShotPreset.value
   if (!preset) return
-  const fields = {
-    text: preset.content, timingSegments: preset.timingSegments ?? [], precisionTiming: preset.precisionTiming,
-    inlineBlocks: [], characters: [], durationLimitSeconds: 15 as const, timingBlocks: 'initialized' as const,
-  }
-  return { timing: outputShotTiming(fields), document: documentForDetail(fields, [], true) }
+  return { timing: outputShotTiming({ content: preset.content, durationLimitSeconds: 15 }), document: preset.content }
 })
 const selectedCameraPreset = computed(() => draft.value.shotCameraPresets.find(preset => preset.id === selectedCameraPresetId.value))
 const isDirty = computed(() => JSON.stringify(draft.value) !== initialSignature.value)
@@ -318,16 +314,13 @@ function removeManagedScheme(kind: SchemeKind, id: string) {
 
 function addShotPreset(title: string) {
   const id = createId('shot-preset')
-  draft.value.shotPresets.push({ id, title, content: '', timingBlocks: 'initialized' })
+  draft.value.shotPresets.push({ id, title, content: [] })
   selectedShotPresetId.value = id
 }
 
 function updateShotPresetContent(document: ShotDocument) {
   const preset = selectedShotPreset.value!
-  const { text, precisionTiming, timingSegments } = editorFields(document)
-  preset.content = text
-  preset.precisionTiming = precisionTiming
-  preset.timingSegments = timingSegments.length ? timingSegments : undefined
+  preset.content = document
 }
 
 function renameShotPreset(id: string, title: string) {
@@ -432,7 +425,7 @@ function validateDraft() {
     return null
   }
 
-  const incompletePreset = draft.value.shotPresets.find(preset => !preset.title.trim() || !preset.content.trim())
+  const incompletePreset = draft.value.shotPresets.find(preset => !preset.title.trim() || !shotText(preset).trim())
   if (incompletePreset) {
     notify.warning('请填写预设片段的标题和内容')
     activeTab.value = 'presets'

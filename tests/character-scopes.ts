@@ -44,8 +44,8 @@ export async function runCharacterScopeTests() {
     assert(!characterAvailableInUnit(loaded.episodeGroups[0].characters![0], first.id, 1), 'empty scope permits adding')
   })
   test('legacy manual role references count as used episodes', ({ state, unused, second }) => {
-    unused.availableUnits = null
-    second.shots[0].text = '[配角.png]'
+    Object.assign(unused, { availableUnits: null })
+    second.shots[0].content = [{ type: 'reference', value: '配角.png' }]
     initializeCharacterScopes(state, state.episodes[0], [unused])
     assert(unused.availableUnits?.length === 2 && unused.availableUnits.every(unit => unit.episodeId === second.id), 'manual references ignored in migration')
   })
@@ -80,9 +80,9 @@ export async function runCharacterScopeTests() {
     assert(roles.sort(compareCharacterAssets).map(role => role.name).join(',') === 'Alpha,Role2,Role10', 'name ordering wrong')
   })
   test('reference status uses owning episode configurations and normalized brackets only', ({ first, second }) => {
-    first.shots[0].text = '[ 配角.png ] [音色.] [普通.mp3] 仅正文提及'
+    first.shots[0].content = [{ type: 'paragraph', content: [{ type: 'reference', value: '配角.png' }, ' ', { type: 'reference', value: '音色.' }, ' ', { type: 'reference', value: '普通.mp3' }, ' 仅正文提及'] }]
     first.scriptText = '[原始剧本角色]'
-    second.shots[0].text = '[其他集角色]'
+    second.shots[0].content = [{ type: 'reference', value: '其他集角色' }]
     const used = referencedCharacterNames(first)
     assert(used.has('林晚') && used.has('配角') && used.has('音色') && used.has('普通'), 'configured or normalized reference missing')
     assert(!used.has('原始剧本角色') && !used.has('其他集角色') && !used.has('仅正文提及'), 'unrelated content counted as reference')
@@ -125,7 +125,9 @@ export async function runCharacterScopeTests() {
     assert(asset.availableUnits.length === 1 && asset.availableUnits[0].episodeId === first.id && asset.availableUnits[0].unitNumber === 1, 'stale scope remains')
   })
   test('ungrouped legacy roles initialize independently', ({ state, separate, first }) => {
-    const asset = createCharacterAsset('林晚'); asset.availableUnits = null; separate.characters = [asset]
+    const asset = createCharacterAsset('林晚')
+    Object.assign(asset, { availableUnits: null })
+    separate.characters = [asset]
     initializeCharacterScopes(state, separate, separate.characters)
     assert(asset.availableUnits?.length === 1 && asset.availableUnits[0].episodeId === separate.id, 'ungrouped role inherited another episode')
   })

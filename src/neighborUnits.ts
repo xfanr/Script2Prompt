@@ -1,3 +1,4 @@
+import { shotText } from './shotDocument'
 import { episodeNumber } from './episodeContacts'
 import { shotDetails } from './shotVersions'
 import type { AppState, Episode, Shot } from './types'
@@ -31,7 +32,7 @@ export function visibleShotCards(state: AppState, current: Episode): ShotCard[] 
     let episode = current
     while (direction < 0 ? episode.showPreviousEpisodeUnit : episode.showNextEpisodeUnit) {
       const source = neighboringEpisode(state, episode, direction).episode
-      if (!source || !source.shots.some(shot => shotDetails(shot).some(detail => detail.text.trim()))) break
+      if (!source || !source.shots.some(shot => shotDetails(shot).some(detail => shotText(detail).trim()))) break
       const unit = source.shots[direction < 0 ? source.shots.length - 1 : 0].unitNumber
       const selected: ShotCard[] = source.shots.flatMap((shot, index) => shot.unitNumber === unit
         ? [{ episode: source, shot, index, region, order: '' }] : [])
