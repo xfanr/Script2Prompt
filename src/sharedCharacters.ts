@@ -86,7 +86,7 @@ export function shotOutfitSelection(outfits: CharacterOutfit[], unitOutfitId: st
   const unitOutfit = findOutfit(unitOutfitId)
   const fixedOutfit = findOutfit(shotOutfitId)
   const selectedOutfit = shotOutfitId ? fixedOutfit : unitOutfit
-  const value = fixedOutfit?.id ?? shotOutfitId ?? ''
+  const value = fixedOutfit && fixedOutfit === unitOutfit ? '' : fixedOutfit?.id ?? shotOutfitId ?? ''
   const options = outfits.map(outfit => ({
     value: outfit === unitOutfit ? '' : outfit.id,
     label: outfit.note || '未命名服装',
@@ -95,7 +95,7 @@ export function shotOutfitSelection(outfits: CharacterOutfit[], unitOutfitId: st
   return {
     value,
     label: selectedOutfit ? selectedOutfit.note || '未命名服装' : '待分配',
-    options: options.map(option => ({ ...option, disabled: option.value === value })),
+    options: options.map(option => ({ ...option, selected: option.value === value })),
   }
 }
 
@@ -108,11 +108,18 @@ export function characterUnits(state: AppState, episode: Episode, asset: Charact
     .sort((a, b) => a - b).map(unitNumber => ({ episodeId: item.id, unitNumber, label: `${Number(item.title.match(/\d+/)?.[0] ?? 0)}-${unitNumber}` })))
 }
 
-export function validateCharacterOutfits(state: AppState, episode: Episode, asset: CharacterAsset): string {
+export function outfitNameError(asset: Pick<CharacterAsset, 'name' | 'outfits'>) {
   if (asset.outfits.length < 2) return ''
   const notes = asset.outfits.map(outfit => outfit.note.trim())
-  if (notes.some(note => !note)) return '请填写每套服装的备注'
-  if (new Set(notes).size !== notes.length) return '同一角色的服装备注不能重复'
+  if (notes.includes('')) return `请为「${asset.name}」的每套服装填写名称`
+  if (new Set(notes).size !== notes.length) return `「${asset.name}」的服装名称不能重复`
+  return ''
+}
+
+export function validateCharacterOutfits(state: AppState, episode: Episode, asset: CharacterAsset): string {
+  if (asset.outfits.length < 2) return ''
+  const error = outfitNameError(asset)
+  if (error) return error
   for (const unit of characterUnits(state, episode, asset)) {
     const count = asset.outfits.filter(outfit => outfit.units.some(item => item.episodeId === unit.episodeId && item.unitNumber === unit.unitNumber)).length
     if (count !== 1) return `请为单元 ${unit.label} 分配一套服装`

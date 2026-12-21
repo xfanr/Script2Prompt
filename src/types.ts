@@ -88,7 +88,7 @@ export interface GlobalConfig {
   prompt: PromptConfig
   dataCollection: DataCollectionConfig
   dialogueExtraction: DialogueExtractionConfig
-  appearance: { shotColors: ShotColors }
+  appearance: { shotColors: ShotColors; shotKeywords: string }
   shotPresets: ShotPreset[]
   shotCameraPresets: ShotCameraPreset[]
 }
@@ -116,6 +116,7 @@ export interface CharacterAsset {
   note: string
   isEnsemble: boolean
   isMain: boolean
+  isNarrator?: boolean
   // Legacy roles are initialized in their owning episode context on first use.
   availableUnits: CharacterUnit[] | null
   appearanceDescription: string
@@ -209,6 +210,8 @@ export interface PointInvoice {
 }
 
 export interface DialogueTimingSegment {
+  translationId?: string
+  englishText?: string
   id: string
   kind: 'dialogue'
   sourceText: string
@@ -268,7 +271,7 @@ export interface ShotMaterials {
   characters: CharacterConfig[]
 }
 
-export const SHOT_DURATION_LIMITS = [15, 30] as const
+export const SHOT_DURATION_LIMITS = [30, 15] as const
 export type ShotDurationLimit = typeof SHOT_DURATION_LIMITS[number]
 export const DEFAULT_SHOT_DURATION_LIMIT: ShotDurationLimit = 30
 
@@ -304,6 +307,9 @@ export interface GroupResults {
 }
 
 export interface EpisodeGroup {
+  dialogueLanguage: 'zh' | 'en'
+  translations: Record<string, string>
+  outputReplacementRules: DialogueReplacementRule[]
   preparation: ScriptPreparation | null
   confirmedMaterialReferences: string[]
   characters: CharacterAsset[] | null
@@ -337,6 +343,7 @@ export interface Episode {
   productionData: EpisodeProductionData
   scriptText: string
   splitScriptText: string | null
+  englishDialogueOutput?: { source: string; text: string }
   extractedDialogueText: string | null
   shots: Shot[]
 }
@@ -348,7 +355,10 @@ export interface UnitCharacter {
   sourceNames: string[]
 }
 
+export interface DialogueLink { id: string; speaker: string; text: string }
+
 export interface EpisodeUnit {
+  dialogueLinks?: DialogueLink[]
   id: string
   unitNumber: number
   initialNumber: string
@@ -361,6 +371,7 @@ export interface EpisodeUnit {
 }
 
 export interface PreparedUnit extends EpisodeUnit {
+  extraTranslations?: string[]
   shots: Shot[]
   issues: string[]
 }
@@ -384,7 +395,7 @@ export interface ScriptPreparation {
   episodes: PreparedEpisode[]
   characters: CharacterAsset[]
   aliases: { name: string; targetId: string | null }[]
-  materialView: 'character' | 'shots'
+  materialView: 'character' | 'english' | 'shots'
   selectedUnitId: string | null
   selectedCharacterId: string | null
 }

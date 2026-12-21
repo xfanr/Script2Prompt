@@ -3,7 +3,7 @@ import { createId, createReviewNotePrefixOption, DEFAULT_ENSEMBLE_APPEARANCE_TEM
 import { mergeContactPersonOptions } from './episodeContacts'
 import { migrateBracketComments } from './firstFrame'
 import { documentFromText, shotDocumentSchema, shotText } from './shotDocument'
-import { normalizeShotColors } from './shotAppearance'
+import { defaultShotKeywords, normalizeShotColors } from './shotAppearance'
 import { SHOT_CAMERA_GROUPS, type ContactPersonOption, type DialogueReplacementRule, type EnsembleAppearanceTemplate, type GlobalConfig, type PromptProfile, type ReferenceMode, type ReviewNotePrefixOption, type ShotCameraPreset, type ShotCameraSettings, type ShotPreset } from './types'
 
 const RUNTIME_CONFIG_SCHEMA_VERSION = 1
@@ -113,6 +113,7 @@ export function normalizeGlobalConfig(value: unknown, legacyComments = false): G
     return null
   }
 
+  const appearance = isRecord(value.appearance) ? value.appearance : {}
   return {
     prompt: {
       activeProfileId,
@@ -133,7 +134,8 @@ export function normalizeGlobalConfig(value: unknown, legacyComments = false): G
       replacementRules,
     },
     appearance: {
-      shotColors: normalizeShotColors(isRecord(value.appearance) ? value.appearance.shotColors : undefined),
+      shotColors: normalizeShotColors(appearance.shotColors),
+      shotKeywords: typeof appearance.shotKeywords === 'string' ? appearance.shotKeywords : defaultShotKeywords,
     },
     shotPresets,
     shotCameraPresets,
@@ -256,7 +258,7 @@ export function migrateLegacyGlobalConfig(
     dialogueExtraction: {
       replacementRules: dialogueRules,
     },
-    appearance: { shotColors: { ...fallback.appearance.shotColors } },
+    appearance: { ...fallback.appearance, shotColors: { ...fallback.appearance.shotColors } },
     shotPresets: fallback.shotPresets.map(preset => ({ ...preset })),
     shotCameraPresets: cloneGlobalConfig(fallback).shotCameraPresets,
   }

@@ -1,6 +1,8 @@
 import { parseShotComments } from './firstFrame'
+import { englishTiming } from './englishTiming'
 import { DIALOGUE_SPEECH_RATES } from './types'
 import type {
+  CharacterAsset,
   DialogueSpeechRate,
   DialogueTimingSegment,
   ShotTimingSegment,
@@ -17,6 +19,14 @@ export interface DialogueVoiceCue {
   speaker: string
   from: number
   to: number
+}
+
+export function resolveDialogueVoice(voices: CharacterAsset[], cue: DialogueVoiceCue | undefined, selected?: string) {
+  const manual = selected && voices.find(voice => voice.id === selected && !voice.isEnsemble)
+  if (manual) return manual
+  if (cue?.marker === 'VO' && cue.speaker === '旁白') {
+    return voices.find(voice => voice.isMain && voice.isNarrator)
+  }
 }
 
 export interface ResolvedTimingSegment extends Omit<ParsedTimingSegment, 'speechRate'> {
@@ -129,7 +139,7 @@ function parseTimingSegments(text: string, characterNames: string[], blocks: Sho
   const annotations = parseShotComments(text)
   text = annotations.timingText
   const names = normalizeCharacterNames(characterNames)
-  const voiceMarker = '(?:[oO][sS]|(?:手机)?[vV][oO])'
+  const voiceMarker = '(?:[oO][sS]|(?:手机|旁白)?[vV][oO])'
   const cueEnding = `(?<notes>(?:\\s*${dialogueToneGroup})*)(?<separator>\\s*[：:])`
   const speakerPattern = names.length
     ? `(${names.map(escapeRegExp).join('|')})\\s*(?:${voiceMarker}\\s*)?|${voiceMarker}\\s*`
@@ -234,7 +244,7 @@ export function countNonPunctuationCharacters(text: string) {
   return Array.from(text.replace(/[\p{P}\p{S}\s]/gu, '')).length
 }
 
-function spokenText(text: string) {
+export function spokenText(text: string) {
   let parenthesisDepth = 0
   let result = ''
   for (let index = 0; index < text.length; index += 1) {
@@ -277,7 +287,7 @@ export function analyzeDialogueTiming(text: string, speechRate: DialogueSpeechRa
   }
 }
 
-export function analyzeScriptTiming(text: string, characterNames: string[]): TimingAnalysis {
+export function analyzeScriptTiming(text: string, characterNames: string[], english?: Iterator<string>): TimingAnalysis {
   const analysis: TimingAnalysis = {
     totalCharacters: countNonPunctuationCharacters(parseShotComments(text).timingText),
     dialogueCharacters: 0,
@@ -290,6 +300,14 @@ export function analyzeScriptTiming(text: string, characterNames: string[]): Tim
     if (config.kind === 'action') {
       analysis.actionSeconds += config.secondsPerShot * config.shotCount
     } else {
+      const translation = english?.next().value
+      if (translation) {
+        const { words, tenths, pauseSeconds } = englishTiming(translation, config.speechRate)
+        analysis.dialogueCharacters += words
+        analysis.dialogueArticulationSeconds += tenths / 10 - pauseSeconds
+        analysis.punctuationSeconds += pauseSeconds
+        continue
+      }
       const spoken = spokenText(sourceText)
       const count = countNonPunctuationCharacters(spoken)
       analysis.dialogueCharacters += count
@@ -300,5 +318,6 @@ export function analyzeScriptTiming(text: string, characterNames: string[]): Tim
   analysis.totalSeconds = analysis.dialogueArticulationSeconds
     + analysis.punctuationSeconds
     + analysis.actionSeconds
+  if (english) analysis.totalSeconds = Math.round(analysis.totalSeconds * 10) / 10
   return analysis
 }

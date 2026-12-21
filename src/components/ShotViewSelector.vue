@@ -3,7 +3,7 @@
     :model-value="state.singleExpandedShotId ?? undefined"
     :options="options"
     size="small"
-    class="shot-view-segmented"
+    class="segmented-circle segmented-primary shot-view-segmented"
     aria-label="分镜展开模式"
     @change="$emit('change', $event)"
   >

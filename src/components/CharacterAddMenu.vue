@@ -5,9 +5,9 @@
     <template #dropdown>
       <el-dropdown-menu class="character-add-menu">
         <template v-for="group in groups" :key="group.value">
-          <li class="character-add-group-heading el-select-group__title" role="presentation">
+          <li class="material-menu-heading el-select-group__title" role="presentation">
             <UiEmoji :emoji="group.emoji" /><span>{{ group.label }}</span>
-            <div class="character-add-scopes">
+            <div class="material-menu-scopes">
               <el-checkbox :model-value="scopes[group.value] === 'nearby'" size="small" :aria-label="`${group.label}邻集`"
                 @update:model-value="scopes[group.value] = $event ? 'nearby' : 'unit'" @click.stop>邻集</el-checkbox>
               <el-checkbox :model-value="scopes[group.value] === 'drama'" size="small" :aria-label="`${group.label}全剧`"

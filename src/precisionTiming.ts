@@ -1,5 +1,6 @@
 import { documentSegments, projectDocument } from './shotDocument'
 import { FIRST_FRAME_SECONDS, firstFrameBodyStart, hasFirstFrame } from './firstFrame'
+import { englishTiming } from './englishTiming'
 import { analyzeDialogueTiming, dialogueCueNotes, type DialogueVoiceCue, type ResolvedTimingSegment } from './timing'
 import { SHOT_CAMERA_GROUPS, SHOT_DURATION_LIMITS } from './types'
 import type { ShotCameraSettings, ShotDetail, ShotDurationLimit, ShotTimingSegment } from './types'
@@ -25,7 +26,9 @@ export interface ShotTimingRow {
 export function segmentTenths(segment: ShotTimingSegment) {
   return segment.kind === 'action'
     ? Math.round(segment.shotCount * segment.secondsPerShot * 10)
-    : segment.durationTenths ?? Math.round(analyzeDialogueTiming(segment.sourceText, segment.speechRate).totalSeconds * 10)
+    : segment.durationTenths ?? (segment.englishText
+      ? englishTiming(segment.englishText, segment.speechRate).tenths
+      : Math.round(analyzeDialogueTiming(segment.sourceText, segment.speechRate).totalSeconds * 10))
 }
 
 function allocateTenths(weights: number[], target: number) {
@@ -116,13 +119,20 @@ function fitShotTiming(rows: ShotTimingRow[], firstFrameMode: boolean, durationL
   }
 }
 
-export function outputShotTiming(detail: Pick<ShotDetail, 'content' | 'durationLimitSeconds'>, shot = projectDocument(detail.content)) {
+export function outputShotTiming(detail: Pick<ShotDetail, 'content' | 'durationLimitSeconds'>, shot = projectDocument(detail.content), translations?: Record<string, string>) {
   const segments = documentSegments(shot)
+  if (translations) for (const segment of segments) {
+    const config = segment.config
+    if (config.kind === 'dialogue' && config.translationId)
+      segment.config = { ...config, englishText: translations[config.translationId]?.trim() }
+  }
   const { timingText } = shot
   const firstFrame = hasFirstFrame(shot.precisionTiming)
   const bodyStart = firstFrame ? firstFrameBodyStart(timingText, shot.precisionTiming) : 0
   const keptEmpty = new Set(shot.precisionTiming?.flatMap(block => block.keepOnEmpty && !block.hidden && !block.firstFrame ? [block.lineStart] : []))
-  return { ...fitShotTiming(timingRows(shot, bodyLines(timingText, bodyStart, keptEmpty), segments), firstFrame, detail.durationLimitSeconds), bodyStart }
+  const rows = timingRows(shot, bodyLines(timingText, bodyStart, keptEmpty), segments)
+  const frameDialogues = translations && firstFrame ? segments.filter(s => s.start < bodyStart && s.config.kind === 'dialogue') : []
+  return { ...fitShotTiming(rows, firstFrame, detail.durationLimitSeconds), bodyStart, frameDialogues }
 }
 
 export type ShotTiming = ReturnType<typeof outputShotTiming>
@@ -144,6 +154,17 @@ export function shotTimingLabel(
   if (!precise) return settings
   const timestamp = `${startTenths / 10}-${(startTenths + tenths) / 10}秒`
   return settings ? `${timestamp}：${settings}` : timestamp
+}
+
+export function renderSpeech(text: string, english: string, labels: string[]) {
+  let inserted = false
+  // Preserve inline directions, comments and material references in the Chinese prompt.
+  return text.split(/(（[^）]*）|\([^)]*\)|[\[\uE002][^\]]+\]|\/\*.*?\*\/)/gs).map((piece, i) => {
+    if (i % 2 || !piece.trim()) return piece
+    if (inserted) return ''
+    inserted = true
+    return `\uE003${labels.push(english) - 1}\uE004`
+  }).join('')
 }
 
 export function annotateShotTiming(
@@ -198,6 +219,11 @@ export function annotateShotTiming(
       if (sourceTone) {
         parts.push(text.slice(start, sourceTone.from))
         start = sourceTone.to
+      }
+      if (config.englishText) {
+        const from = Math.max(segment.start, start)
+        parts.push(text.slice(start, from), renderSpeech(text.slice(from, segment.end), config.englishText, labels))
+        start = segment.end
       }
     }
   }

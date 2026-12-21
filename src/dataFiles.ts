@@ -138,7 +138,7 @@ export function mergeDownloadedFiles(local: AppState, downloaded: Map<string, Da
       if (globalConfig.dataCollection.contactPersonOptions === undefined) {
         globalConfig.dataCollection.contactPersonOptions = local.globalConfig.dataCollection.contactPersonOptions.map((option) => ({ ...option }))
       }
-      globalConfig.appearance ??= { shotColors: { ...local.globalConfig.appearance.shotColors } }
+      globalConfig.appearance ??= { ...local.globalConfig.appearance, shotColors: { ...local.globalConfig.appearance.shotColors } }
       // An old remote file without presets borrows presets already using the local syntax.
       const appVersion = globalConfig.shotPresets === undefined ? APP_VERSION : file.appVersion
       globalConfig.shotPresets ??= local.globalConfig.shotPresets.map(preset => ({ ...preset }))

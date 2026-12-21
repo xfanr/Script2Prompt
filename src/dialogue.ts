@@ -28,19 +28,37 @@ export function normalizeDialogueReplacementRules(rules: unknown): DialogueRepla
   return Array.from(byForbidden.values())
 }
 
-export function applyDialogueReplacementRules(text: string, rules: DialogueReplacementRule[]) {
+export function replacementRuleError(rules: DialogueReplacementRule[]) {
+  const terms = rules.map(rule => rule.forbidden.trim())
+  if (terms.includes('')) return '请填写原词'
+  if (new Set(terms).size !== terms.length) return '原词不能重复'
+}
+
+function createTextReplacer(rules: DialogueReplacementRule[]) {
   const sortedRules = rules
     .filter((rule) => rule.forbidden)
     .map((rule, index) => ({ rule, index }))
     .sort((a, b) => Array.from(b.rule.forbidden).length - Array.from(a.rule.forbidden).length || a.index - b.index)
 
   if (!sortedRules.length) {
-    return text
+    return
   }
 
   const replacements = new Map(sortedRules.map(({ rule }) => [rule.forbidden, rule.replacement]))
   const pattern = new RegExp(sortedRules.map(({ rule }) => escapeRegExp(rule.forbidden)).join('|'), 'g')
-  return text.replace(pattern, (match) => replacements.get(match) ?? match)
+  return (text: string) => text.replace(pattern, match => replacements.get(match)!)
+}
+
+export function applyDialogueReplacementRules(text: string, rules: DialogueReplacementRule[]) {
+  return createTextReplacer(rules)?.(text) ?? text
+}
+
+export function createOutputReplacer(rules: DialogueReplacementRule[]) {
+  const replace = createTextReplacer(rules)
+  if (!replace) return
+  // Keep bracketed material names intact, even when a rule includes punctuation.
+  return (text: string) => text.split(/(\[[^\[\]\r\n]+\])/g)
+    .map((part, index) => index % 2 ? part : replace(part)).join('')
 }
 
 function escapeRegExp(value: string) {

@@ -4,16 +4,14 @@
       <slot name="brand" />
       <div class="preparation-header-main">
         <div class="stage-page-title">
-          <el-button class="workspace-back-button" :icon="HomeBackIcon" aria-label="返回工作区" title="返回工作区" @click="emit('close')" />
+          <el-button class="workspace-back-button" :icon="HomeBackIcon" aria-label="返回工作区" title="返回工作区" @click="closeWorkspace" />
           <span class="preparation-project-title" :title="groupTitle">{{ groupTitle }}</span>
         </div>
         <nav class="preparation-header-menu stage-header workbench-menu" aria-label="剧本操作">
           <el-button size="large" text :icon="PreparationScriptImportIcon" @click="importVisible = true">导入剧本</el-button>
           <el-button size="large" text :icon="PreparationCharacterImportIcon" @click="characterImportVisible = true">导入角色</el-button>
-          <el-divider direction="vertical" />
-          <el-button size="large" text :icon="ScriptAnalysisIcon" :disabled="!current" @click="exchange = 'export'">导出分镜</el-button>
         </nav>
-        <el-button class="workspace-back-button preparation-exit-button" :icon="CloseIcon" aria-label="退出剧本处理" title="退出剧本处理" @click="emit('close')" />
+        <el-button class="workspace-back-button preparation-exit-button" :icon="CloseIcon" aria-label="退出剧本处理" title="退出剧本处理" @click="closeWorkspace" />
       </div>
     </header>
     <div class="preparation-layout">
@@ -48,7 +46,7 @@
               </span>
               <el-popconfirm virtual-triggering :virtual-ref="deleteUnitAnchor" :trigger="[]" :visible="Boolean(unitToDelete)"
                 :title="`删除单元 ${unitToDelete?.episode.number}-${unitToDelete?.unit.unitNumber} 及其分镜？`"
-                placement="bottom-end" :width="240" confirm-button-text="删除" cancel-button-text="取消"
+                placement="bottom-end" :width="240" confirm-button-text="删除"
                 @update:visible="(visible: boolean) => { if (!visible) unitToDelete = null }" @confirm="deleteUnit" />
             </div>
           </div>
@@ -58,21 +56,22 @@
                 v-for="{ episode, unit } in allUnits"
                 :key="unit.id"
                 class="material-library-folder preparation-unit-row"
-                :class="{ active: unit.id === current?.unit.id, skipped: episode.action === 'skip' }"
+                :class="{ active: unit.id === activeUnitId, skipped: episode.action === 'skip' }"
               >
                 <button
                   class="preparation-unit-link"
                   type="button"
                   :data-preparation-unit="unit.id"
                   :aria-label="`查看单元${episode.number}-${unit.unitNumber}`"
-                  :aria-description="unitWarningIds.has(unit.id) ? (batch.materialView === 'character' ? '服装待分配' : '分镜待拆分') : undefined"
-                  :aria-current="unit.id === current?.unit.id ? 'page' : undefined"
-                  @click="selectUnit(unit.id)"
+                  :aria-description="unitWarningIds.has(unit.id) ? (batch.materialView === 'character' ? '服装待分配' : batch.materialView === 'english' ? '译文行数不匹配' : '分镜待拆分') : undefined"
+                  :aria-current="unit.id === activeUnitId ? 'page' : undefined"
+                  :disabled="batch.materialView === 'english' && (episode.action === 'skip' || !hasDialogue(unit))"
+                  @click="navigateUnit(unit.id)"
                 >
                   <span class="unit-number" :title="`${episode.number}-${unit.unitNumber}`">{{ episode.number }}-{{ unit.unitNumber }}</span>
                   <span class="unit-place">{{ defaultSceneFor(unit)?.name || '待定场景' }}</span>
                   <el-tag v-if="episode.action === 'skip'" size="small" type="info">跳过</el-tag>
-                  <span v-else-if="unitWarningIds.has(unit.id)" class="preparation-dot" aria-hidden="true" />
+                  <span v-else-if="unitWarningIds.has(unit.id)" class="preparation-dot" :class="{ untranslated: batch.materialView === 'english' }" aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -82,11 +81,12 @@
         </section>
       </aside>
       <main class="preparation-main is-material-review">
-        <el-steps v-if="current" class="preparation-steps" :active="batch.materialView === 'character' ? 0 : 1"
+        <el-steps v-if="current" class="preparation-steps" :active="batch.materialView === 'character' ? 0 : english && batch.materialView === 'shots' ? 2 : 1"
           simple finish-status="success" role="group" aria-label="处理进度">
-          <el-step title="角色处理" :icon="batch.materialView === 'shots' ? Check : PreparationCharacterIcon"
-            role="group" :aria-label="batch.materialView === 'shots' ? '角色处理，已完成' : undefined"
+          <el-step title="角色处理" :icon="batch.materialView !== 'character' ? Check : PreparationCharacterIcon"
+            role="group" :aria-label="batch.materialView !== 'character' ? '角色处理，已完成' : undefined"
             :aria-current="batch.materialView === 'character' ? 'step' : undefined" />
+          <el-step v-if="english" title="台词处理" :icon="batch.materialView === 'shots' ? Check : PreparationDialogueIcon" :aria-current="batch.materialView === 'english' ? 'step' : undefined" />
           <el-step title="分镜处理" :icon="PreparationShotIcon" :aria-current="batch.materialView === 'shots' ? 'step' : undefined" />
         </el-steps>
         <div v-if="batch.aliases.length" class="preparation-aliases">
@@ -98,8 +98,6 @@
               ><el-option
                 v-for="asset in batch.characters.filter((asset) => asset.name !== alias.name)"
                 :key="asset.id"
-                class="single-choice-option"
-                :disabled="asset.id === alias.targetId"
                 :value="asset.id"
                 :label="asset.name" /></el-select
             ><el-link underline="never" @click="mergeAlias(alias)">合并</el-link
@@ -107,6 +105,8 @@
           </div>
         </div>
         <el-empty v-if="!current" class="preparation-empty" description="尚未导入剧本" />
+        <EnglishDialoguePane ref="dialoguePane" v-else-if="batch.materialView === 'english' && translations"
+          :batch="batch" :episode="current.episode" :unit="current.unit" :translations="translations" @track="trackedUnitId = $event" />
         <template v-else>
           <div class="preparation-columns preparation-review-columns" :class="{ 'is-character': batch.materialView === 'character' }">
             <section class="preparation-surface preparation-script">
@@ -127,7 +127,8 @@
 
               <div class="preparation-section-heading preparation-heading-actions">
                 <h2>单元正文</h2>
-                <el-link type="primary" underline="never" href="#" @click.prevent="current.unit.scriptText = organizeScriptText(current.unit.scriptText); updateSplitShots(current.unit.scriptText); notify.success('已整理剧本文字')">整理</el-link>
+                <el-link type="primary" underline="never" href="#" class="organize-script" aria-label="整理" :class="{ 'action-success': feedback === current.unit.id }"
+                  @click.prevent="current.unit.scriptText = organizeScriptText(current.unit.scriptText); updateSplitShots(current.unit.scriptText); flash(current.unit.id)">{{ feedback === current.unit.id ? '已整理' : '整理' }}</el-link>
               </div>
               <el-input
                 v-model="current.unit.scriptText"
@@ -171,7 +172,7 @@
                       <el-button :icon="WriteIcon" text circle size="small" title="修改场景" :aria-label="'修改场景' + sceneLabel(scene)"
                         @click="emit('edit-scene', scene, current.unit.id)" />
                       <el-popconfirm :title="`删除本次剧本中的「${sceneLabel(scene)}」？使用该场景的单元将待定，相关分镜将跟随单元。`"
-                        :width="280" confirm-button-text="删除" confirm-button-type="danger" cancel-button-text="取消"
+                        :width="280" confirm-button-text="删除"
                         @confirm="deleteScene(sceneAssetKey(scene))">
                         <template #reference>
                           <el-button :icon="Delete" text circle size="small" title="删除场景" :aria-label="'删除场景' + sceneLabel(scene)" />
@@ -202,10 +203,12 @@
                       <span v-if="pendingCharacterIds.has(asset.id)" class="preparation-dot" aria-hidden="true" />
                     </el-button>
                     <div class="preparation-material-actions">
+                      <el-button v-bind="copyIcon(asset.id)" text circle size="small" title="复制角色名" :aria-label="`复制角色名${asset.name}`"
+                        @click="copyWithFeedback(asset.name, asset.id)" />
                       <el-button :icon="WriteIcon" text circle size="small" title="修改角色" :aria-label="`修改角色${asset.name}`"
                         @click="emit('edit-character', asset.id)" />
                       <el-popconfirm :title="`删除「${asset.name}」在本次剧本中的角色配置？`" :width="260"
-                        confirm-button-text="删除" confirm-button-type="danger" cancel-button-text="取消" @confirm="deleteCharacter(asset)">
+                        confirm-button-text="删除" @confirm="deleteCharacter(asset)">
                         <template #reference>
                           <el-button :icon="Delete" text circle size="small" title="删除角色" :aria-label="`删除角色${asset.name}`" />
                         </template>
@@ -237,30 +240,32 @@
               <div v-show="batch.materialView === 'shots'" ref="shotPane" role="region" aria-label="分镜处理" tabindex="-1" class="preparation-shot-pane">
                 <aside class="preparation-shot-preview">
                   <div class="preparation-section-heading preparation-heading-actions"><h2>分镜列表</h2>
-                    <el-popconfirm title="清除分镜分隔，将当前单元合并为一条分镜？" confirm-button-text="重置" cancel-button-text="取消" @confirm="resetSplitDraft">
+                    <el-popconfirm title="清除分镜分隔，将当前单元合并为一条分镜？" confirm-button-text="重置" @confirm="resetSplitDraft">
                       <template #reference><el-link type="danger" underline="never" href="#" @click.prevent>重置</el-link></template>
                     </el-popconfirm>
                   </div>
                   <div class="preparation-shot-preview-list" aria-label="分镜列表">
-                    <button v-for="item in shotPreviews" :key="item.shot.id" type="button" class="material-card preparation-role-row preparation-shot-preview-card" :class="{ selected: selectedShot?.id === item.shot.id }"
-                      :aria-pressed="selectedShot?.id === item.shot.id" :aria-label="`选择分镜${current.episode.number}-${current.unit.unitNumber}-${item.index + 1}`"
-                      :aria-description="item.unsplit ? '分镜待拆分' : undefined" @click="selectedShotId = item.shot.id">
+                    <article v-for="item in shotPreviews" :key="item.shot.id" class="material-card preparation-role-row preparation-shot-preview-card" :class="{ selected: selectedShot?.id === item.shot.id }">
                       <span class="preparation-shot-preview-head">
-                        <span class="preparation-shot-preview-number">{{ current.episode.number }}-{{ current.unit.unitNumber }}-{{ item.index + 1 }}</span>
-                        <span class="secondary">{{ item.shot.durationLimitSeconds }} 秒上限</span>
+                        <button type="button" class="preparation-shot-preview-number"
+                          :aria-pressed="selectedShot?.id === item.shot.id" :aria-label="`选择分镜${current.episode.number}-${current.unit.unitNumber}-${item.index + 1}`"
+                          :aria-description="item.unsplit ? '分镜待拆分' : undefined" @click="selectedShotId = item.shot.id">{{ current.episode.number }}-{{ current.unit.unitNumber }}-{{ item.index + 1 }}</button>
+                        <ShotDurationLimitMenu v-model="item.shot.durationLimitSeconds">
+                          <el-button link :aria-label="`时长上限 ${item.shot.durationLimitSeconds} 秒`">{{ item.shot.durationLimitSeconds }} 秒上限<el-icon><ArrowDown /></el-icon></el-button>
+                        </ShotDurationLimitMenu>
                         <span class="preparation-shot-preview-meta">
                           <span v-if="item.unsplit" class="preparation-dot" aria-hidden="true" />
                           <span class="preparation-shot-preview-stat">
-                            {{ item.characters }} 人 · {{ item.timing.dialogueCharacters }} / {{ item.timing.totalCharacters }} 字 ·
+                            {{ item.characters }} 人 · {{ item.timing.dialogueCharacters }}{{ english ? ' 词' : ' / ' + item.timing.totalCharacters + ' 字' }} ·
                             <span :class="{ 'preparation-shot-duration-warning': item.unsplit }">{{ item.timing.totalSeconds.toFixed(1) }} 秒</span>
                           </span>
                         </span>
                       </span>
-                      <span class="preparation-shot-preview-content">
+                      <span class="preparation-shot-preview-content selectable-text">
                         <span v-if="item.shot.remark" class="secondary preparation-shot-preview-remark">{{ item.shot.remark }}</span>
                         <span class="preparation-shot-preview-text">{{ shotText(item.shot) }}</span>
                       </span>
-                    </button>
+                    </article>
                     <p v-if="!shotPreviews.length" class="empty-note">使用 --- 划分分镜，实时预览拆分结果。</p>
                   </div>
                 </aside>
@@ -280,21 +285,25 @@
                   <div class="preparation-role-list" aria-label="分镜场景角色列表">
                     <article class="material-card has-references is-compact preparation-role-row">
                       <span class="preparation-shot-scene-name"><UiEmoji emoji="🧭" /> 场景</span>
-                      <el-select :model-value="selectedShotSceneKey" :empty-values="[null, undefined]" placeholder="跟随单元" aria-label="准备分镜场景" @change="setShotScene">
-                        <el-option class="single-choice-option" value="" label="跟随单元" :disabled="!selectedShotSceneKey" />
-                        <el-option v-for="scene in shotSceneOptions" :key="sceneAssetKey(scene)" class="single-choice-option" :disabled="sceneAssetKey(scene) === selectedShotSceneKey" :value="sceneAssetKey(scene)" :label="sceneLabel(scene)" />
+                      <el-select :model-value="selectedShotSceneKey || current.unit.defaultSceneKey" :clearable="!currentDefaultScene"
+                        placeholder="跟随单元" aria-label="准备分镜场景" @update:model-value="setShotScene">
+                        <el-option v-for="[key, scene] in shotSceneOptions" :key="key" :value="key" :label="sceneLabel(scene)">
+                          {{ sceneLabel(scene) }}{{ key === current.unit.defaultSceneKey ? ' · 跟随单元' : '' }}
+                        </el-option>
                       </el-select>
                     </article>
                     <article v-for="{ usage, asset, selection } in shotCharacterRows" :key="usage.characterId" class="material-card has-references is-compact preparation-role-row">
                       <div class="material-card-name-area">
                         <UiEmoji class="material-card-type" :emoji="characterTypeEmoji(asset)" />
                         <span class="material-card-name" :title="asset.name">{{ asset.name }}</span>
-                        <div class="material-card-meta"><CharacterTypeMenu :character="asset" hide-emoji /></div>
+                        <div class="material-card-meta">
+                          <span class="material-card-description">{{ asset.isMain ? '主角' : asset.isEnsemble ? '群像' : '配角' }}</span>
+                        </div>
                       </div>
                       <div class="preparation-shot-outfit" :class="{ 'el-input el-input-group el-input-group--append': !asset.isEnsemble }">
                         <el-select :disabled="usage.voiceOnly && !asset.isEnsemble" :model-value="selection.value" :empty-values="[null, undefined]" :aria-label="`${asset.name}分镜服装`" @change="id => setShotOutfit(usage.characterId, id)">
                           <template #label>{{ selection.label }}</template>
-                          <el-option v-for="outfit in selection.options" :key="outfit.value" class="single-choice-option" :disabled="outfit.disabled" :value="outfit.value" :label="outfit.label">{{ outfit.label }}{{ outfit.value === '' ? ' · 跟随单元' : '' }}</el-option>
+                          <el-option v-for="outfit in selection.options" :key="outfit.value" :value="outfit.value" :label="outfit.label">{{ outfit.label }}{{ outfit.value === '' ? ' · 跟随单元' : '' }}</el-option>
                         </el-select>
                         <div v-if="!asset.isEnsemble" class="el-input-group__append" :class="{ 'is-voice-only': usage.voiceOnly }" title="作用于整个单元">
                           <el-button class="preparation-shot-voice-toggle" :aria-label="`${asset.name}在本单元仅音色`" :aria-pressed="usage.voiceOnly"
@@ -308,28 +317,35 @@
             </section>
           </div>
         </template>
-        <div class="preparation-step-footer" role="group" aria-label="步骤操作">
-          <el-popconfirm title="清空本项目的剧本和角色草稿？" :width="230" confirm-button-text="清空" cancel-button-text="取消"
-            confirm-button-type="danger" :disabled="saving || !canClearPreparation" @confirm="clearPreparation">
+        <div class="preparation-columns preparation-step-footer" role="group" aria-label="步骤操作">
+          <el-popconfirm title="清空本项目的剧本和角色草稿？" :width="230" confirm-button-text="清空"
+            :disabled="saving || !canClearPreparation" @confirm="clearPreparation">
             <template #reference>
               <el-button class="preparation-clear" type="danger" text round :disabled="saving || !canClearPreparation">清空</el-button>
             </template>
           </el-popconfirm>
-          <template v-if="current">
+          <div v-if="current" class="preparation-step-actions">
             <el-button v-if="pending.length" type="warning" link :disabled="saving" @click="showPending">{{ pending.length }} 项服装待分配</el-button>
-            <el-button v-if="batch.materialView === 'character'" type="primary" round :disabled="Boolean(pending.length)" @click="setMaterialStep('shots')">下一步</el-button>
+            <el-button v-if="batch.materialView === 'character'" type="primary" round :disabled="Boolean(pending.length)" @click="setMaterialStep(english ? 'english' : 'shots')">下一步</el-button>
             <template v-else>
-              <el-button v-if="unsplitShots.length" type="warning" link :disabled="saving" @click="showUnsplitShot">{{ unsplitShots.length }} 条分镜待拆分</el-button>
-              <el-button round :disabled="saving" @click="setMaterialStep('character')">上一步</el-button>
-              <el-button round :loading="saving && !exchange" :disabled="!canApply" @click="emit('apply')">应用原文</el-button>
-              <el-button type="primary" round :disabled="!canApply" @click="exchange = 'import'">导入分镜</el-button>
+              <el-button v-if="batch.materialView === 'shots' && unsplitShots.length" type="warning" link :disabled="saving" @click="showUnsplitShot">{{ unsplitShots.length }} 条分镜待拆分</el-button>
+              <el-button v-if="excess.length" type="danger" link @click="showExcess">多出 {{ excess.length }} 行译文</el-button>
+              <el-button v-if="missing.length" type="danger" link @click="showMissing">还有 {{ missing.length }} 条译文未填写</el-button>
+              <el-button round :disabled="saving" @click="setMaterialStep(batch.materialView === 'shots' && english ? 'english' : 'character')">上一步</el-button>
+              <el-button v-if="batch.materialView === 'english'" round type="primary" :disabled="!!excess.length || !!missing.length || !!pending.length" @click="setMaterialStep('shots')">下一步</el-button>
+              <template v-else>
+                <el-button-group>
+                  <el-button type="primary" plain round :loading="saving && !shotImportVisible" :disabled="!canApply" @click="emit('apply')">应用原文</el-button>
+                  <el-button type="primary" round :disabled="!canApply" @click="shotImportVisible = true">应用文件</el-button>
+                </el-button-group>
+              </template>
             </template>
-          </template>
+          </div>
         </div>
       </main>
     </div>
-    <PreparationShotExchange v-if="exchange && current" :mode="exchange" :episodes="batch.episodes"
-      :current-number="current.episode.number" :saving="saving" @close="exchange = null" @apply="emit('apply', $event)" />
+    <PreparationShotExchange v-if="shotImportVisible && current" :episodes="batch.episodes" :current-number="current.episode.number"
+      :saving="saving" @close="shotImportVisible = false" @apply="emit('apply', $event)" />
     <el-dialog v-model="characterImportVisible" title="导入角色" width="720px" align-center append-to-body class="app-modal"
       @closed="characterImportText = ''; simpleCharacterImport = false">
       <el-input v-model="characterImportText" type="textarea" :rows="14" :aria-label="simpleCharacterImport ? '角色姓名' : '人物小传'"
@@ -339,7 +355,7 @@
         <div><el-tag v-for="name in recognizedCharacterNames" :key="name" :type="newCharacterNames.includes(name) ? 'primary' : 'info'">{{ name }}{{ newCharacterNames.includes(name) ? '' : '（已存在）' }}</el-tag></div>
       </div>
       <template #footer>
-        <el-button class="preparation-import-toggle" :icon="CharacterNameListIcon" text circle :bg="simpleCharacterImport"
+        <el-button class="circle-toggle" :icon="CharacterNameListIcon" text circle :bg="simpleCharacterImport"
           :aria-pressed="simpleCharacterImport" aria-label="简易识别" title="简易识别" @click="simpleCharacterImport = !simpleCharacterImport" />
         <el-button type="primary" round :disabled="!newCharacterNames.length" @click="importMainCharacters">导入角色</el-button>
       </template>
@@ -353,7 +369,7 @@
         placeholder="第1集&#10;1-1 日 内 客厅&#10;人物：……"
       />
       <template #footer>
-        <el-button class="preparation-import-toggle" :icon="OrganizeScriptIcon" text circle :bg="organizeOnImport" :aria-pressed="organizeOnImport" aria-label="自动整理正文" title="自动整理正文" @click="organizeOnImport = !organizeOnImport" />
+        <el-button class="circle-toggle" :icon="OrganizeScriptIcon" text circle :bg="organizeOnImport" :aria-pressed="organizeOnImport" aria-label="自动整理正文" title="自动整理正文" @click="organizeOnImport = !organizeOnImport" />
         <el-button type="primary" round @click="analyze">识别分集</el-button>
       </template>
     </el-dialog>
@@ -361,6 +377,7 @@
 </template>
 
 <script setup lang="ts">
+import { useActionFeedback } from '../useActionFeedback'
 import { shotText, type ShotDocument } from '../shotDocument'
 import { computed, nextTick, ref, watch } from 'vue'
 import type { InputInstance } from 'element-plus'
@@ -375,14 +392,16 @@ import {
   DEFAULT_OUTFIT_NAME,
   sceneAssetKey,
 } from '../defaults'
-import { analyzeScript, initialUnitScene, legacyEpisodeUnits, outfitOptions, parseCharacterBiographies, parseCharacterNames, preparationLinks, preparationPending, preparationUnsplitShots, preparedShotTiming, setPreparedUnitScript, stripScriptMetadata } from '../scriptPreparation'
+import { analyzeScript, initialUnitScene, legacyEpisodeUnits, outfitOptions, parseCharacterBiographies, parseCharacterNames, preparationLinks, preparationPending, preparationUnsplitShots, unitTimings, setPreparedUnitScript, stripScriptMetadata } from '../scriptPreparation'
 import { normalizeSplitScriptText, organizeScriptText } from '../episodeScript'
 import { detectCharacters } from '../prompt'
-import { HomeBackIcon, AddIcon, CharacterNameListIcon, Check, CloseIcon, Delete, DeleteThreeIcon, NextEpisodeUnit, PreviousEpisodeUnit, OrganizeScriptIcon, PreparationCharacterIcon, PreparationCharacterImportIcon, PreparationScriptImportIcon, PreparationShotIcon, ScriptAnalysisIcon, WarningFilled, WriteIcon } from '../icons'
+import { HomeBackIcon, AddIcon, ArrowDown, CharacterNameListIcon, Check, CloseIcon, Delete, DeleteThreeIcon, NextEpisodeUnit, PreviousEpisodeUnit, OrganizeScriptIcon, PreparationCharacterIcon, PreparationCharacterImportIcon, PreparationDialogueIcon, PreparationScriptImportIcon, PreparationShotIcon, WarningFilled, WriteIcon } from '../icons'
+import EnglishDialoguePane from './EnglishDialoguePane.vue'
+import { missingLines, prepareLines } from '../translations'
 import PreparationShotExchange from './PreparationShotExchange.vue'
+import ShotDurationLimitMenu from './ShotDurationLimitMenu.vue'
 import CharacterOutfitPicker from './CharacterOutfitPicker.vue'
 import CharacterUnitAssignment from './CharacterUnitAssignment.vue'
-import CharacterTypeMenu from './CharacterTypeMenu.vue'
 import { mapCharacterUnitReferences } from '../characterScopes'
 import { preparedSceneAssets } from '../sceneAssets'
 import { characterTypeEmoji, characterUnits as formalCharacterUnits, shotOutfitSelection } from '../sharedCharacters'
@@ -391,6 +410,7 @@ import { activeEnsembleAppearanceTemplate } from '../config'
 import { notify } from '../notification'
 import type { AppState, CharacterAsset, Episode, PreparedEpisode, PreparedUnit, SceneAsset, ScriptPreparation, Shot } from '../types'
 
+const { feedback, flash, copyIcon, copyWithFeedback } = useActionFeedback()
 const batch = defineModel<ScriptPreparation>({ required: true })
 const props = defineProps<{ state: AppState; groupId: string | null; groupTitle: string; appliedEpisode?: Episode; appliedCharacters: CharacterAsset[]; saving: boolean }>()
 const emit = defineEmits<{
@@ -400,7 +420,7 @@ const emit = defineEmits<{
   'edit-character': [characterId: string]
   'edit-scene': [scene: SceneAsset, unitId: string]
 }>()
-const exchange = ref<'import' | 'export' | null>(null)
+const shotImportVisible = ref(false)
 const importVisible = ref(false)
 const organizeOnImport = ref(true)
 const characterImportVisible = ref(false)
@@ -413,6 +433,8 @@ const newUnitNumber = ref('')
 const newUnitInput = ref<InputInstance>()
 const deleteUnitAnchor = ref<HTMLElement>()
 const unitToDelete = ref<{ episode: PreparedEpisode; unit: PreparedUnit } | null>(null)
+const dialoguePane = ref<InstanceType<typeof EnglishDialoguePane>>()
+const hasDialogue = (unit: PreparedUnit) => Boolean(unit.dialogueLinks?.length || unit.extraTranslations?.length)
 const characterPane = ref<HTMLElement>()
 const shotPane = ref<HTMLElement>()
 const selectedShotId = ref<string | null>(null)
@@ -420,6 +442,10 @@ const unitNumberDraft = ref('')
 let splitShotPool: Shot[] = []
 const allUnits = computed(() => batch.value.episodes.flatMap((episode) => episode.units.map((unit) => ({ episode, unit }))))
 const current = computed(() => allUnits.value.find((item) => item.unit.id === batch.value.selectedUnitId) ?? allUnits.value[0])
+// Scrolling only highlights the directory. Commit the position when leaving the dialogue step.
+const trackedUnitId = ref<string>()
+const activeUnitId = computed(() => trackedUnitId.value ?? current.value?.unit.id)
+watch(() => current.value?.unit.id, () => { trackedUnitId.value = undefined })
 const links = computed(() => preparationLinks(props.state, batch.value, props.groupId))
 const unitLinks = computed(() => {
   const { episode, unit } = current.value!
@@ -441,12 +467,48 @@ const canClearPreparation = computed(() => Boolean(
 ))
 const currentIssues = computed(() => current.value ? [...new Set([...current.value.episode.issues, ...current.value.unit.issues])] : [])
 const pending = computed(() => preparationPending(batch.value))
-const unsplitShots = computed(() => batch.value.materialView === 'shots' ? preparationUnsplitShots(batch.value) : [])
-const canApply = computed(() => !props.saving && !pending.value.length && !unsplitShots.value.length)
+const project = computed(() => props.state.episodeGroups.find(group => group.id === props.groupId))
+const english = computed(() => project.value?.dialogueLanguage === 'en')
+const translations = computed(() => english.value ? project.value!.translations : undefined)
+watch(() => english.value && [
+  batch.value.characters.map(asset => asset.name),
+  allUnits.value.map(({ unit }) => unit.shots.map(shotText)),
+], enabled => {
+  if (enabled) prepareLines(batch.value, props.state.episodes)
+}, { immediate: true })
+watch(english, enabled => {
+  if (!enabled && batch.value.materialView === 'english') setMaterialStep('character')
+  if (enabled && batch.value.materialView === 'shots') setMaterialStep('english')
+})
+watch(() => batch.value.materialView === 'english' && current.value, item => {
+  if (!item || (item.episode.action !== 'skip' && hasDialogue(item.unit))) return
+  const next = allUnits.value.find(({ episode, unit }) => episode.action !== 'skip' && hasDialogue(unit))
+  if (next) selectUnit(next.unit.id)
+}, { immediate: true })
+watch(() => batch.value.materialView === 'english' && activeUnitId.value, id => {
+  if (id) document.querySelector('.preparation-unit-link[aria-current="page"]')?.scrollIntoView({ block: 'nearest' })
+}, { flush: 'post' })
+const missing = computed(() => translations.value ? missingLines(batch.value, translations.value) : [])
+async function showMissing() {
+  const { unit, line } = missing.value[0]
+  selectUnit(unit.id)
+  await setMaterialStep('english')
+  document.getElementById('english-' + line.id)?.focus()
+}
+const excess = computed(() => english.value ? allUnits.value.flatMap(({ episode, unit }) =>
+  episode.action === 'skip' ? [] : (unit.extraTranslations ?? []).map(() => ({ unit }))) : [])
+async function showExcess() {
+  const { unit } = excess.value[0]
+  selectUnit(unit.id)
+  await setMaterialStep('english')
+  document.getElementById('extra-' + unit.id + '-0')?.focus()
+}
+const unsplitShots = computed(() => batch.value.materialView === 'shots' ? preparationUnsplitShots(batch.value, translations.value) : [])
+const canApply = computed(() => !props.saving && !excess.value.length && !missing.value.length && !pending.value.length && !unsplitShots.value.length)
 const pendingCharacterIds = computed(() => new Set(pending.value.map(({ asset }) => asset.id)))
 const unsplitShotIds = computed(() => new Set(unsplitShots.value.map(({ shot }) => shot.id)))
 const unitWarningIds = computed(() => {
-  const warnings = batch.value.materialView === 'character' ? pending.value : unsplitShots.value
+  const warnings = batch.value.materialView === 'character' ? pending.value : batch.value.materialView === 'english' ? [...missing.value, ...excess.value] : unsplitShots.value
   return new Set(warnings.map(({ unit }) => unit.id))
 })
 const reviewScenes = computed(() => {
@@ -531,13 +593,20 @@ const selectedShotSceneKey = computed(() => {
   return scene?.name ? sceneAssetKey(scene) : ''
 })
 const shotSceneOptions = computed(() => {
-  if (!current.value) return []
+  const options = new Map<string, SceneAsset>()
+  if (!current.value) return options
   const { episode, unit } = current.value
   const local = preparedSceneAssets(episode)
   const scopedKeys = new Set(local.filter(scene => scene.availableUnits !== undefined).map(sceneAssetKey))
-  const options = [...unit.scenes.filter(scene => !scopedKeys.has(sceneAssetKey(scene))), ...local.filter(scene => scene.availableUnits?.includes(unit.unitNumber))]
+  for (const scene of unit.scenes) {
+    const key = sceneAssetKey(scene)
+    if (!scopedKeys.has(key) || key === unit.defaultSceneKey) options.set(key, scene)
+  }
+  for (const scene of local) {
+    if (scene.availableUnits?.includes(unit.unitNumber)) options.set(sceneAssetKey(scene), scene)
+  }
   const selected = selectedShot.value?.scenes[0]
-  if (selected?.name && !options.some(scene => sceneAssetKey(scene) === selectedShotSceneKey.value)) options.push(selected)
+  if (selected?.name && !options.has(selectedShotSceneKey.value)) options.set(selectedShotSceneKey.value, selected)
   return options
 })
 watch(() => current.value ? `${current.value.episode.number}-${current.value.unit.unitNumber}` : '', value => {
@@ -557,19 +626,26 @@ watch(() => current.value?.unit, unit => {
 const shotPreviews = computed(() => {
   const names = batch.value.characters.map(asset => asset.name)
   const unitNames = unitCharacters.value.map(usage => assetFor(usage.characterId)!.name)
-  return current.value?.unit.shots.map((shot, index) => ({ shot, index,
+  if (!current.value) return []
+  const timings = unitTimings(current.value.unit, names, translations.value)
+  return current.value.unit.shots.map((shot, index) => ({ shot, index,
     characters: detectCharacters(shotText(shot), unitNames).length,
-    timing: preparedShotTiming(shotText(shot), names),
+    timing: timings[index],
     unsplit: unsplitShotIds.value.has(shot.id),
   })).filter(item => shotText(item.shot).trim()) ?? []
 })
 const assetFor = (id: string) => batch.value.characters.find((asset) => asset.id === id)
 const sceneLabel = (scene: SceneAsset) => `${scene.time} · ${scene.space} · ${scene.name}`
+function closeWorkspace() {
+  if (trackedUnitId.value) selectUnit(trackedUnitId.value)
+  emit('close')
+}
 async function setMaterialStep(view: ScriptPreparation['materialView']) {
+  if (trackedUnitId.value) selectUnit(trackedUnitId.value)
   batch.value.materialView = view
   await nextTick()
-  const pane = view === 'character' ? characterPane.value : shotPane.value
-  pane?.focus()
+  if (view === 'character') characterPane.value?.focus()
+  if (view === 'shots') shotPane.value?.focus()
 }
 function setDefaultScene(key: string) {
   const unit = current.value!.unit
@@ -586,7 +662,12 @@ function restoreDefaultScene() {
   if (index < 0) unit.scenes.push({ ...scene })
   else unit.scenes[index] = { ...scene }
 }
+function navigateUnit(id: string) {
+  if (dialoguePane.value?.locate(id)) trackedUnitId.value = id
+  else selectUnit(id)
+}
 function selectUnit(id: string) {
+  trackedUnitId.value = undefined
   batch.value.selectedUnitId = id
 }
 function deleteScene(key: string) {
@@ -654,7 +735,7 @@ function clearPreparation() {
     selectedUnitId: null,
     selectedCharacterId: null,
   }
-  notify.success('已清空剧本和角色草稿')
+  notify.success('已清空剧本及角色草稿')
 }
 
 function importMainCharacters() {
@@ -675,6 +756,7 @@ function analyze() {
     for (let index = 0; index < ep.units.length; index++) {
       const previous = previousEpisode?.units[index]
       if (previous?.scriptText === ep.units[index].scriptText) ep.units[index] = JSON.parse(JSON.stringify(previous))
+      else if (previous?.dialogueLinks) ep.units[index].dialogueLinks = previous.dialogueLinks
       if (organizeOnImport.value) {
         const unit = ep.units[index]
         const text = unit.shots.length > 1 ? normalizeSplitScriptText(undefined, unit.shots) ?? unit.scriptText : unit.scriptText
@@ -685,7 +767,7 @@ function analyze() {
   next.selectedUnitId = next.episodes[0]?.units[0]?.id ?? null
   batch.value = next
   importVisible.value = false
-  notify.success(`已识别 ${next.episodes.length} 集、${next.episodes.reduce((n, ep) => n + ep.units.length, 0)} 个单元`)
+  notify.success(`已识别 ${next.episodes.length} 集，共 ${next.episodes.reduce((n, ep) => n + ep.units.length, 0)} 个单元`)
 }
 async function showPending() {
   batch.value.selectedCharacterId = pending.value[0].asset.id
@@ -698,7 +780,7 @@ async function showUnsplitShot() {
   await nextTick()
   selectedShotId.value = shot.id
   await nextTick()
-  const card = shotPane.value?.querySelector<HTMLButtonElement>('.preparation-shot-preview-card.selected')
+  const card = shotPane.value?.querySelector<HTMLButtonElement>('.preparation-shot-preview-card.selected .preparation-shot-preview-number')
   card?.focus()
 }
 function assignOutfit(ids: string[]) {
@@ -787,11 +869,11 @@ function createUnit() {
   const match = newUnitNumber.value.trim().match(/^(\d+)\s*[-－‐‑‒–—−]\s*(\d+)$/)
   const number = Number(match?.[1]), unitNumber = Number(match?.[2])
   if (!Number.isSafeInteger(number) || number < 1 || !Number.isSafeInteger(unitNumber) || unitNumber < 1) {
-    notify.warning('单元号请输入“集号-单元号”，两部分均为正整数')
+    notify.warning('单元编号应为“集号-单元号”，两项均为正整数，如 24-1')
     return
   }
   const target = preparedEpisodeForNumber(number)
-  if (target.units.some(unit => unit.unitNumber === unitNumber)) { notify.warning(`单元 ${number}-${unitNumber} 已存在`); return }
+  if (target.units.some(unit => unit.unitNumber === unitNumber)) { notify.warning(`单元编号 ${number}-${unitNumber} 已存在`); return }
   const id = createId('unit')
   target.units.push({
     id, unitNumber, initialNumber: `${number}-${unitNumber}`, sourceHeading: '', scriptText: '',
@@ -811,14 +893,14 @@ function updateUnitNumber(value: string) {
   const match = value.trim().match(/^(\d+)\s*[-－‐‑‒–—−]\s*(\d+)$/)
   const number = Number(match?.[1]), unitNumber = Number(match?.[2])
   if (!Number.isSafeInteger(number) || number < 1 || !Number.isSafeInteger(unitNumber) || unitNumber < 1) {
-    notify.warning('单元号请输入“集号-单元号”，两部分均为正整数')
+    notify.warning('单元编号应为“集号-单元号”，两项均为正整数，如 24-1')
     unitNumberDraft.value = previous
     return
   }
   if (`${number}-${unitNumber}` === previous) { unitNumberDraft.value = previous; return }
   const target = preparedEpisodeForNumber(number)
   if (target.units.some(item => item.id !== unit.id && item.unitNumber === unitNumber)) {
-    notify.warning(`单元 ${number}-${unitNumber} 已存在`)
+    notify.warning(`单元编号 ${number}-${unitNumber} 已存在`)
     unitNumberDraft.value = previous
     return
   }
@@ -867,9 +949,9 @@ function followUnit() {
   shot.scenes = [createSceneConfig()]
   shot.characters.forEach(character => { character.outfitId = null })
 }
-function setShotScene(key: string) {
+function setShotScene(key?: string) {
   if (!selectedShot.value || !current.value) return
-  const scene = shotSceneOptions.value.find(s => sceneAssetKey(s) === key)
+  const scene = key && key !== current.value.unit.defaultSceneKey && shotSceneOptions.value.get(key)
   selectedShot.value.scenes = [scene ? createSceneConfig(scene.name, scene.time, scene.space) : createSceneConfig()]
 }
 function setShotOutfit(characterId: string, outfitId: string) {
@@ -914,7 +996,6 @@ function setShotOutfit(characterId: string, outfitId: string) {
   align-items: center;
 }
 .preparation-header-main .stage-page-title { margin-left: 0; }
-.preparation-header-menu .el-divider { margin-inline: -12px; }
 .preparation-projectbar > :slotted(.sidebar-brand) {
   width: 100%;
   height: 100%;
@@ -931,13 +1012,6 @@ function setShotOutfit(characterId: string, outfitId: string) {
 }
 .preparation-character-import-preview { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
 .preparation-character-import-preview > div { display: flex; max-height: 120px; flex-wrap: wrap; gap: 8px; overflow-y: auto; }
-.preparation-import-toggle.el-button {
-  --el-button-hover-text-color: var(--el-text-color-regular);
-  --el-button-hover-bg-color: var(--el-fill-color-dark);
-  --el-button-active-text-color: var(--el-text-color-regular);
-  --el-button-active-bg-color: var(--el-fill-color-dark);
-  color: var(--el-text-color-regular);
-}
 .preparation-layout {
   display: grid;
   grid-template-columns: var(--preparation-sidebar-width) minmax(0, 1fr);
@@ -1018,6 +1092,10 @@ function setShotOutfit(characterId: string, outfitId: string) {
   padding: 0;
   height: 100%;
 }
+.preparation-unit-link:disabled {
+  color: var(--el-text-color-disabled);
+  cursor: not-allowed;
+}
 .unit-number {
   flex: 0 0 5ch;
   overflow: hidden;
@@ -1059,12 +1137,11 @@ function setShotOutfit(characterId: string, outfitId: string) {
 }
 .preparation-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 13fr);
   gap: 24px;
   align-items: start;
 }
 .preparation-review-columns {
-  grid-template-columns: minmax(0, 7fr) minmax(0, 13fr);
   grid-template-rows: minmax(0, 1fr);
   align-items: stretch;
   flex: 1;
@@ -1094,6 +1171,7 @@ function setShotOutfit(characterId: string, outfitId: string) {
   pointer-events: auto;
   font-size: var(--el-font-size-base);
 }
+.preparation-dot.untranslated { background: var(--el-color-danger); }
 .preparation-unit-text {
   flex: 1;
   min-height: 0;
@@ -1150,15 +1228,17 @@ function setShotOutfit(characterId: string, outfitId: string) {
 }
 .preparation-step-footer {
   flex-shrink: 0;
+  padding: 0 16px 16px;
+}
+.preparation-step-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px 12px;
-  padding: 0 16px 16px;
 }
-.preparation-step-footer .el-button { margin: 0; }
-.preparation-step-footer .preparation-clear { margin-inline-end: auto; }
+.preparation-step-actions > .el-button { margin: 0; }
+.preparation-step-footer .preparation-clear { justify-self: start; }
 .preparation-empty { flex: 1; }
 .preparation-role-list {
   display: flex;
@@ -1197,6 +1277,7 @@ function setShotOutfit(characterId: string, outfitId: string) {
 .preparation-section-heading h2 {
   margin: 0;
 }
+.organize-script { min-width: 3em; justify-content: flex-start; }
 .preparation-heading-actions { justify-content: flex-start; gap: 12px; }
 .preparation-scene-label { display: inline-flex; align-items: center; gap: 6px; }
 .preparation-scene-warning { color: var(--el-color-warning); cursor: help; }
@@ -1269,7 +1350,10 @@ function setShotOutfit(characterId: string, outfitId: string) {
   --el-button-hover-text-color: var(--el-button-text-color);
 }
 .preparation-material-tab:is(:hover, :has(:focus-visible)) .preparation-material-select {
-  padding-inline-end: 54px;
+  padding-inline-end: var(--material-actions-width, 54px);
+}
+.preparation-character-tabs {
+  --material-actions-width: 78px;
 }
 .preparation-material-select > :deep(span) {
   min-width: 0;
@@ -1292,7 +1376,7 @@ function setShotOutfit(characterId: string, outfitId: string) {
 .preparation-material-actions .el-button:hover {
   color: var(--el-color-primary);
 }
-.preparation-material-actions .el-button:nth-child(2):hover {
+.preparation-material-actions .el-button:last-of-type:hover {
   color: var(--el-color-danger);
 }
 .preparation-tab-icon {
@@ -1361,7 +1445,9 @@ function setShotOutfit(characterId: string, outfitId: string) {
 .preparation-shot-preview-card:hover { background: var(--el-fill-color); }
 .preparation-shot-preview-card.selected { background: var(--el-color-primary-light-9); }
 .preparation-shot-preview-head { display: flex; height: 24px; flex-shrink: 0; align-items: center; gap: 8px; white-space: nowrap; }
-.preparation-shot-preview-number { color: var(--el-color-primary); font-family: var(--font-mono); font-weight: 600; }
+.preparation-shot-preview-number { padding: 0; border: 0; background: none; color: var(--el-color-primary); font: inherit; font-family: var(--font-mono); font-weight: 600; cursor: pointer; }
+.preparation-shot-preview-number::after { content: ''; position: absolute; inset: 0; }
+.preparation-shot-preview-head .el-dropdown { position: relative; }
 .preparation-shot-preview-meta { display: flex; min-width: 0; margin-inline-start: auto; align-items: center; gap: 6px; }
 .preparation-shot-preview-stat { overflow: hidden; color: var(--el-text-color-primary); font-weight: 600; text-overflow: ellipsis; }
 .preparation-shot-duration-warning { color: var(--el-color-warning); }
@@ -1400,7 +1486,6 @@ function setShotOutfit(characterId: string, outfitId: string) {
 @media (max-width: 800px) {
   .preparation-workspace { --preparation-sidebar-width: 150px; }
   .preparation-header-menu { gap: 8px; }
-  .preparation-header-menu .el-divider { margin-inline: 0; }
   .preparation-header-menu .el-button { padding-inline: 4px; }
   .preparation-steps { font-size: var(--el-font-size-base); }
   .preparation-shot-pane { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; overflow-y: auto; }
@@ -1419,6 +1504,8 @@ function setShotOutfit(characterId: string, outfitId: string) {
     height: 560px;
     flex-shrink: 0;
   }
+  .preparation-step-footer { display: flex; flex-wrap: wrap; }
+  .preparation-step-actions { flex: 1; }
   .preparation-columns {
     grid-template-columns: 1fr;
   }

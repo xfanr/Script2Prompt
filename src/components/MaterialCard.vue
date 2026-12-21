@@ -9,14 +9,11 @@
     </header>
     <div class="material-library-card-details">
       <div class="material-card-meta">
-        <slot name="description"><span v-if="description" class="material-card-description">{{ description }}</span></slot>
+        <span v-if="description" class="material-card-description">{{ description }}</span>
       </div>
       <div class="material-library-card-stats">
-        <el-tooltip v-if="outfitDetails.length > 1" placement="top" popper-class="material-card-occurrence-tooltip">
-          <template #content>
-            <div v-for="(outfit, index) in outfitDetails" :key="index" @dblclick="outfit.reference && emit('copy', outfit.reference)">{{ outfit.name }}</div>
-          </template>
-          <span class="material-card-description material-card-stat" tabindex="0">服装{{ outfitDetails.length }}套</span>
+        <el-tooltip v-if="outfitNames && outfitNames.length > 1" :content="outfitNames.join('\n')" placement="top" popper-class="material-card-occurrence-tooltip">
+          <span class="material-card-description material-card-stat" tabindex="0">服装{{ outfitNames.length }}套</span>
         </el-tooltip>
         <el-tooltip v-if="shotNumbers.length" :content="shotOccurrenceTooltip" placement="top" popper-class="material-card-occurrence-tooltip">
           <span class="material-card-description material-card-stat material-card-shot-count" tabindex="0">引用<span class="material-card-count-number">{{ shotNumbers.length }}</span>次</span>
@@ -37,12 +34,7 @@ const props = defineProps<{
   description?: string
   shotNumbers: string[]
   outfitNames?: string[]
-  references?: { name: string; label?: string; kind: 'audio' | 'image' }[]
 }>()
-const outfitDetails = computed(() => (props.outfitNames ?? []).map(name => ({
-  name,
-  reference: props.references?.find(item => item.kind === 'image' && item.label === name)?.name,
-})))
 const shotOccurrenceTooltip = computed(() => {
   const shotsByUnit = new Map<string, string[]>()
   for (const number of props.shotNumbers) {
@@ -53,5 +45,4 @@ const shotOccurrenceTooltip = computed(() => {
   }
   return [...shotsByUnit.values()].map(shots => shots.join('、')).join('\n')
 })
-const emit = defineEmits<{ copy: [name: string] }>()
 </script>

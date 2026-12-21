@@ -3,8 +3,8 @@ import {
   AddFour, Attention, Baby, CheckCorrect, CheckOne, CheckSmall, CircleRightUp, CityOne,
   Close as ParkClose, CloseSmall, CodeBrackets, Copy, Creative, Crown, DataArrival, DatabaseSetting, Delete as ParkDelete, DeleteThree, Down, DownloadTwo,
   ClearFormat, ExpandDown, FileMusic as ParkFileMusic, FileRemoval, FileSuccess as ParkFileSuccess, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Left, Lightning, ListView, Local, Logout, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
-  FolderConversion as ParkFolderConversion, Peoples, PlaybackProgress, Plus as ParkPlus, PreviewOpen, ReduceUser, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingTwo,
-  Slide, SlideTwo, SortTwo, SplitTurnDownRight as ParkSplitTurnDownRight, Star as ParkStar, SubtractSelection, SubtractSelectionOne, SunOne, Switch as ParkSwitch, Sync,
+  FolderConversion as ParkFolderConversion, Peoples, PlaybackProgress, Plus as ParkPlus, PreviewOpen, ReduceUser, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingOne, SettingTwo,
+  Slide, SlideTwo, SortTwo, SplitTurnDownRight as ParkSplitTurnDownRight, SubtractSelection, SubtractSelectionOne, SunOne, Switch as ParkSwitch, Sync,
   Undo, Up, UploadTwo, User as ParkUser, VipOne, Voice, VoiceOff, Wallet, Write,
 } from '@icon-park/vue-next'
 import '@icon-park/vue-next/styles/index.css'
@@ -79,6 +79,7 @@ export const ScriptAnalysisIcon = icon(MovieBoard, 'filled', headerIconFill)
 export const PreparationScriptImportIcon = icon(Creative, 'filled', headerIconFill)
 export const PreparationCharacterImportIcon = icon(Baby, 'filled', headerIconFill)
 export const PreparationCharacterIcon = icon(Peoples, 'filled')
+export const PreparationDialogueIcon = icon(Message, 'filled')
 export const PreparationShotIcon = icon(PlaybackProgress, 'filled')
 export const Microphone = icon(Voice)
 export const Moon = icon(ParkMoon)
@@ -92,11 +93,12 @@ export const Refresh = icon(Sync)
 export const UndoIcon = icon(Undo)
 export const Search = icon(ParkSearch)
 export const Setting = icon(SettingTwo)
+export const ProjectSettingIcon = icon(SettingOne, 'filled', headerIconFill)
+export const ProjectCardSettingIcon = icon(SettingOne)
 export const Share = icon(CircleRightUp)
 export const ShotTabIcon = icon(PlaybackProgress)
 export const Sort = icon(SortTwo)
 export const SplitTurnDownRight = icon(ParkSplitTurnDownRight)
-export const Star = icon(ParkStar)
 export const PreviousEpisodeUnit = icon(SubtractSelectionOne)
 export const NextEpisodeUnit = icon(SubtractSelection)
 export const Sunny = icon(SunOne)

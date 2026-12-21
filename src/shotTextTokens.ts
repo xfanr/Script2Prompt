@@ -18,7 +18,7 @@ export interface ShotTextToken {
   label: string
 }
 
-export function shotTextTokens(text: string, characters: ShotTextCharacter[], blocks?: ShotInlineBlock[]) {
+export function shotTextTokens(text: string, characters: ShotTextCharacter[], blocks?: ShotInlineBlock[], keywordPattern?: RegExp) {
   const marks: ShotTextMark[] = []
   const tokens: ShotTextToken[] = []
   const excluded: { from: number; to: number }[] = []
@@ -47,6 +47,13 @@ export function shotTextTokens(text: string, characters: ShotTextCharacter[], bl
     excluded.push({ from, to })
   }
 
+  if (keywordPattern) {
+    for (const match of text.matchAll(keywordPattern)) {
+      const from = match.index
+      const to = from + match[0].length
+      if (!overlaps(from, to)) marks.push({ from, to, className: 'script-keyword' })
+    }
+  }
   for (const match of [
     ...findPhoneVoiceMatches(text),
     ...text.matchAll(/(?:os|vo)(?=\s*(?:（[^）\r\n]*）|\([^)\r\n]*\))?\s*[：:])/gi),

@@ -1,10 +1,12 @@
 import { normalizeGlobalConfig } from '../src/config'
-import { createCharacterAsset, createCharacterConfig, createShot as blankShot } from '../src/defaults'
+import { createCharacterAsset, createCharacterConfig, createShot as blankShot, normalizeCharacterAssets } from '../src/defaults'
 import { DIALOGUE_SPEECH_RATES } from '../src/types'
 import type { ShotInlineBlock, ShotTimeBlock, ShotTimingSegment } from '../src/types'
 import { composePrompt, composeShotDetail, findPhoneVoiceMatches, formatPhoneVoiceText, formatShotDetailText } from '../src/prompt'
 import { outputShotTiming, shotTimingLabel, segmentTenths } from '../src/precisionTiming'
 import { shotTextTokens } from '../src/shotTextTokens'
+import { shotKeywordPattern } from '../src/shotAppearance'
+import { createOutputReplacer, normalizeDialogueReplacementRules } from '../src/dialogue'
 import { protectLiteralShotReferences, shotReferenceRanges } from '../src/shotBlocks'
 import { createShotDocument, documentFromText, projectDocument } from '../src/shotDocument'
 import { readShotClipboard } from '../src/shotClipboard'
@@ -99,6 +101,23 @@ export async function runVoiceMarkerTests() {
     assert(formatPhoneVoiceText('OS\nVO\n手机VO（焦急）') === 'OS\nVO\n手机传来的VO（使用@的音色，焦急）', 'phone helper modified other markers')
     assert(formatPhoneVoiceText('手机传来的VO（使用@的音色，焦急）') === '手机传来的VO（使用@的音色，焦急）', 'phone helper not idempotent')
     assert(findPhoneVoiceMatches('手机VO\n手机vo(焦急)\nVO').map((match) => match[0]).join('/') === '手机VO/手机vo(焦急)', 'phone highlight matching changed')
+  })
+  test('Project output replaces literal terms once, preserving references', () => {
+    const rules = normalizeDialogueReplacementRules([
+      { forbidden: '花', replacement: '草' }, { forbidden: '花园', replacement: '花海' },
+      { forbidden: '草', replacement: '' }, { forbidden: 'a+b', replacement: '$&' },
+    ])
+    const replace = createOutputReplacer(rules)!
+    assert(replace('花园花草。a+b\n[花园.png] [草.mp3]') === '花海草。$&\n[花园.png] [草.mp3]', 'output replacement changed references or cascaded')
+  })
+  test('Keyword highlights stay in editable text and respect literal, longest-first matches', () => {
+    const text = '红。脸红（惨白）[国产]/*国家*/国产。a+b'
+    const matches = (words: string) => shotTextTokens(text, [], undefined, shotKeywordPattern(words)).marks
+      .filter(mark => mark.className === 'script-keyword').map(mark => text.slice(mark.from, mark.to)).join('/')
+    assert(matches(config.appearance.shotKeywords) === '脸红/惨白/国产', 'default keyword scopes changed')
+    assert(matches('脸,脸红、惨白，a+b\n国产') === '脸红/惨白/国产/a+b', 'keyword list parsing changed')
+    const empty = normalizeGlobalConfig({ ...config, appearance: { shotKeywords: '' } })!
+    assert(matches(empty.appearance.shotKeywords) === '', 'cleared keywords were restored')
   })
   test('Dialogue remains editable text while prop tokens keep their source ranges', () => {
     const text = '林晚拿着[雨伞]。/*[注释]林晚*/\n林晚VO：「请陆远拿[钥匙]。」\n陆远回头。'
@@ -510,6 +529,30 @@ export async function runVoiceMarkerTests() {
     assert(full.includes('CCC，DDD [DDD.png] 。'), 'manual brackets not expanded and spaced')
     assert(full.endsWith(`三、分镜详情\n${composeShotDetail(config, shot, profile.id, 12, assets)}`), 'detail copy and full prompt differ')
     assert(shot.text === original, 'source mutated')
+  })
+  test('Only 旁白VO follows the project narrator and an explicit voice takes precedence', () => {
+    const shot = blankShot()
+    const main = { ...createCharacterAsset('林晚'), isMain: true, isNarrator: true }
+    const other = { ...createCharacterAsset('齐远'), isMain: true }
+    const assets = [main, other]
+    shot.content = documentFromText('旁白VO（平静）：天亮了。\nVO：独白。\n齐远VO：走吧。\n手机VO：收到。\n旁白OS：心声。', [other.name], true)
+    shot.content.push({ type: 'shot', content: [{ type: 'dialogue', speaker: '旁白VO', voiceCharacterId: other.id, content: ['手动。'] }] })
+    const render = () => composeShotDetail(config, shot, undefined, undefined, assets)
+    const detail = render()
+    assert(detail.includes('旁白VO（使用[林晚.mp3]的音色，平静）：天亮了。'), detail)
+    assert(detail.includes('VO（使用@的音色）：独白。') && detail.includes('齐远VO（使用[齐远.mp3]的音色）：走吧。'), detail)
+    assert(detail.includes('手机传来的VO（使用@的音色）：收到。') && detail.includes('旁白OS（使用@的音色，嘴巴紧闭）：心声。'), detail)
+    assert(detail.includes('旁白VO（使用[齐远.mp3]的音色）：手动。'), detail)
+    main.isNarrator = false
+    assert(render().includes('旁白VO（使用@的音色，平静）：天亮了。'), 'clearing narrator did not restore default')
+    assets[1].isNarrator = true
+    assert(render().includes('旁白VO（使用[齐远.mp3]的音色，平静）：天亮了。'), 'changing narrator did not update output')
+  })
+  test('Only one main character can be restored as narrator', () => {
+    const roles = normalizeCharacterAssets(['配角', '主角甲', '主角乙'].map((name, i) => ({
+      ...createCharacterAsset(name), isMain: i > 0, isNarrator: true,
+    })))
+    assert(roles.filter(role => role.isNarrator).map(role => role.name).join() === '主角甲', 'invalid narrator restored')
   })
   test('VO voice selection overrides the speaker while OS follows its own voice and closes the mouth', () => {
     const shot = createShot()

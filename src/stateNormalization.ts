@@ -7,7 +7,9 @@ import { normalizeMaterialConfirmations } from './defaults'
 import { compactShotUnitNumbers, reconcileShotReferences, normalizeShotUnitNumber } from './shotNumber'
 import { normalizeShotDetails } from './shotVersions'
 import { normalizePointInvoices } from './pointLedger'
+import { normalizeTranslations } from './translations'
 import { normalizeGroupResults } from './groupResults'
+import { normalizeDialogueReplacementRules } from './dialogue'
 import { normalizeSplitScriptText } from './episodeScript'
 import { clearInteriorEpisodeContacts } from './episodeContacts'
 import { clearInteriorSplitEpisodeNumbers, normalizeSplitEpisodeNumber } from './episodeSplits'
@@ -110,10 +112,19 @@ export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalCon
       group.preparation = normalizePreparation(group.preparation)
       group.confirmedMaterialReferences = normalizeMaterialConfirmations(group.confirmedMaterialReferences)
       group.characters = group.characters == null ? null : normalizeCharacterAssets(group.characters)
+      // Earlier saves could leave the narrator only in the script preparation draft.
+      const draftNarrator = group.preparation?.characters.find(asset => asset.isMain && asset.isNarrator)
+      if (draftNarrator && group.characters && !group.characters.some(asset => asset.isNarrator)) {
+        const narrator = group.characters.find(asset => asset.id === draftNarrator.id && asset.isMain)
+        if (narrator) narrator.isNarrator = true
+      }
       group.starred ??= false
       group.archived ??= false
       group.fullName = typeof group.fullName === 'string' ? group.fullName : ''
       group.results = normalizeGroupResults(group.results)
+      group.dialogueLanguage = group.dialogueLanguage === 'en' ? 'en' : 'zh'
+      group.translations = normalizeTranslations(group.translations)
+      group.outputReplacementRules = normalizeDialogueReplacementRules(group.outputReplacementRules)
       group.colorGrading = group.colorGrading === true
       group.filter = group.filter === true
       group.referenceMode = normalizeReferenceMode(group.referenceMode)

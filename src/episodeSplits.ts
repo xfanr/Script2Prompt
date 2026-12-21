@@ -12,7 +12,7 @@ export function clearInteriorSplitEpisodeNumbers(episodes: Episode[]) {
   })
 }
 
-export function episodePreviewRanges(episodes: Episode[]) {
+export function consecutiveEpisodeGroups(episodes: Episode[]) {
   const ranges: Episode[][] = []
   episodes.forEach((episode) => {
     const previousRange = ranges[ranges.length - 1]
@@ -25,7 +25,11 @@ export function episodePreviewRanges(episodes: Episode[]) {
       ranges.push([episode])
     }
   })
-  return ranges.map((originals) => {
+  return ranges
+}
+
+export function episodePreviewRanges(episodes: Episode[]) {
+  return consecutiveEpisodeGroups(episodes).map((originals) => {
     const start = normalizeSplitEpisodeNumber(originals[0].splitEpisodeNumber)
     const end = normalizeSplitEpisodeNumber(originals[originals.length - 1].splitEpisodeNumber)
     const splitNumbers = start !== null && end !== null && end >= start

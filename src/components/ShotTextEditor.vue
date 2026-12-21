@@ -4,9 +4,9 @@
   <el-popover
     v-if="activePrecision || activeToken || insertion"
     :visible="true"
-    :virtual-ref="activePrecision?.anchor ?? activeToken?.anchor ?? insertAnchor"
+    :virtual-ref="sideTimingPanel ? host : activePrecision?.anchor ?? activeToken?.anchor ?? insertAnchor"
     virtual-triggering
-    placement="bottom-start"
+    :placement="sideTimingPanel ? 'right-start' : 'bottom-start'"
     :show-arrow="false"
     :width="activePrecision ? 352 : activeToken ? 300 : 224"
     :append-to="presetEditor ? dialogHost : undefined"
@@ -21,16 +21,24 @@
           <strong>首帧</strong>
           <span>固定 0.5 秒，留空时使用场景图。</span>
         </div>
+        <template v-if="translations">
+          <template v-for="{ config } in timing.frameDialogues" :key="config.id">
+            <label v-if="config.kind === 'dialogue' && config.translationId">
+              {{ config.sourceText }}
+              <el-input v-model="translations[config.translationId]" type="textarea" :rows="2" resize="none" aria-label="译文" />
+            </label>
+          </template>
+        </template>
         <ShotBlockActions remove-label="移除" switch-label="分镜" @remove="removeTimeBlock(0)"
           @switch-block="toggleFirstFrame(false)" />
       </div>
-      <ShotLineTimingFields v-else-if="activeTimingRow" :key="activeTimingRow.lineStart" :row="activeTimingRow" :voices="voices" :camera-presets="cameraPresets"
-        :preset-editor="presetEditor" :allow-first-frame="!presetEditor && activeTimingRow.lineStart === 0"
+      <ShotLineTimingFields v-else-if="activeTimingRow" :key="activeTimingRow.lineStart" :row="activeTimingRow" :translations="translations" :voices="voices" :camera-presets="cameraPresets"
+        :characters="characters" :preset-editor="presetEditor" :allow-first-frame="!presetEditor && activeTimingRow.lineStart === 0"
         @change="savePrecision" @tone-change="saveDialogueNotes" @camera-change="saveShotCamera"
         @set-first-frame="toggleFirstFrame(true)"
         @remove="removeTimeBlock(activeTimingRow.lineStart)">
         <template v-if="!presetEditor">
-          <el-button :icon="CopyDocument" title="复制当前镜头源码" aria-label="复制当前镜头源码" text type="primary" @click="copyCameraShot" />
+          <el-button v-bind="copyIcon('camera:' + shotIndex)" title="复制当前镜头源码" aria-label="复制当前镜头源码" text type="primary" @click="copyCameraShot" />
           <el-button :icon="ArrowUp" title="上移镜头" aria-label="上移镜头" text type="primary" :disabled="shotIndex <= 0" @click="moveCameraShot(-1)" />
           <el-button :icon="ArrowDown" title="下移镜头" aria-label="下移镜头" text type="primary" :disabled="shotIndex >= shotGroups.length - 1" @click="moveCameraShot(1)" />
         </template>
@@ -91,9 +99,8 @@
   <el-dialog v-if="editingSource" v-model="editingSource" title="分镜源码" class="app-modal"
     width="760px" align-center append-to-body :close-on-click-modal="false">
     <div ref="sourceHost" @keydown.stop />
-    <el-text v-if="sourceError" type="danger" role="alert">{{ sourceError }}</el-text>
+    <el-text v-if="sourceError" class="selectable-text" type="danger" role="alert">{{ sourceError }}</el-text>
     <template #footer>
-      <el-button @click="editingSource = false">取消</el-button>
       <el-button type="primary" @click="applySource">应用源码</el-button>
     </template>
   </el-dialog>
@@ -113,6 +120,7 @@ const setDocument = StateEffect.define<ShotDocument>()
 </script>
 
 <script setup lang="ts">
+import { useActionFeedback } from '../useActionFeedback'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch, watchEffect } from 'vue'
 import type { InputInstance } from 'element-plus'
 import { EditorState, Prec, StateField, Transaction } from '@codemirror/state'
@@ -120,11 +128,11 @@ import { Decoration, EditorView, WidgetType, drawSelection, keymap, lineNumbers,
 import { defaultKeymap, history, historyField, historyKeymap, invertedEffects, isolateHistory, redoDepth, undo, undoDepth } from '@codemirror/commands'
 import { json } from '@codemirror/lang-json'
 import { defaultHighlightStyle, syntaxHighlighting, bracketMatching } from '@codemirror/language'
-import { copyText } from '../clipboard'
-import { AddIcon, ArrowDown, ArrowUp, CopyDocument, Search } from '../icons'
+import { AddIcon, ArrowDown, ArrowUp, Search } from '../icons'
 import { editContent, fromRows, rowsOf, selectedContent, setDialogueNotes } from '../shotEditing'
 import { notify } from '../notification'
-import { projectDocument, type ShotDocument, type ShotNode, type TimedNode } from '../shotDocument'
+import { createId as newLineId } from '../defaults'
+import { dialogueNodes, projectDocument, type ShotDocument, type ShotNode, type TimedNode } from '../shotDocument'
 import { readShotClipboard } from '../shotClipboard'
 import ShotBlockActions from './ShotBlockActions.vue'
 import { firstFrameBodyStart, hasFirstFrame, parseShotComments } from '../firstFrame'
@@ -137,12 +145,14 @@ import UiEmoji from './UiEmoji.vue'
 import ShotLineTimingFields from './ShotLineTimingFields.vue'
 
 const props = defineProps<{
+  translations?: Record<string, string>
   historyKey: object
   modelValue: ShotDocument
   characters: ShotTextCharacter[]
+  keywordPattern?: RegExp
   timingCharacterNames: string[]
   timing: ShotTiming
-  voices: Pick<CharacterAsset, 'id' | 'name' | 'isMain'>[]
+  voices: CharacterAsset[]
   shotPresets: ShotPreset[]
   cameraPresets: ShotCameraPreset[]
   referenceChoices?: () => string[]
@@ -166,6 +176,7 @@ const activePrecision = shallowRef<{
 }>()
 const activeTimingRow = computed(() => props.timing.rows.find(row => !row.hidden && row.lineStart === activePrecision.value?.lineStart))
 const activeFirstFrame = computed(() => activePrecision.value?.lineStart === 0 && Boolean(props.timing.firstFrame))
+const sideTimingPanel = computed(() => activePrecision.value && !activeFirstFrame.value && !props.presetEditor)
 const insertion = shallowRef<{ from: number; to: number; canAddFirstFrame: boolean; timeLineStart: number | null; presetLine?: { from: number; to: number }; position: { left: string; top: string } }>()
 const referenceQuery = ref('')
 const referenceFilter = ref('')
@@ -184,7 +195,7 @@ const matchingReferences = computed(() => {
 const fields = computed(() => projectDocument(props.modelValue))
 const editorText = computed(() => fields.value.text)
 const source = computed(() => ({
-  ...shotTextTokens(editorText.value, props.characters, fields.value.inlineBlocks),
+  ...shotTextTokens(editorText.value, props.characters, fields.value.inlineBlocks, props.keywordPattern),
   activePrecisionLine: activePrecision.value?.lineStart,
   firstFrame: props.timing.firstFrame,
   precision: props.timing.rows.filter(row => !row.hidden),
@@ -430,11 +441,29 @@ onMounted(() => {
         if (main.head !== 0 && line.text.trim()) return false
         const row = view.state.field(decorated).input.precision.find(row => row.lineStart === line.from)
         if (!row) return false
+        if (!line.length && row.end > line.to) {
+          view.dispatch({ changes: { from: line.from, to: line.from + 1 }, userEvent: 'delete.backward' })
+          return true
+        }
         removeTimeBlock(row.lineStart)
+        return true
+      } }, { key: 'Shift-Enter', run: view => {
+        const { main } = view.state.selection
+        if (!main.empty || !view.state.field(decorated).input.precision.some(row => row.lineStart === main.head)) return false
+        const rows = rowsOf(view.state.field(contentField))
+        rows.splice(view.state.doc.lineAt(main.head).number - 1, 0, { parts: [] })
+        commitContent(fromRows(rows), main.head)
         return true
       } }, { key: 'Enter', run: view => {
         const range = view.state.selection.main
-        const token = view.state.field(decorated).input.tokens.find(token => token.from === range.from && token.to === range.to)
+        const { precision, tokens } = view.state.field(decorated).input
+        if (range.empty && precision.some(row => row.lineStart === range.head)) {
+          // The header sits above the cursor. Leave the cursor in the new line directly below it.
+          view.dispatch({ changes: { from: range.head, insert: '\n' }, selection: { anchor: range.head },
+            userEvent: 'input', scrollIntoView: true })
+          return true
+        }
+        const token = tokens.find(token => token.from === range.from && token.to === range.to)
         if (!token) return false
         const anchor = view.dom.querySelector<HTMLElement>('[data-token-start="' + token.from + '"]')
         if (!anchor) return false
@@ -732,7 +761,7 @@ function insertPreset(preset: ShotPreset) {
   const view = editor!
   const rows = rowsOf(view.state.field(contentField))
   const index = view.state.doc.lineAt(range.from).number - 1
-  const inserted = rowsOf(preset.content)
+  const inserted = rowsOf(props.translations ? JSON.parse(JSON.stringify(preset.content)) : preset.content)
   inserted[0].header ??= rows[index].header
   rows.splice(index, 1, ...inserted)
   commitContent(fromRows(rows), range.from + projectDocument(preset.content).text.length)
@@ -819,9 +848,9 @@ const shotGroups = computed(() => {
 })
 const shotIndex = computed(() => source.value.precision.findIndex(row => row.lineStart === activePrecision.value?.lineStart))
 
-async function copyCameraShot() {
-  if (await copyText(sourceJson(shotGroups.value[shotIndex.value]))) notify.success('已复制当前镜头源码')
-  else notify.error('复制失败，请重试')
+const { copyWithFeedback, copyIcon } = useActionFeedback()
+function copyCameraShot() {
+  return copyWithFeedback(sourceJson(shotGroups.value[shotIndex.value]), 'camera:' + shotIndex.value)
 }
 
 function moveCameraShot(step: -1 | 1) {
@@ -849,6 +878,8 @@ function pasteShotContent(view: EditorView, content: ShotDocument, replaceAll = 
   const { from, to } = state.selection.main
   const data = projectDocument(content)
   const current = state.field(contentField)
+  const retained = replaceAll ? new Set([...dialogueNodes(current)].map(node => node.translationId)) : undefined
+  const incomingLines = [...dialogueNodes(content)]
   replaceAll ||= wholeDocumentSelected(state) || current.length === 0
   let anchor = data.text.length
   if (!replaceAll) {
@@ -856,11 +887,11 @@ function pasteShotContent(view: EditorView, content: ShotDocument, replaceAll = 
     const existing = projectDocument(current).precisionTiming
     const keepsFrame = hasFirstFrame(existing) && !timingBlockSelected(state, 0)
     if (frame && (from || keepsFrame)) {
-      notify.warning(from ? '含首帧的片段只能粘贴到正文开头' : '当前分镜已有首帧')
+      notify.warning(from ? '含首帧的内容只能粘贴到正文开头' : '当前分镜已有首帧')
       return
     }
     if (from === 0 && keepsFrame && data.precisionTiming[0]?.lineStart === 0) {
-      notify.warning('请在首帧下方粘贴普通镜头块')
+      notify.warning('请在首帧下方粘贴镜头块')
       return
     }
     const incoming = rowsOf(content)
@@ -880,6 +911,13 @@ function pasteShotContent(view: EditorView, content: ShotDocument, replaceAll = 
     content = editContent(current, range, fromRows(incoming), props.timingCharacterNames)
     anchor += from + (prefix ? 1 : 0)
   }
+  // Source edits keep existing links. Pasted copies start with the same text under their own ID.
+  for (const line of incomingLines) {
+    if (!line.translationId || retained?.has(line.translationId)) continue
+    const value = props.translations?.[line.translationId]
+    line.translationId = newLineId('line')
+    if (props.translations && value) props.translations[line.translationId] = value
+  }
   const choices = new Set(props.referenceChoices?.())
   const voices = new Set(props.voices.map(voice => voice.id))
   const missing = new Set(data.inlineBlocks.filter(block => block.kind === 'reference')
@@ -889,7 +927,7 @@ function pasteShotContent(view: EditorView, content: ShotDocument, replaceAll = 
   closeToken()
   commitContent(content, anchor)
   view.focus()
-  if (missing.size || missingVoices.size) notify.warning('当前项目未匹配' + [
+  if (missing.size || missingVoices.size) notify.warning('本剧未找到' + [
     missing.size && '道具「' + [...missing].join('、') + '」',
     missingVoices.size && '音色 ID「' + [...missingVoices].join('、') + '」',
   ].filter(Boolean).join('，'))

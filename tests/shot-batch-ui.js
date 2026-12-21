@@ -13,29 +13,20 @@ async page => {
   ].join('\n'))
   await button('识别分集').click()
   await button('查看单元25-1').click()
-  await button('导出分镜').click()
-  const preview = page.getByRole('textbox', { name: '分镜原文预览' })
-  const text = await preview.inputValue()
-  check(text === '--- 24-1-1\n门开了。\n林晚：谁在外面？\n\n--- 24-1-2\n走廊里空无一人。\n一把钥匙落在门垫上。\n\n--- 25-1-1\n起身。\n\n--- 26-1-1\n移步。', text)
-  await button('本集').click()
-  check(await preview.inputValue() === '--- 25-1-1\n起身。', '本集')
-  await button('全集').click()
-  check((await preview.inputValue()).startsWith('--- 2-1-1'), '全集')
-  await button('邻集').click()
-  check(await preview.inputValue() === text, '邻集')
-  const download = page.waitForEvent('download')
-  await button('下载 TXT').click()
-  check((await download).suggestedFilename().endsWith('.txt'), '下载失败')
+  await button('下一步').click()
+  await button('应用文件').click()
+  const dialog = page.getByRole('dialog', { name: '应用文件' })
+  const copy = dialog.getByRole('button', { name: '复制分镜' })
+  await copy.hover()
+  await page.getByText('3 集，4 条分镜', { exact: true }).first().waitFor()
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
     configurable: true, value: { writeText: async text => { window.copied = text } },
   }))
-  await button('复制文本').click()
-  check(await page.evaluate(() => window.copied) === text, '复制和预览不一致')
-  await page.keyboard.press('Escape')
-  await button('下一步').click()
-  await button('导入分镜').click()
+  await copy.click()
+  const text = await page.evaluate(() => window.copied)
+  check(text === '--- 24-1-1\n门开了。\n林晚：谁在外面？\n\n--- 24-1-2\n走廊里空无一人。\n一把钥匙落在门垫上。\n\n--- 25-1-1\n起身。\n\n--- 26-1-1\n移步。', text)
   const drop = page.locator('.exchange-drop')
-  const apply = button('导入并应用')
+  const apply = dialog.getByRole('button', { name: '确认', exact: true })
   const shot = line => [{ type: 'shot', camera: { scale: '近景' }, content: [line] }]
   const a = { '24-1-1': [{ type: 'shot', content: ['门开了。', { type: 'dialogue', speaker: '林晚', content: ['谁在外面？'] }] }] }
   const b = { '24-1-2': [...shot('走廊里空无一人。'), ...shot('一把钥匙落在门垫上。')] }
@@ -50,7 +41,7 @@ async page => {
   check(await apply.isDisabled() && (await page.locator('.file-error').innerText()).includes('24-1-1'), '重复未阻止')
   await button('移除粘贴内容 1').click()
   check(await apply.isEnabled(), '移除重复后仍无法提交')
-  await page.getByRole('dialog', { name: '导入分镜' }).getByRole('button', { name: '清空' }).click()
+  await dialog.getByRole('button', { name: '清空' }).click()
   check(await apply.isDisabled(), '清空失败')
   await page.locator('.el-dialog input[type=file]').setInputFiles([a, b].map((item, i) => ({
     name: i + '.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(item)),

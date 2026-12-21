@@ -1,4 +1,8 @@
-import { projectDocument, shotText } from '../src/shotDocument'
+import { englishTiming, englishLines } from '../src/englishTiming'
+import { prepareLines, missingLines, spokenLines } from '../src/translations'
+import { composeShotDetail } from '../src/prompt'
+import { readShotDocument } from '../src/shotClipboard'
+import { dialogueNodes, documentFromText, projectDocument, shotText } from '../src/shotDocument'
 import { batchEpisodes, exportShotText, readShotBatch } from '../src/shotBatch'
 import { continuousRange } from '../src/shotNumber'
 import { normalizeGlobalConfig } from '../src/config'
@@ -39,6 +43,31 @@ export async function runScriptPreparationTests() {
       results.push({ name, passed: false, error: String(error) })
     }
   }
+  await test('恢复只在剧本草稿设置过的旁白，不覆盖项目已选的旁白', () => {
+    const state = createInitialState(config)
+    const group = state.episodeGroups[0]
+    group.characters = ['林晚', '齐远'].map(name => ({ ...createCharacterAsset(name), isMain: true }))
+    group.preparation = createPreparation(state, state.episodes[0])
+    group.preparation.characters[0].isNarrator = true
+    const restored = () => normalizeAppState(structuredClone(state), config).episodeGroups[0].characters!
+      .filter(asset => asset.isNarrator).map(asset => asset.name).join()
+    assert(restored() === '林晚', '未恢复草稿中的旁白')
+    group.characters[1].isNarrator = true
+    assert(restored() === '齐远', '草稿覆盖了已选旁白')
+  })
+  await test('应用剧本后各集旁白VO共用主角音色，不额外创建旁白角色', () => {
+    const state = createInitialState(config)
+    const group = state.episodeGroups[0].id
+    const narrator = { ...createCharacterAsset('林晚'), isMain: true, isNarrator: true }
+    const batch = analyzeScript('第2集\n2-1 日 外 门口\n旁白VO：天亮了。\n第3集\n3-1 夜 内 客厅\n旁白VO：天黑了。', state, group, [narrator])
+    const next = preparationState(state, batch, group)
+    const assets = next.episodeGroups[0].characters!
+    assert(assets.length === 1 && assets[0].isNarrator, '旁白被识别为单独角色')
+    for (const episode of next.episodes.slice(-2)) {
+      const prompt = composePrompt(config, episode.shots[0], undefined, undefined, assets)
+      assert(prompt.includes('旁白VO（使用[林晚.mp3]的音色）'), prompt)
+    }
+  })
   await test('导出连续邻集及带编号的分镜正文，导入按编号匹配并保留原文与备注', () => {
     const state = createInitialState(config)
     const group = state.episodeGroups[0].id
@@ -219,9 +248,11 @@ export async function runScriptPreparationTests() {
     const pool = [...unit.shots]
     setPreparedUnitScript(unit, '第一条\n---\n第二条', pool)
     const secondId = unit.shots[1].id
+    unit.shots[1].durationLimitSeconds = 15
     unit.shots[1].scenes = [{ id: 'scene-override', name: '医院', time: '白天', space: '室内', statusText: '' }]
     setPreparedUnitScript(unit, '合并内容', pool)
     setPreparedUnitScript(unit, '第一条\n---\n第二条更新', pool)
+    assert(unit.shots[1].durationLimitSeconds === 15, 'restored split lost its duration limit')
     assert(unit.shots[1].id === secondId && unit.shots[1].scenes[0].name === '医院' && unit.scriptText.includes('第二条更新'), 'restored split lost its configuration')
   })
   await test('Time synonyms map to the two existing time values', () => {
@@ -689,6 +720,58 @@ export async function runScriptPreparationTests() {
     Object.assign(unit, { confirmed: true })
     const restored = normalizeAppState(state, config).episodeGroups[0].preparation!.episodes[0].units[0]
     assert(restored.initialNumber === '26-1' && !('confirmed' in restored), 'old draft migration retained confirmation or lost restore number')
+  })
+  await test('英文计时按音节、标点组和语速计算，台词断行保留词内符号', () => {
+    const rates = ['very-slow', 'slow', 'medium', 'fast', 'very-fast'] as const
+    assert(rates.map(rate => englishTiming('One two three four five!', rate).tenths).join() === '22,18,15,13,12', 'speech rates')
+    assert(englishTiming('Why did you do this?!').tenths === 15, 'longest pause')
+    assert(englishTiming('...?! , ; : . ! ? — …').pauseSeconds === 4.3, 'punctuation table')
+    assert(englishTiming("I'm 12.").tenths === 8 && englishTiming('U.S.A.').tenths === 6, 'numbers / initials')
+    assert(englishTiming("I didn't mean it.").tenths === 14, 'contraction')
+    assert(englishLines("Mr.Grant. Mrs. Grant, Ms.Lee and Dr. O'Neil.") === "Mr Grant\nMrs Grant\nMs Lee and Dr O'Neil", 'titles stay with names')
+    assert(englishLines("Wait, listen to me.\nI'm sorry. I didn't mean it. Well-known!") === "Wait\nlisten to me\nI'm sorry\nI didn't mean it\nWell-known", 'English punctuation')
+  })
+  await test('英文台词跨拆分、重新应用、导入镜头、源码和数据文件往返', () => {
+    const state = createInitialState(config)
+    const group = state.episodeGroups[0]
+    group.dialogueLanguage = 'en'
+    const batch = analyzeScript('第2集\n2-1 日 外 门口\n林晚（生气）：别动！\n林晚：别动！\n林晚OS：怎么办？\nVO：出发。\n旁白VO：回家。\n手机VO：再见。\n第3集\n3-1 夜 内 客厅\n旁白VO：跳过。', state, group.id, [])
+    batch.episodes[1].action = 'skip'
+    const unit = batch.episodes[0].units[0]
+    prepareLines(batch, state.episodes)
+    assert(missingLines(batch, group.translations).length === 6, 'wrong scope or cues')
+    const ids = unit.dialogueLinks!.map(l => l.id)
+    assert(new Set(ids).size === 6 && unit.dialogueLinks![0].text === '别动！', 'duplicate IDs / notes in text')
+    const values = ["Don't move!", 'Stay still!', 'What now?', 'Go.', 'Go home.', 'Bye.']
+    ids.forEach((id, i) => group.translations[id] = values[i])
+    setPreparedUnitScript(unit, unit.scriptText.replace('\n林晚：', '\n---\n林晚：'))
+    prepareLines(batch, state.episodes)
+    assert(unit.dialogueLinks!.map(l => l.id).join() === ids.join(), 'split lost IDs')
+    const next = preparationState(state, batch, group.id)
+    const episode = next.episodes.at(-1)!
+    const first = episode.shots[0]
+    const timing = outputShotTiming(first, undefined, group.translations)
+    assert(shotText(first).includes('别动！') && composeShotDetail(config, first, undefined, undefined, [], undefined, 'basic', timing).includes("林晚（生气）：Don't move!"), 'source/preview')
+    const restored = readShotDocument(JSON.parse(JSON.stringify(first.content)))
+    assert(Array.isArray(restored) && spokenLines(restored, group.translations)[0].english === values[0], 'source lost ID')
+    const draft = createPreparation(next, episode, group.id)
+    const docs = new Map(episode.shots.map(shot => [shot.id, documentFromText(shotText(shot), ['林晚'], true)]))
+    docs.set(first.id, [{ type: 'shot', camera: { scale: '近景' }, content: [shotText(first)] }])
+    const applied = preparationState(next, draft, group.id, undefined, docs)
+    const files = new Map([...buildDataFiles(applied)].map(([path, file]) => [path, parseDataFile(JSON.stringify(file), path)]))
+    const loaded = normalizeAppState(assembleDataFiles(files, applied), config)
+    assert(loaded.episodeGroups[0].dialogueLanguage === 'en', 'language lost')
+    const table = loaded.episodeGroups[0].translations
+    assert(loaded.episodes.at(-1)!.shots.flatMap(s => spokenLines(s.content, table)).map(l => l.english).join() === values.join(), 'translation lost')
+    const line = [...dialogueNodes(first.content)][0]
+    line.duration = 4
+    group.translations[ids[0]] = 'Wait! '.repeat(50)
+    assert(outputShotTiming(first, undefined, group.translations).totalTenths === 40, 'manual time')
+    delete line.duration
+    for (const limit of [15, 30] as const) {
+      const fit = outputShotTiming({ content: [{ type: 'firstFrame', content: [''] }, ...first.content], durationLimitSeconds: limit }, undefined, group.translations)
+      assert(fit.totalTenths === limit * 10 && fit.firstFrame?.tenths === 5, 'compression')
+    }
   })
   return { passed: results.filter((result) => result.passed).length, total: results.length, results }
 }

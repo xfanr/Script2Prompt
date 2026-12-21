@@ -1,7 +1,7 @@
 <template>
   <div class="character-outfit-picker">
     <AddOutfitButton icon-only :names="outfits.map(outfit => outfit.note)" @add="emit('add', $event)" />
-    <el-segmented class="shot-popover-segmented compact-segmented" size="small" v-model="activeOutfitId" :options="outfits" :props="{ value: 'id', label: 'note' }" aria-label="服装列表">
+    <el-segmented class="segmented-compact" size="small" v-model="activeOutfitId" :options="outfits" :props="{ value: 'id', label: 'note' }" aria-label="服装列表">
       <template #default="{ item }">
         <span :title="item.note">{{ item.note }}</span>
       </template>

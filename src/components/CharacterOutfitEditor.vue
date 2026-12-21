@@ -13,12 +13,12 @@
       </header>
       <section :key="outfit.id" class="character-outfit-card">
         <header class="character-outfit-card-heading">
-          <el-input v-if="editingOutfit?.id === outfit.id" ref="renameInput" v-model="renameDraft" class="character-outfit-note-input" aria-label="服装备注"
+          <el-input v-if="editingOutfit?.id === outfit.id" ref="renameInput" v-model="renameDraft" class="character-outfit-note-input" aria-label="服装名称"
             @blur="finishRename" @keydown.enter.stop.prevent="finishRename" @keydown.esc.stop.prevent="editingOutfit = null" />
           <span v-else class="character-outfit-card-title" :title="outfitLabel(outfit)">{{ outfitLabel(outfit) }}</span>
           <div class="character-outfit-card-actions" role="group" aria-label="服装操作">
-            <el-button :icon="WriteIcon" text type="primary" size="small" title="修改备注" aria-label="修改服装备注" @click="startRename(outfit)" />
-            <el-popconfirm :title="`确认删除“${outfitLabel(outfit)}”？`" :disabled="outfitCards.length === 1 || hasExternalUnits(outfit)" confirm-button-text="删除" cancel-button-text="取消" @confirm="remove(outfit.id)">
+            <el-button :icon="WriteIcon" text type="primary" size="small" title="修改服装名称" aria-label="修改服装名称" @click="startRename(outfit)" />
+            <el-popconfirm :title="`确认删除“${outfitLabel(outfit)}”？`" :disabled="outfitCards.length === 1 || hasExternalUnits(outfit)" confirm-button-text="删除" @confirm="remove(outfit.id)">
               <template #reference><el-button :icon="Delete" text type="primary" size="small" :disabled="outfitCards.length === 1 || hasExternalUnits(outfit)" :title="outfitCards.length === 1 ? '至少保留一套服装' : hasExternalUnits(outfit) ? '此服装仍用于本次范围外的单元' : '删除服装'" aria-label="删除服装" /></template>
             </el-popconfirm>
           </div>

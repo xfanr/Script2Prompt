@@ -13,13 +13,13 @@ import {
 import { normalizeSplitScriptText, splitBatchShotText } from './episodeScript'
 import { episodeNumber } from './episodeContacts'
 import { detectCharacters } from './prompt'
-import { rowsOf, fromRows } from './shotEditing'
+import { rowsOf, fromRows, recognize } from './shotEditing'
 import { dialogueNodes, documentFromText, shotText, type ShotDocument } from './shotDocument'
 import { initializeSharedCharacters } from './sharedCharacters'
 import { normalizeSceneAssets, preparedSceneAssets } from './sceneAssets'
+import { prepareLines, linkDocuments, missingLines } from './translations'
 import { analyzeScriptTiming } from './timing'
 import { activeShotVersion, primaryShotDetail, selectShotVersion, shotDetailFields, shotDetails } from './shotVersions'
-import { DEFAULT_SHOT_DURATION_LIMIT } from './types'
 import type {
   AppState,
   CharacterAsset,
@@ -39,7 +39,6 @@ export function setPreparedUnitScript(unit: PreparedUnit, text: string, pool = u
     const shot = pool[index] ?? createShot(unit.unitNumber)
     shot.content = segment.text.split('\n')
     shot.remark = segment.remark
-    shot.durationLimitSeconds = DEFAULT_SHOT_DURATION_LIMIT
     shot.unitId = unit.id
     shot.unitNumber = unit.unitNumber
     pool[index] = shot
@@ -258,6 +257,7 @@ function speaker(line: string, names: string[]) {
   const label = line.slice(0, colon).trim()
   if (/^(?:VO|OS)$/i.test(label)) return null
   let name = baseName(label)
+  if (name === '旁白' && /vo/i.test(label)) return null
   const known = names.filter((n) => label.startsWith(n)).sort((a, b) => b.length - a.length)[0]
   if (known && /(?:vo|os)/i.test(label)) name = known
   if (!name || name.length > 14 || /[，。！？、]/.test(name)) return null
@@ -333,6 +333,7 @@ export function normalizeEpisodeUnits(value: unknown, episode: Episode, assets: 
     .filter((unit) => unit && typeof unit.id === 'string' && Number.isInteger(unit.unitNumber))
     .map((unit) => ({
       id: unit.id,
+      dialogueLinks: unit.dialogueLinks,
       unitNumber: unit.unitNumber,
       initialNumber: typeof unit.initialNumber === 'string' && /^\d+-\d+$/.test(unit.initialNumber) ? unit.initialNumber
         : `${Number(episode.title.match(/\d+/)?.[0] ?? 1)}-${unit.unitNumber}`,
@@ -383,7 +384,7 @@ export function normalizePreparation(value: unknown): ScriptPreparation | null {
     return null
   batch.aliases = Array.isArray(batch.aliases) ? batch.aliases : []
   const legacy = batch as ScriptPreparation & { mode?: string }
-  batch.materialView = legacy.mode === 'shots' || batch.materialView === 'shots' ? 'shots' : 'character'
+  batch.materialView = legacy.mode === 'shots' || batch.materialView === 'shots' ? 'shots' : batch.materialView === 'english' ? 'english' : 'character'
   delete legacy.mode
   batch.selectedUnitId = typeof batch.selectedUnitId === 'string' ? batch.selectedUnitId : (batch.episodes[0]?.units[0]?.id ?? null)
   batch.selectedCharacterId = typeof batch.selectedCharacterId === 'string' ? batch.selectedCharacterId : null
@@ -551,6 +552,7 @@ export function analyzeScript(
         const old = existing?.units.find((u) => u.unitNumber === prepared.units.length + 1)
         unit = {
           id: old?.id ?? createId('unit'),
+          dialogueLinks: old?.dialogueLinks,
           unitNumber: prepared.units.length + 1,
           initialNumber: `${chunk.number}-${prepared.units.length + 1}`,
           sourceHeading: line,
@@ -708,16 +710,17 @@ export function preparationPending(batch: ScriptPreparation) {
 
 const PREPARATION_SHOT_LIMIT_SECONDS = 45
 
-export function preparedShotTiming(text: string, characterNames: string[]) {
-  return analyzeScriptTiming(text, characterNames)
+export function unitTimings(unit: PreparedUnit, names: string[], translations?: Record<string, string>) {
+  const lines = translations && unit.dialogueLinks?.map(line => translations[line.id])[Symbol.iterator]()
+  return unit.shots.map(shot => analyzeScriptTiming(shotText(shot), names, lines))
 }
 
-export function preparationUnsplitShots(batch: ScriptPreparation) {
+export function preparationUnsplitShots(batch: ScriptPreparation, translations?: Record<string, string>) {
   const names = batch.characters.map(asset => asset.name)
   return batch.episodes.filter(episode => episode.action !== 'skip').flatMap(episode =>
-    episode.units.flatMap(unit => unit.shots.flatMap((shot, index) =>
-      shotText(shot).trim() && preparedShotTiming(shotText(shot), names).totalSeconds > PREPARATION_SHOT_LIMIT_SECONDS
-        ? [{ episode, unit, shot, index }]
+    episode.units.flatMap(unit => unitTimings(unit, names, translations).flatMap((timing, index) =>
+      timing.totalSeconds > PREPARATION_SHOT_LIMIT_SECONDS
+        ? [{ episode, unit, shot: unit.shots[index], index }]
         : [],
     )),
   )
@@ -726,11 +729,19 @@ export function preparationUnsplitShots(batch: ScriptPreparation) {
 export function preparationState(state: AppState, batch: ScriptPreparation, groupId: string | null, fallbackEpisodeId?: string, documents?: ReadonlyMap<string, ShotDocument>): AppState {
   const pending = preparationPending(batch)
   if (pending.length)
-    throw new Error(`请先为 ${pending[0].asset.name} 的单元 ${pending[0].episode.number}-${pending[0].unit.unitNumber} 分配服装`)
+    throw new Error(`请先在单元 ${pending[0].episode.number}-${pending[0].unit.unitNumber} 为「${pending[0].asset.name}」分配服装`)
   const selected = batch.episodes.filter((ep) => ep.action !== 'skip')
-  if (!selected.length) throw new Error('请至少选择一个要应用的分集')
-  if (new Set(selected.map((ep) => ep.number)).size !== selected.length) throw new Error('本批次集号重复，请先核对')
-  const unsplit = preparationUnsplitShots(batch)[0]
+  if (!selected.length) throw new Error('请至少选择 1 集')
+  if (new Set(selected.map((ep) => ep.number)).size !== selected.length) throw new Error('集号重复，请检查剧本')
+  const project = state.episodeGroups.find(group => group.id === groupId)
+  const translations = project?.dialogueLanguage === 'en' ? project.translations : undefined
+  if (translations || selected.some(ep => ep.units.some(unit => unit.dialogueLinks))) prepareLines(batch, state.episodes)
+  if (translations) {
+    if (selected.some(ep => ep.units.some(unit => unit.extraTranslations?.length))) throw new Error('请先删除多出的译文或调整换行')
+    const missing = missingLines(batch, translations)
+    if (missing.length) throw new Error(`还有 ${missing.length} 条译文未填写`)
+  }
+  const unsplit = preparationUnsplitShots(batch, translations)[0]
   if (unsplit)
     throw new Error(`分镜 ${unsplit.episode.number}-${unsplit.unit.unitNumber}-${unsplit.index + 1} 超过 ${PREPARATION_SHOT_LIMIT_SECONDS} 秒，请先拆分`)
   const next: AppState = JSON.parse(JSON.stringify(state))
@@ -745,7 +756,7 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
         Number(item.title.match(/\d+/)?.[0]) === ep.number &&
         !selected.some((selected) => selected.episodeId === item.id && selected.number !== ep.number),
     )
-    if (conflict) throw new Error(`第 ${ep.number} 集已存在，请重新核对集号或将对应分集设为更新`)
+    if (conflict) throw new Error(`第 ${ep.number} 集已存在，请核对集号或将该集设为「更新」`)
     const original = next.episodes.find((item) => item.id === ep.episodeId)
     if (original && original.groupId !== groupId) throw new Error(`第 ${ep.number} 集属于其他项目，请在所属项目中处理`)
     const episode = original ?? {
@@ -818,6 +829,7 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
           }
         })
         const timingNames = [...nameMap.keys(), ...shot.characters.map(c => c.name)]
+        if (translations) timingNames.push(...assets.map(c => c.name))
         const imported = documents?.get(draft.id)
         if (imported) shot.content = imported
         else if (!previous || !base.content.length) shot.content = documentFromText(body, timingNames, true)
@@ -841,10 +853,24 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
             shot.content = fromRows(rows)
           }
         }
+        if (translations && unit.dialogueLinks?.length) {
+          // A batch may supply camera settings around plain lines without marking spoken parts.
+          const rows = rowsOf(shot.content)
+          for (const row of rows) {
+            const parts = recognize(row.parts, timingNames)
+            if (parts.some(p => typeof p === 'object' && p.type === 'dialogue')) row.parts = parts
+          }
+          shot.content = fromRows(rows)
+        }
         if (previous) selectShotVersion(shot, selectedVersion)
         return shot
       }),
     )
+    for (const unit of episode.units) {
+      if (!unit.dialogueLinks) continue
+      const docs = episode.shots.filter(s => s.unitId === unit.id).map(s => primaryShotDetail(s).content)
+      linkDocuments(docs, unit.dialogueLinks)
+    }
     if (!episode.shots.length) episode.shots = [createShot()]
     episode.splitScriptText = normalizeSplitScriptText(null, episode.shots) ?? ''
     for (const asset of assets) {

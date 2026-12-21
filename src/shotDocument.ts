@@ -30,7 +30,7 @@ const action = z.strictObject({
   marked: z.boolean().optional(), count: z.int().min(1).max(5).optional(), id: z.string().min(1).optional(),
 })
 const dialogue = z.strictObject({
-  type: z.literal('dialogue'), content: z.array(inline).min(1), speaker: lineText.optional(),
+  type: z.literal('dialogue'), translationId: z.string().min(1).optional(), content: z.array(inline).min(1), speaker: lineText.optional(),
   description: lineText.optional(), speed: speed.optional(), duration: duration.multipleOf(0.1).optional(),
   voiceCharacterId: z.string().min(1).optional(), id: z.string().min(1).optional(),
   marked: z.boolean().optional(), toneText: z.string().optional(),
@@ -57,7 +57,7 @@ const rates = Object.keys(DIALOGUE_SPEECH_RATES) as DialogueSpeechRate[]
 
 export function dialoguePrefix(node: TimedNode) {
   if (node.type === 'action') return ''
-  return (node.speaker ?? '') + (node.description ? '（' + node.description + '）' : '') + (node.speaker === undefined ? '' : '：')
+  return (node.speaker ?? '') + (node.description !== undefined ? '（' + node.description + '）' : '') + (node.speaker === undefined ? '' : '：')
 }
 
 export function partText(part: Part): string {
@@ -106,7 +106,7 @@ export function projectDocument(doc: ShotDocument) {
     } else {
       const speechRate = rates.find(key => DIALOGUE_SPEECH_RATES[key] === (node.speed ?? 6))!
       inlineBlocks.push({ kind: 'dialogue', from, to, speechRate })
-      timing.push({ from, to, node, prefixStart, config: { kind: 'dialogue', id, sourceText, speechRate,
+      timing.push({ from, to, node, prefixStart, config: { kind: 'dialogue', id, sourceText, speechRate, translationId: node.translationId,
         durationTenths: node.duration === undefined ? undefined : Math.round(node.duration * 10),
         voiceCharacterId: node.voiceCharacterId, toneText: node.toneText, tonePresets: node.tonePresets } })
     }
@@ -211,14 +211,14 @@ export function createShotDocument(source: EditorProjection): ShotDocument {
       const { from, to, config } = timing[pieceIndex++]
       const prefix = text.slice(cursor, from)
       const cue = config.kind === 'dialogue' && !tokens.some(t => t.from >= cursor && t.from < from)
-        ? /^([^\s：:（）()[\]]+)(?:（([^（）]+)）)?：$/u.exec(prefix) : null
+        ? /^([^\s：:（）()[\]]+)(?:（([^（）]*)）)?：$/u.exec(prefix) : null
       if (!cue) parts.push(...slice(cursor, from))
       const body = slice(from, to)
       if (config.kind === 'action') {
         parts.push({ type: 'action', content: body, duration: config.secondsPerShot,
           marked: marked.has(from) || undefined, count: config.shotCount === 1 ? undefined : config.shotCount })
       } else {
-        parts.push({ type: 'dialogue', speaker: cue?.[1], description: cue?.[2], content: body,
+        parts.push({ type: 'dialogue', translationId: config.translationId, speaker: cue?.[1], description: cue?.[2], content: body,
           speed: DIALOGUE_SPEECH_RATES[config.speechRate], marked: marked.has(from) || undefined,
           duration: config.durationTenths === undefined ? undefined : config.durationTenths / 10,
           voiceCharacterId: config.voiceCharacterId, toneText: config.toneText, tonePresets: config.tonePresets })

@@ -15,6 +15,13 @@
             </div>
           </td>
         </tr>
+        <tr>
+          <th scope="row"><label for="shot-keywords">关键词列表</label></th>
+          <td>
+            <el-input id="shot-keywords" v-model="keywords" type="textarea" :rows="3" resize="vertical"
+              placeholder="用顿号、逗号或换行分隔，留空关闭着色" />
+          </td>
+        </tr>
       </tbody>
     </table>
   </section>
@@ -27,6 +34,7 @@ import UiEmoji from './UiEmoji.vue'
 
 type ColorRule = typeof shotColorRules[number]
 const overrides = defineModel<ShotColors>({ required: true })
+const keywords = defineModel<string>('keywords', { required: true })
 const colors = computed(() => resolveShotColors(overrides.value))
 const themeStyles = getComputedStyle(document.documentElement)
 const shadeSuffixes = ['', '-light-3', '-light-5', '-light-7', '-light-8', '-light-9', '-dark-2']

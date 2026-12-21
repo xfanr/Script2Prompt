@@ -2,13 +2,18 @@ import { ElNotification } from 'element-plus'
 
 type NotificationType = 'success' | 'warning' | 'info' | 'error'
 
+const duration = { success: 2000, info: 3000, warning: 4500, error: 6000 }
+
 function openNotification(type: NotificationType, message: string) {
   ElNotification({
     type,
     message,
     position: 'bottom-left',
     customClass: 'app-notification',
-    showClose: false,
+    showClose: true,
+    progress: true,
+    pauseOnHover: true,
+    duration: duration[type],
   })
 }
 

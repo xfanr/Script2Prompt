@@ -98,30 +98,33 @@ export function normalizePointInvoices(value: unknown): PointInvoice[] {
   const usageIds = new Set<string>()
   return value.map((invoice: PointInvoice) => {
     if (!invoice || typeof invoice.id !== 'string' || !invoice.id || invoiceIds.has(invoice.id)
-      || typeof invoice.number !== 'string' || !invoice.number.trim()
       || (invoice.producer !== undefined && typeof invoice.producer !== 'string')
       || (invoice.toolType !== undefined && typeof invoice.toolType !== 'string')
       || (invoice.reimbursed !== undefined && typeof invoice.reimbursed !== 'boolean')
-      || !validDate(invoice.rechargeDate, true) || !nonnegative(invoice.amount)
-      || !nonnegative(invoice.initialPoints) || !Number.isInteger(invoice.initialPoints)
-      || !nonnegative(invoice.receivedPoints) || !Number.isInteger(invoice.receivedPoints)
-      || !Array.isArray(invoice.usages)) throw new Error('发票号码、充值日期或充值金额/积分无效')
+      || !Array.isArray(invoice.usages)) throw new Error('发票信息格式有误')
+    if (typeof invoice.number !== 'string' || !invoice.number.trim()) throw new Error('请填写发票号码')
+    const label = `发票「${invoice.number}」`
+    if (!validDate(invoice.rechargeDate, true)) throw new Error(`${label}的充值日期有误`)
+    if (!nonnegative(invoice.amount)) throw new Error(`${label}的充值金额不能小于 0`)
+    if (!nonnegative(invoice.initialPoints) || !Number.isInteger(invoice.initialPoints)) throw new Error(`${label}的首充积分必须为非负整数`)
+    if (!nonnegative(invoice.receivedPoints) || !Number.isInteger(invoice.receivedPoints)) throw new Error(`${label}的领取积分必须为非负整数`)
     invoiceIds.add(invoice.id)
     const usages = invoice.usages.map((usage) => {
-      if (!usage || typeof usage.id !== 'string' || !usage.id || usageIds.has(usage.id)
-        || !validDate(usage.date) || !nonnegative(usage.points) || !Number.isInteger(usage.points) || usage.points === 0
-        || !Array.isArray(usage.episodes) || !usage.episodes.length) throw new Error(`发票“${invoice.number}”的使用记录需要日期、正整数积分和至少一个单集`)
+      if (!usage || typeof usage.id !== 'string' || !usage.id || usageIds.has(usage.id)) throw new Error(`${label}的使用记录格式有误`)
+      if (!validDate(usage.date)) throw new Error(`${label}的使用日期有误`)
+      if (!nonnegative(usage.points) || !Number.isInteger(usage.points) || usage.points === 0) throw new Error(`${label}的消耗积分必须为正整数`)
+      if (!Array.isArray(usage.episodes) || !usage.episodes.length) throw new Error(`请为${label}的使用记录至少选择 1 集`)
       usageIds.add(usage.id)
       const episodeIds = new Set<string>()
       const episodes = usage.episodes.map((reference) => {
         if (!reference || typeof reference.episodeId !== 'string' || !reference.episodeId || episodeIds.has(reference.episodeId)
-          || typeof reference.episodeTitle !== 'string' || typeof reference.groupTitle !== 'string') throw new Error('积分使用记录的单集关联无效')
+          || typeof reference.episodeTitle !== 'string' || typeof reference.groupTitle !== 'string') throw new Error('积分使用记录关联的集数无效')
         episodeIds.add(reference.episodeId)
         return { ...reference }
       })
       return { ...usage, episodes }
     })
-    if (usages.length && invoicePointPrice(invoice) === null) throw new Error(`发票“${invoice.number}”总积分为零，不能保存使用记录`)
+    if (usages.length && invoicePointPrice(invoice) === null) throw new Error(`${label}的总积分为 0，无法保存使用记录`)
     return { ...invoice, reimbursed: invoice.reimbursed ?? false, number: invoice.number.trim(), producer: invoice.producer ?? '杨云帆', toolType: invoice.toolType ?? 'updream', amount: Number(invoice.amount.toFixed(2)), usages }
   })
 }

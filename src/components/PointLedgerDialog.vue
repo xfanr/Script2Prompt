@@ -36,7 +36,7 @@ function save() {
     initialSignature.value = JSON.stringify(draft.value)
     emit('update:modelValue', false)
   } catch (error) {
-    notify.warning(error instanceof Error ? error.message : '积分记录无效')
+    notify.warning(error instanceof Error ? error.message : '积分记录有误，请检查填写内容')
   }
 }
 

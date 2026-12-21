@@ -1,21 +1,7 @@
 <template>
-  <el-dialog v-model="visible" :title="mode === 'export' ? '导出分镜' : '导入分镜'" width="720px" align-center
+  <el-dialog v-model="visible" title="应用文件" width="720px" align-center
     append-to-body class="app-modal" @closed="emit('close')">
     <el-empty v-if="!episodes.length" description="没有可用的分镜正文" />
-    <template v-else-if="mode === 'export'">
-      <div class="exchange-row">
-        <strong>选择集数</strong>
-        <el-button link type="primary" @click="selected = numbers">全集</el-button>
-        <el-button link type="primary" :disabled="!neighbors.length" @click="selected = neighbors">邻集</el-button>
-        <el-button link type="primary" :disabled="!numbers.includes(currentNumber)" @click="selected = [currentNumber]">本集</el-button>
-      </div>
-      <el-checkbox-group v-model="selected" class="exchange-episodes" aria-label="选择集数">
-        <el-checkbox v-for="ep in episodes" :key="ep.number" :value="ep.number">
-          第 {{ ep.number }} 集 <span class="muted">{{ ep.shots.length }} 条</span>
-        </el-checkbox>
-      </el-checkbox-group>
-      <el-input type="textarea" :model-value="preview" readonly :rows="12" resize="none" aria-label="分镜原文预览" placeholder="请选择要导出的集数" />
-    </template>
     <template v-else>
       <input ref="picker" type="file" accept=".json" multiple hidden @change="pickFiles" />
       <button type="button" class="exchange-drop" @click="picker?.click()" @dragover.prevent @drop.prevent="addFiles($event.dataTransfer!.files)">
@@ -29,8 +15,8 @@
       </div>
       <div class="exchange-files" aria-live="polite">
         <div v-for="(source, index) in sources" :key="index" class="exchange-row">
-          <span class="file-name" :title="source.name">{{ source.name }}</span>
-          <span v-if="source.error || result.errors[index]" class="file-error">{{ source.error || result.errors[index] }}</span>
+          <span class="file-name selectable-text" :title="source.name">{{ source.name }}</span>
+          <span v-if="source.error || result.errors[index]" class="file-error selectable-text">{{ source.error || result.errors[index] }}</span>
           <span v-else class="muted">{{ source.entries.length }} 条分镜</span>
           <el-button text circle :icon="Delete" :aria-label="'移除' + source.name" @click="sources.splice(index, 1)" />
         </div>
@@ -38,56 +24,38 @@
       <p class="muted exchange-note">按分镜号更新第一版，其他版本保留。未匹配的分镜按「应用原文」处理。</p>
     </template>
     <template #footer v-if="episodes.length">
-      <template v-if="mode === 'export'">
-        <span class="exchange-summary">{{ selected.length }} 集 · {{ shots.length }} 条分镜</span>
-        <el-button :disabled="!preview" @click="download">下载 TXT</el-button>
-        <el-button type="primary" :disabled="!preview" @click="copy">复制文本</el-button>
-      </template>
-      <template v-else>
-        <span class="exchange-summary" aria-live="polite">
-          <template v-if="reading">正在读取文件…</template>
-          <template v-else-if="result.invalid">请移除或修正有误的内容</template>
-          <template v-else>匹配 {{ result.documents.size }} 条分镜 · {{ result.count }} 个镜头 · {{ originals.size - result.documents.size }} 条应用原文</template>
-        </span>
-        <el-button type="primary" :loading="saving" :disabled="!!reading || result.invalid || !result.documents.size" @click="emit('apply', result.documents)">导入并应用</el-button>
-      </template>
+      <span class="exchange-summary" aria-live="polite">
+        <template v-if="reading">正在读取文件…</template>
+        <template v-else-if="result.invalid">请移除或修正有误的内容</template>
+        <template v-else>匹配 {{ result.documents.size }} 条分镜 · {{ result.count }} 个镜头 · {{ originals.size - result.documents.size }} 条应用原文</template>
+      </span>
+      <el-tooltip :content="`${neighbors.length} 集，${neighborShots.length} 条分镜`" placement="top">
+        <el-button :disabled="!neighborShots.length" :class="{ 'action-success': feedback }" aria-label="复制分镜"
+          @click="copyWithFeedback(exportShotText(neighborShots), 'shots')"><span class="copy-label">{{ feedback ? '已复制' : '复制分镜' }}</span></el-button>
+      </el-tooltip>
+      <el-button type="primary" :loading="saving" :disabled="!!reading || result.invalid || !result.documents.size" @click="emit('apply', result.documents)">确认</el-button>
     </template>
   </el-dialog>
 </template>
 
 <script setup lang="ts">
+import { useActionFeedback } from '../useActionFeedback'
 import { computed, onBeforeUnmount, ref, shallowReactive } from 'vue'
-import { copyText } from '../clipboard'
 import { Delete, Upload } from '../icons'
-import { notify } from '../notification'
+import { continuousRange } from '../shotNumber'
 import { batchEpisodes, exportShotText, readShotBatch } from '../shotBatch'
 import type { ShotDocument } from '../shotDocument'
-import { continuousRange } from '../shotNumber'
 import type { PreparedEpisode } from '../types'
 
-const props = defineProps<{ mode: 'import' | 'export'; episodes: PreparedEpisode[]; currentNumber: number; saving: boolean }>()
+const props = defineProps<{ episodes: PreparedEpisode[]; currentNumber: number; saving: boolean }>()
 const emit = defineEmits<{ close: []; apply: [documents: ReadonlyMap<string, ShotDocument>] }>()
 const visible = ref(true)
 const episodes = batchEpisodes(props.episodes)
-const numbers = episodes.map(ep => ep.number)
-const { first, last } = continuousRange(numbers, props.currentNumber)
-const neighbors = numbers.filter(number => number >= first && number <= last)
-const selected = ref(neighbors)
-const shots = computed(() => episodes.filter(ep => selected.value.includes(ep.number)).flatMap(ep => ep.shots))
-const preview = computed(() => exportShotText(shots.value))
+const { first, last } = continuousRange(episodes.map(ep => ep.number), props.currentNumber)
+const neighbors = episodes.filter(ep => ep.number >= first && ep.number <= last)
+const neighborShots = neighbors.flatMap(ep => ep.shots)
 
-async function copy() {
-  if (await copyText(preview.value)) notify.success('已复制分镜原文')
-  else notify.error('复制失败，请手动复制预览内容')
-}
-
-function download() {
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob([preview.value], { type: 'text/plain;charset=utf-8' }))
-  link.download = '分镜原文_' + numbers.filter(number => selected.value.includes(number)).join('、') + '集.txt'
-  link.click()
-  URL.revokeObjectURL(link.href)
-}
+const { feedback, copyWithFeedback } = useActionFeedback()
 
 const originals = new Map(episodes.flatMap(ep => ep.shots).map(shot => [shot.key, shot]))
 const picker = ref<HTMLInputElement>()
@@ -106,10 +74,8 @@ function paste(event: ClipboardEvent) {
   event.preventDefault()
   addSource('粘贴内容 ' + ++pasted, text)
 }
-if (props.mode === 'import') {
-  document.addEventListener('paste', paste)
-  onBeforeUnmount(() => document.removeEventListener('paste', paste))
-}
+document.addEventListener('paste', paste)
+onBeforeUnmount(() => document.removeEventListener('paste', paste))
 
 function pickFiles() {
   addFiles(picker.value!.files!)
@@ -148,11 +114,10 @@ const result = computed(() => {
 </script>
 
 <style scoped>
+.copy-label { min-width: 4em; }
 .exchange-row, .exchange-summary { display: flex; align-items: center; gap: 12px; }
 .exchange-summary, .exchange-row strong, .file-name { margin-right: auto; }
 .muted, .exchange-summary { color: var(--el-text-color-secondary); font-size: var(--el-font-size-small); }
-.exchange-episodes { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); margin: 12px 0 16px; max-height: 160px; overflow: auto; }
-.exchange-episodes .el-checkbox { margin-right: 0; }
 .exchange-drop {
   display: grid;
   justify-items: center;

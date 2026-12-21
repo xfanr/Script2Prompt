@@ -58,6 +58,7 @@ export function normalizeCharacterAssets(value: unknown): CharacterAsset[] {
     return []
   }
 
+  let hasNarrator = false
   const assets = value.map((item) => {
     if (typeof item === 'string') {
       const name = item.trim()
@@ -76,6 +77,10 @@ export function normalizeCharacterAssets(value: unknown): CharacterAsset[] {
     if (typeof asset.id === 'string' && asset.id) normalized.id = asset.id
     normalized.isMain = asset.isMain === true
     if (normalized.isMain) normalized.isEnsemble = false
+    if (normalized.isMain && asset.isNarrator === true && !hasNarrator) {
+      normalized.isNarrator = true
+      hasNarrator = true
+    }
     normalized.availableUnits = Array.isArray(asset.availableUnits) ? asset.availableUnits.filter(unit => unit && typeof unit.episodeId === 'string' && Number.isInteger(unit.unitNumber) && unit.unitNumber > 0)
       .map(unit => ({ episodeId: unit.episodeId, unitNumber: unit.unitNumber })) : null
     normalized.note = typeof asset.note === 'string' ? normalizeOutfitName(asset.note) : ''
@@ -238,6 +243,9 @@ export function createShot(unitNumber = 1): Shot {
 
 export function createEpisodeGroup(promptProfileId: string): EpisodeGroup {
   return {
+    dialogueLanguage: 'zh',
+    translations: {},
+    outputReplacementRules: [],
     confirmedMaterialReferences: [],
     preparation: null,
     characters: [],

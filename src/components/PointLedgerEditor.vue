@@ -9,12 +9,12 @@
             <el-button :icon="Tickets" text type="primary" :bg="invoice.reimbursed" :aria-pressed="invoice.reimbursed" aria-label="报销" @click="toggleReimbursed(invoice)" />
           </el-tooltip>
           <el-tooltip content="精简导出" placement="top">
-            <el-button :icon="DocumentCopy" text type="primary" aria-label="精简导出" @click="exportInvoice(invoice, 'simple')" />
+            <el-button v-bind="copyIcon('simple:' + invoice.id, DocumentCopy)" text type="primary" aria-label="精简导出" @click="exportInvoice(invoice, 'simple')" />
           </el-tooltip>
           <el-tooltip content="完整导出" placement="top">
-            <el-button :icon="Share" text type="primary" aria-label="完整导出" @click="exportInvoice(invoice, 'full')" />
+            <el-button v-bind="copyIcon('full:' + invoice.id, Share)" text type="primary" aria-label="完整导出" @click="exportInvoice(invoice, 'full')" />
           </el-tooltip>
-          <el-popconfirm :title="`确认删除发票“${invoice.number}”及全部使用记录？关联单集的成本与日期将重新计算。`" confirm-button-text="删除" cancel-button-text="取消" @confirm="removeInvoice(invoice)">
+          <el-popconfirm :title="`确认删除发票“${invoice.number}”及全部使用记录？关联单集的成本与日期将重新计算。`" confirm-button-text="删除" @confirm="removeInvoice(invoice)">
             <template #reference><el-button :icon="Delete" text type="primary" aria-label="删除发票" /></template>
           </el-popconfirm>
         </div>
@@ -74,7 +74,7 @@
         </el-table-column>
         <el-table-column label="删除" width="56" align="center" class-name="point-usage-actions">
           <template #default="{ row: usage }">
-            <el-popconfirm title="确认删除这条使用记录？关联单集的成本与日期将重新计算。" confirm-button-text="删除" cancel-button-text="取消" @confirm="removeUsage(invoice, usage as PointUsageRecord)">
+            <el-popconfirm title="确认删除这条使用记录？关联单集的成本与日期将重新计算。" confirm-button-text="删除" @confirm="removeUsage(invoice, usage as PointUsageRecord)">
               <template #reference><el-button :icon="Delete" text type="primary" size="small" aria-label="删除使用记录" /></template>
             </el-popconfirm>
           </template>
@@ -86,11 +86,11 @@
 </template>
 
 <script setup lang="ts">
+import { useActionFeedback } from '../useActionFeedback'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import type { CascaderInstance } from 'element-plus'
 import { Delete, DocumentCopy, Plus, Share, Tickets } from '../icons'
 import { canSelectPointEpisode, createPointUsage, formatPointInvoiceExport, invoicePointPrice, invoiceUsedPoints, resolvePointEpisode } from '../pointLedger'
-import { copyText } from '../clipboard'
 import { notify } from '../notification'
 import type { Episode, EpisodeGroup, PointInvoice, PointUsageRecord } from '../types'
 
@@ -176,14 +176,14 @@ function handleSelectorEscape(event: KeyboardEvent) {
 onMounted(() => window.addEventListener('keydown', handleSelectorEscape, true))
 onUnmounted(() => window.removeEventListener('keydown', handleSelectorEscape, true))
 
+const { copyWithFeedback, copyIcon } = useActionFeedback()
 async function exportInvoice(invoice: PointInvoice, mode: 'full' | 'simple') {
   try {
     const text = formatPointInvoiceExport(invoice, props.episodes, props.groups, mode)
-    if (!text) { notify.info('暂无可导出的使用记录'); return }
-    if (await copyText(text)) notify.success('已复制发票数据')
-    else notify.error('复制失败，请重试')
+    if (!text) { notify.info('暂无可导出的积分使用记录'); return }
+    await copyWithFeedback(text, mode + ':' + invoice.id)
   } catch (error) {
-    notify.warning(error instanceof Error ? error.message : '发票数据无效')
+    notify.warning(error instanceof Error ? error.message : '发票信息有误，请检查填写内容')
   }
 }
 

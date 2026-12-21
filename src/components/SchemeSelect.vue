@@ -11,17 +11,18 @@
     </template>
     <div ref="panel" class="scheme-select-panel" role="group" :aria-label="`${label}列表`">
       <div class="scheme-select-list">
-        <div v-for="(item, index) in items" :key="item.id" class="episode-manager-row" :class="{ active: item.id === modelValue }">
+        <div v-for="(item, index) in items" :key="item.id" class="episode-manager-row">
           <div v-if="editing?.id === item.id" class="rename-inline" @keydown.stop>
             <el-input v-model="editing.name" size="small" :placeholder="`输入${itemLabel}名称`" :aria-label="`${itemLabel}名称`"
               @keydown.enter.prevent="confirmName" @keydown.esc.prevent="cancelEdit" />
-            <el-button type="primary" size="small" aria-label="确认命名" :disabled="!editing.name.trim()" @click="confirmName">确认</el-button>
-            <el-button size="small" aria-label="取消命名" @click="cancelEdit">取消</el-button>
+            <el-button-group size="small">
+              <el-button type="primary" aria-label="确认命名" :disabled="!editing.name.trim()" @click="confirmName">确认</el-button>
+              <el-button aria-label="取消命名" @click="cancelEdit">取消</el-button>
+            </el-button-group>
           </div>
           <template v-else>
             <button type="button" class="scheme-select-option stage-title-switch-option" :aria-pressed="item.id === modelValue" @click="select(item.id)">
               <span :title="item.name">{{ item.name }}</span>
-              <el-icon v-if="item.id === modelValue" class="stage-title-switch-check"><Check /></el-icon>
             </button>
             <el-dropdown trigger="click" placement="bottom-end" :append-to="panel" :persistent="false" @command="handleCommand($event, item)">
               <el-button class="sidebar-row-action-button" :icon="MoreFilled" text :aria-label="`${item.name}更多操作`" />
@@ -38,13 +39,19 @@
         </div>
       </div>
       <div class="scheme-select-footer">
-        <div v-if="editing && !editing.id" class="rename-inline" @keydown.stop>
-          <el-input v-model="editing.name" size="small" :placeholder="`输入${itemLabel}名称`" :aria-label="`新${itemLabel}名称`"
-            @keydown.enter.prevent="confirmName" @keydown.esc.prevent="cancelEdit" />
-          <el-button type="primary" size="small" aria-label="确认添加" :disabled="!editing.name.trim()" @click="confirmName">确认</el-button>
-          <el-button size="small" aria-label="取消添加" @click="cancelEdit">取消</el-button>
+        <div class="episode-manager-row">
+          <div v-if="editing && !editing.id" class="rename-inline" @keydown.stop>
+            <el-input v-model="editing.name" size="small" :placeholder="`输入${itemLabel}名称`" :aria-label="`新${itemLabel}名称`"
+              @keydown.enter.prevent="confirmName" @keydown.esc.prevent="cancelEdit" />
+            <el-button-group size="small">
+              <el-button type="primary" aria-label="确认添加" :disabled="!editing.name.trim()" @click="confirmName">确认</el-button>
+              <el-button aria-label="取消添加" @click="cancelEdit">取消</el-button>
+            </el-button-group>
+          </div>
+          <button v-else type="button" class="scheme-select-option stage-title-switch-option" @click="beginEdit()">
+            <el-icon><Plus /></el-icon>添加配置
+          </button>
         </div>
-        <el-button v-else :icon="Plus" text class="scheme-select-add" @click="beginEdit()">添加配置</el-button>
       </div>
     </div>
   </el-popover>
@@ -53,7 +60,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
-import { ArrowDown, ArrowUp, Check, Delete, MoreFilled, Plus, WriteIcon } from '../icons'
+import { ArrowDown, ArrowUp, Delete, MoreFilled, Plus, WriteIcon } from '../icons'
 import { notify } from '../notification'
 
 interface SchemeItem { id: string; name: string }
@@ -160,7 +167,6 @@ async function handleCommand(command: 'rename' | 'up' | 'down' | 'delete', item:
 .scheme-select-list { max-height: min(300px, 42vh); overflow-y: auto; }
 .scheme-select-list :deep(.el-dropdown) { flex: none; }
 .scheme-select-option {
-  justify-content: space-between;
   min-width: 0;
   min-height: 30px;
   padding: 0 6px;
@@ -173,12 +179,8 @@ async function handleCommand(command: 'rename' | 'up' | 'down' | 'delete', item:
 }
 .scheme-select-option span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scheme-select-footer {
-  display: grid;
-  grid-template-rows: var(--el-component-size);
-  align-items: center;
   margin-top: 4px;
-  padding: 6px 4px 0;
+  padding-top: 4px;
   border-top: 1px solid var(--el-border-color-lighter);
 }
-.scheme-select-add.el-button { justify-content: flex-start; width: 100%; padding-inline: 6px; }
 </style>

@@ -96,28 +96,19 @@
 
       <el-tab-pane label="数据收集" name="data">
         <div class="global-config-scroll-pane">
-          <el-form class="global-config-form" label-position="top">
+          <el-form class="global-config-form scrollable-rules-form" label-position="top">
             <el-form-item>
               <div class="dialogue-rule-config">
                 <div class="dialogue-rule-heading">
-                  <span>对接人选项</span>
-                  <div class="dialogue-rule-actions">
-                    <el-button :icon="Plus" text type="primary" @click="addContactPersonOption">添加人员</el-button>
-                    <el-dropdown trigger="click" placement="bottom-end" max-height="320px" :disabled="!draft.dataCollection.contactPersonOptions.length" @command="removeContactPersonOption">
-                      <el-button :icon="Delete" text type="danger" title="删除对接人选项" aria-label="删除对接人选项" :disabled="!draft.dataCollection.contactPersonOptions.length" />
-                      <template #dropdown>
-                        <el-dropdown-menu>
-                          <el-dropdown-item v-for="option in draft.dataCollection.contactPersonOptions" :key="option.id" :command="option.id">{{ option.label.trim() || '未命名人员' }}</el-dropdown-item>
-                        </el-dropdown-menu>
-                      </template>
-                    </el-dropdown>
-                  </div>
+                  <span class="el-form-item__label">对接人选项</span>
+                  <el-button :icon="Plus" link type="primary" @click="addContactPersonOption">添加人员</el-button>
                 </div>
                 <div v-if="!draft.dataCollection.contactPersonOptions.length" class="empty-note">暂无对接人选项</div>
-                <VueDraggable v-else v-model="draft.dataCollection.contactPersonOptions" class="dialogue-rule-list" :animation="150" :bubble-scroll="false" handle=".config-option-drag-handle" ghost-class="character-drag-ghost">
+                <VueDraggable v-else v-model="draft.dataCollection.contactPersonOptions" class="dialogue-rule-list" :animation="150" :bubble-scroll="false" handle=".character-drag-handle" ghost-class="character-drag-ghost">
                   <div v-for="option in draft.dataCollection.contactPersonOptions" :key="option.id" class="contact-person-option-row">
-                    <el-button class="config-option-drag-handle" :icon="Sort" text type="primary" :aria-label="`拖拽排序人员${option.label}`" title="拖拽排序" />
+                    <el-button class="config-side-action character-drag-handle" :icon="Sort" text type="primary" :aria-label="`拖拽排序人员${option.label}`" title="拖拽排序" />
                     <el-input v-model="option.label" placeholder="输入对接人名称" aria-label="对接人名称" clearable />
+                    <el-button class="config-side-action config-edit-button" :icon="Delete" text type="danger" title="删除" :aria-label="`删除对接人选项${option.label}`" @click="removeContactPersonOption(option.id)" />
                   </div>
                 </VueDraggable>
               </div>
@@ -125,27 +116,16 @@
             <el-form-item>
               <div class="dialogue-rule-config">
                 <div class="dialogue-rule-heading">
-                  <span>评分备注前缀</span>
-                  <div class="dialogue-rule-actions">
-                    <el-button :icon="Plus" text type="primary" @click="addReviewNotePrefixOption">添加选项</el-button>
-                    <el-dropdown trigger="click" placement="bottom-end" max-height="320px" :disabled="!draft.dataCollection.reviewNotePrefixOptions.length" @command="removeReviewNotePrefixOption">
-                      <el-button :icon="Delete" text type="danger" title="删除评分备注前缀" aria-label="删除评分备注前缀" :disabled="!draft.dataCollection.reviewNotePrefixOptions.length" />
-                      <template #dropdown>
-                        <el-dropdown-menu>
-                          <el-dropdown-item v-for="option in draft.dataCollection.reviewNotePrefixOptions" :key="option.id" :command="option.id">
-                            {{ option.category.trim() || '未命名分类' }} → {{ option.label.trim() || '未命名选项' }}
-                          </el-dropdown-item>
-                        </el-dropdown-menu>
-                      </template>
-                    </el-dropdown>
-                  </div>
+                  <span class="el-form-item__label">评分备注前缀</span>
+                  <el-button :icon="Plus" link type="primary" @click="addReviewNotePrefixOption">添加选项</el-button>
                 </div>
                 <div v-if="!draft.dataCollection.reviewNotePrefixOptions.length" class="empty-note">暂无评分备注前缀</div>
-                <VueDraggable v-else v-model="draft.dataCollection.reviewNotePrefixOptions" class="dialogue-rule-list" :animation="150" :bubble-scroll="false" handle=".config-option-drag-handle" ghost-class="character-drag-ghost">
+                <VueDraggable v-else v-model="draft.dataCollection.reviewNotePrefixOptions" class="dialogue-rule-list" :animation="150" :bubble-scroll="false" handle=".character-drag-handle" ghost-class="character-drag-ghost">
                   <div v-for="option in draft.dataCollection.reviewNotePrefixOptions" :key="option.id" class="review-note-prefix-option-row">
-                    <el-button class="config-option-drag-handle" :icon="Sort" text type="primary" :aria-label="`拖拽排序评分备注${option.category}→${option.label}`" title="拖拽排序" />
+                    <el-button class="config-side-action character-drag-handle" :icon="Sort" text type="primary" :aria-label="`拖拽排序评分备注${option.category}→${option.label}`" title="拖拽排序" />
                     <el-input v-model="option.category" placeholder="输入一级分类" clearable />
                     <el-input v-model="option.label" placeholder="输入二级选项" clearable />
+                    <el-button class="config-side-action config-edit-button" :icon="Delete" text type="danger" title="删除" :aria-label="`删除评分备注前缀${option.category}→${option.label}`" @click="removeReviewNotePrefixOption(option.id)" />
                   </div>
                 </VueDraggable>
               </div>
@@ -156,34 +136,9 @@
 
       <el-tab-pane label="提取台词" name="dialogue">
         <div class="global-config-scroll-pane">
-          <el-form class="global-config-form" label-position="top">
+          <el-form class="global-config-form scrollable-rules-form" label-position="top">
             <el-form-item>
-              <div class="dialogue-rule-config">
-                <div class="dialogue-rule-heading">
-                  <span>台词替换规则</span>
-                  <div class="dialogue-rule-actions">
-                    <el-button :icon="Plus" text type="primary" @click="addDialogueReplacementRule">添加规则</el-button>
-                    <el-dropdown trigger="click" placement="bottom-end" max-height="320px" :disabled="!draft.dialogueExtraction.replacementRules.length" @command="removeDialogueReplacementRule">
-                      <el-button :icon="Delete" text type="danger" title="删除替换规则" aria-label="删除替换规则" :disabled="!draft.dialogueExtraction.replacementRules.length" />
-                      <template #dropdown>
-                        <el-dropdown-menu>
-                          <el-dropdown-item v-for="rule in draft.dialogueExtraction.replacementRules" :key="rule.id" :command="rule.id">
-                            {{ rule.forbidden.trim() || '未填写词语' }} → {{ rule.replacement.trim() || '空文本' }}
-                          </el-dropdown-item>
-                        </el-dropdown-menu>
-                      </template>
-                    </el-dropdown>
-                  </div>
-                </div>
-                <div v-if="!draft.dialogueExtraction.replacementRules.length" class="empty-note">暂无替换规则</div>
-                <VueDraggable v-else v-model="draft.dialogueExtraction.replacementRules" class="dialogue-rule-list" :animation="150" :bubble-scroll="false" handle=".config-option-drag-handle" ghost-class="character-drag-ghost">
-                  <div v-for="rule in draft.dialogueExtraction.replacementRules" :key="rule.id" class="dialogue-rule-row">
-                    <el-button class="config-option-drag-handle" :icon="Sort" text type="primary" :aria-label="`拖拽排序替换规则${rule.forbidden}`" title="拖拽排序" />
-                    <el-input v-model="rule.forbidden" placeholder="输入待替换词语" clearable />
-                    <el-input v-model="rule.replacement" placeholder="输入替换内容，可留空" clearable />
-                  </div>
-                </VueDraggable>
-              </div>
+              <ReplacementRules v-model="draft.dialogueExtraction.replacementRules" title="台词替换规则" />
             </el-form-item>
           </el-form>
         </div>
@@ -191,7 +146,8 @@
 
       <el-tab-pane label="外观" name="appearance" lazy>
         <div class="global-config-scroll-pane">
-          <ShotAppearanceSettings v-if="modelValue && activeTab === 'appearance'" v-model="draft.appearance.shotColors" />
+          <ShotAppearanceSettings v-if="modelValue && activeTab === 'appearance'" v-model="draft.appearance.shotColors"
+            v-model:keywords="draft.appearance.shotKeywords" />
         </div>
       </el-tab-pane>
 
@@ -209,11 +165,13 @@ import { computed, ref, watch } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
 import { ElMessageBox } from 'element-plus'
 import { Delete, Plus, Sort } from '../icons'
+import ReplacementRules from './ReplacementRules.vue'
+import { replacementRuleError } from '../dialogue'
 import SchemeSelect from './SchemeSelect.vue'
 import ShotAppearanceSettings from './ShotAppearanceSettings.vue'
 import ShotTextEditor from './ShotTextEditor.vue'
 import { activeEnsembleAppearanceTemplate, cloneGlobalConfig, loadRuntimeDefaultConfig, normalizeGlobalConfig } from '../config'
-import { createContactPersonOption, createDialogueReplacementRule, createId, createReviewNotePrefixOption } from '../defaults'
+import { createContactPersonOption, createId, createReviewNotePrefixOption } from '../defaults'
 import { outputShotTiming } from '../precisionTiming'
 import { shotText, type ShotDocument } from '../shotDocument'
 import { SHOT_CAMERA_GROUPS, type GlobalConfig } from '../types'
@@ -343,14 +301,6 @@ function removeCameraPreset(id: string) {
   if (selectedCameraPresetId.value === id) selectedCameraPresetId.value = draft.value.shotCameraPresets[0]?.id ?? ''
 }
 
-function addDialogueReplacementRule() {
-  draft.value.dialogueExtraction.replacementRules.push(createDialogueReplacementRule())
-}
-
-function removeDialogueReplacementRule(id: string) {
-  draft.value.dialogueExtraction.replacementRules = draft.value.dialogueExtraction.replacementRules.filter((rule) => rule.id !== id)
-}
-
 function addReviewNotePrefixOption() {
   draft.value.dataCollection.reviewNotePrefixOptions.push(createReviewNotePrefixOption())
 }
@@ -380,7 +330,7 @@ function validateDraft() {
   const contacts = draft.value.dataCollection.contactPersonOptions
   contacts.forEach((option) => { option.label = option.label.trim() })
   if (contacts.some((option) => !option.label)) {
-    notify.warning('对接人名称不能为空')
+    notify.warning('请填写对接人名称')
     activeTab.value = 'data'
     return null
   }
@@ -395,14 +345,9 @@ function validateDraft() {
     rule.forbidden = rule.forbidden.trim()
   })
 
-  if (rules.some((rule) => !rule.forbidden)) {
-    notify.warning('违禁词不能为空')
-    activeTab.value = 'dialogue'
-    return null
-  }
-
-  if (new Set(rules.map((rule) => rule.forbidden)).size !== rules.length) {
-    notify.warning('违禁词不能重复')
+  const ruleError = replacementRuleError(rules)
+  if (ruleError) {
+    notify.warning(ruleError)
     activeTab.value = 'dialogue'
     return null
   }
@@ -414,20 +359,20 @@ function validateDraft() {
   })
 
   if (options.some((option) => !option.category || !option.label)) {
-    notify.warning('评分备注前缀的分类与选项不能为空')
+    notify.warning('请填写评分备注的分类和选项')
     activeTab.value = 'data'
     return null
   }
 
   if (new Set(options.map((option) => `${option.category}→${option.label}`)).size !== options.length) {
-    notify.warning('评分备注前缀的分类与选项组合不能重复')
+    notify.warning('同一分类下的评分选项不能重复')
     activeTab.value = 'data'
     return null
   }
 
   const incompletePreset = draft.value.shotPresets.find(preset => !preset.title.trim() || !shotText(preset).trim())
   if (incompletePreset) {
-    notify.warning('请填写预设片段的标题和内容')
+    notify.warning('请填写预设标题和内容')
     activeTab.value = 'presets'
     selectedShotPresetId.value = incompletePreset.id
     return null
@@ -436,7 +381,7 @@ function validateDraft() {
   const normalized = normalizeGlobalConfig(draft.value)
 
   if (!normalized) {
-    notify.warning('全局配置中存在无效内容')
+    notify.warning('全局设置有误，请检查填写内容')
     return null
   }
 
@@ -463,9 +408,9 @@ async function resetFromServer() {
     selectedShotPresetId.value = config.shotPresets[0]?.id ?? ''
     selectedCameraPresetId.value = config.shotCameraPresets[0]?.id ?? ''
     activeTab.value = 'prompt'
-    notify.success('已载入服务器初始配置，保存后生效')
+    notify.success('已恢复初始配置，保存后生效')
   } catch {
-    notify.error('服务器初始配置读取失败，当前草稿未改变')
+    notify.error('初始配置读取失败，已保留当前设置')
   } finally {
     isResetting.value = false
   }

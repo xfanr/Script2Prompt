@@ -1,22 +1,40 @@
 <template>
   <el-popover v-model:visible="visible" trigger="click" placement="bottom-end" :width="300" popper-class="shot-overwrite-popover" :disabled="disabled" :persistent="false">
-    <template #reference><slot /></template>
-    <div class="shot-overwrite-header"><el-checkbox v-model="expanded">相邻集数</el-checkbox></div>
-    <el-checkbox-group v-model="selected" class="shot-overwrite-list">
-      <el-checkbox v-for="option in choices" :key="option.value" :value="option.value" :disabled="option.disabled" :class="{ 'is-episode-start': option.divided }" :title="option.label">{{ option.label }}</el-checkbox>
-    </el-checkbox-group>
+    <template #reference>
+      <el-button v-if="sceneOption" class="title-copy-button" :icon="OverwriteIcon" text type="primary" :disabled="disabled" :title="label" :aria-label="label" />
+      <el-icon v-else class="status-sync-suffix-icon" :title="label" :aria-label="label"><OverwriteIcon /></el-icon>
+    </template>
+    <div class="material-menu-heading el-select-group__title">
+      <UiEmoji :emoji="emoji" /><span>{{ label }}</span>
+      <div class="material-menu-scopes">
+        <el-checkbox v-model="expanded" size="small" :disabled="localChoices.length === allChoices.length">邻集</el-checkbox>
+      </div>
+    </div>
+    <el-cascader-panel v-model="selected" :options="expanded ? allChoices : localChoices" :border="false"
+      :props="{ multiple: true, emitPath: false, disabled: 'current', checkOnClickNode: true }">
+      <template #default="{ data }">
+        <span :class="{ 'is-episode-start': data.divided }" :title="data.label">{{ data.label }}</span>
+      </template>
+    </el-cascader-panel>
     <div class="shot-overwrite-footer">
-      <el-checkbox v-if="sceneOption" v-model="includeScenes" size="small">场景</el-checkbox>
+      <el-button v-if="sceneOption" class="circle-toggle" :icon="PositionReference" size="small" text circle
+        :bg="includeScenes" :aria-pressed="includeScenes" title="包含场景" aria-label="包含场景" @click="includeScenes = !includeScenes" />
       <el-button type="primary" size="small" round :disabled="!selected.length" @click="confirm">确认</el-button>
     </div>
   </el-popover>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
+import { OverwriteIcon, PositionReference } from '../icons'
+import type { UiEmojiName } from '../uiEmoji'
+import UiEmoji from './UiEmoji.vue'
 
+type Choice = { value: string; label: string; current: boolean; divided?: boolean }
 const props = defineProps<{
-  options: (expanded: boolean) => { value: string; label: string; disabled?: boolean; divided?: boolean }[]
+  label: string
+  emoji: UiEmojiName
+  options: (expanded: boolean) => Choice[]
   disabled?: boolean
   sceneOption?: boolean
 }>()
@@ -25,8 +43,16 @@ const visible = ref(false)
 const expanded = ref(false)
 const selected = ref<string[]>([])
 const includeScenes = ref(true)
-const choices = computed(() => props.options(expanded.value))
-watch(visible, () => { expanded.value = false; selected.value = []; includeScenes.value = true })
+const localChoices = shallowRef<Choice[]>([])
+const allChoices = shallowRef<Choice[]>([])
+watch(visible, open => {
+  if (!open) return
+  localChoices.value = props.options(false)
+  allChoices.value = props.options(true)
+  expanded.value = false
+  selected.value = []
+  includeScenes.value = true
+})
 function confirm() {
   emit('confirm', [...selected.value], Boolean(props.sceneOption && includeScenes.value))
   visible.value = false

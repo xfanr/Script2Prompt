@@ -106,7 +106,7 @@ export function selectedContent(document: ShotDocument, range: EditRange) {
 }
 
 // Only newly typed plain text is recognized. Unchanged nodes keep their own settings.
-function recognize(parts: Part[], names: string[]): Part[] {
+export function recognize(parts: Part[], names: string[]): Part[] {
   if (parts.some(timed)) return parts
   const text = parts.map(partText).join('')
   let offset = 0
@@ -172,7 +172,7 @@ export function editContent(document: ShotDocument, range: EditRange, insert: Sh
   const after = slice(end.parts, to, Infinity)
   if (!includeHeader && start.header) {
     if (first !== last && from === 0 && to === 0 && end.header && start.header.type !== 'firstFrame') head.header = end.header
-    else if (head !== tail && !from && !head.parts.map(partText).join('') && start.header.type !== 'firstFrame') tail.header ??= start.header
+    else if (!plain && head !== tail && !from && !head.parts.map(partText).join('') && start.header.type !== 'firstFrame') tail.header ??= start.header
     else head.header ??= start.header
   }
   if (first !== last && !from && !to && end.header && !head.header) head.header = end.header

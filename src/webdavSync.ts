@@ -82,7 +82,7 @@ export async function uploadDataFiles(client: WebDavClient, files: Map<string, D
       if (remote) deletionPlans.push({ path, title, remote })
       else {
         await clearDeleted(options, path)
-        report({ path, title, status: 'deleted', message: '云端文件已不存在' })
+        report({ path, title, status: 'unchanged', message: '云端文件已不存在' })
       }
     } catch (error) { report(failed(path, title, error)) }
   }
@@ -123,7 +123,7 @@ function failed(path: string, title: string, error: unknown): TransferResult {
 
 async function remotePaths(client: WebDavClient) {
   const root = await client.list()
-  if (root === null) throw new WebDavError('云端尚无同步数据，请先上传', 404)
+  if (root === null) throw new WebDavError('云端暂无数据，请先上传', 404)
   if (!root.some((item) => item.path === 'settings.json' && !item.collection)
     || !root.some((item) => item.path === 'ungrouped.json' && !item.collection)
     || !root.some((item) => item.path === 'groups/' && item.collection)) throw new WebDavError('云端数据不完整，缺少设置、兼容文件或项目目录')

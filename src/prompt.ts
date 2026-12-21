@@ -1,4 +1,6 @@
+import { renderSpeech } from './precisionTiming'
 import { projectDocument } from './shotDocument'
+import { resolveDialogueVoice } from './timing'
 import { characterAppearance } from './sharedCharacters'
 import { createCharacterConfig } from './defaults'
 import { activePromptProfile } from './config'
@@ -171,7 +173,7 @@ export function composeShotDetail(
   const crossingComment = ranges.find(range => range.start < bodyStart && bodyStart < range.end)
   const voiceCandidates = buildCharacterMatchCandidates(names)
   const { text, labels } = annotateShotTiming(protectedText, rows, precise, (cue, selected, notes) => {
-    const asset = selected && characterAssets.find(character => character.id === selected && !character.isEnsemble)
+    const asset = resolveDialogueVoice(characterAssets, cue, selected)
     const speaker = voiceCandidates.find(candidate => candidate.matchName === cue.speaker)
     return voiceInstructions(cue.marker, (asset || speaker)?.name, notes)
   }, crossingComment?.end ?? bodyStart)
@@ -180,7 +182,12 @@ export function composeShotDetail(
   const body = joinPromptBlocks([profile.shotPrefix, detailText])
   let firstFrame = ''
   if (frameTiming) {
-    const frame = parseShotComments(protectedText.slice(0, crossingComment?.start ?? bodyStart)).detailText.trim()
+    let source = protectedText.slice(0, crossingComment?.start ?? bodyStart)
+    for (const { start, end, config } of timing?.frameDialogues.slice().reverse() ?? []) {
+      if (config.kind === 'dialogue' && config.englishText)
+        source = source.slice(0, start) + renderSpeech(source.slice(start, end), config.englishText, labels) + source.slice(end)
+    }
+    const frame = parseShotComments(source).detailText.trim()
     const frameContent = frame ? formatPromptReferences(formatDetail(frame)) : `[${firstFrameSceneReference(shot, referenceName) ?? '场景.png'}] `
     firstFrame = `${shotTimingLabel({ ...frameTiming, camera: { scale: '远景' } }, precise)}\n${frameContent}`
   }

@@ -63,7 +63,7 @@ function submit(event?: SubmitEvent) {
     if (event) emit('save', settings)
     else emit('test', settings)
   } catch (error) {
-    notify.warning(error instanceof Error ? error.message : 'WebDAV 连接设置无效')
+    notify.warning(error instanceof Error ? error.message : 'WebDAV 设置有误，请检查连接信息')
   }
 }
 

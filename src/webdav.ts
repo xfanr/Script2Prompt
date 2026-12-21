@@ -39,11 +39,11 @@ export function saveWebDavSettings(settings: WebDavSettings) {
 
 export function normalizeWebDavSettings(settings: WebDavSettings): WebDavSettings {
   const baseUrl = settings.baseUrl.trim()
-  if (!baseUrl) throw new WebDavError('WebDAV 地址不能为空')
-  if (!settings.username.trim()) throw new WebDavError('WebDAV 用户名不能为空')
-  if (!settings.password) throw new WebDavError('WebDAV 密码不能为空')
+  if (!baseUrl) throw new WebDavError('请填写 WebDAV 地址')
+  if (!settings.username.trim()) throw new WebDavError('请填写 WebDAV 用户名')
+  if (!settings.password) throw new WebDavError('请填写 WebDAV 密码')
   let url: URL
-  try { url = new URL(baseUrl, window.location.href) } catch { throw new WebDavError('WebDAV 地址格式无效') }
+  try { url = new URL(baseUrl, window.location.href) } catch { throw new WebDavError('WebDAV 地址格式有误') }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new WebDavError('WebDAV 地址必须是 HTTP 或 HTTPS 目录地址')
   if (!url.pathname.endsWith('/')) url.pathname += '/'
   return { baseUrl: url.toString(), username: settings.username.trim(), password: settings.password, lastSyncedAt: settings.lastSyncedAt }
@@ -152,7 +152,7 @@ export class WebDavClient {
 function conditions(expected: RemoteFile | null): Record<string, string> {
   if (!expected) return { 'If-None-Match': '*' }
   if (!expected.etag || !/^"[^"\r\n]*"$/u.test(expected.etag)) {
-    throw new WebDavError('服务器未提供强 ETag，无法安全覆盖或删除；请检查 WebDAV 与代理的 ETag / CORS 配置')
+    throw new WebDavError('服务器未提供强 ETag，无法安全覆盖或删除，请检查 WebDAV 与代理的 ETag / CORS 配置')
   }
   return { 'If-Match': expected.etag }
 }
@@ -202,7 +202,7 @@ export function parseWebDavListing(text: string, collectionUrl: string, selfHref
 }
 
 function responseError(message: string, response: Response) {
-  if (response.status === 401 || response.status === 403) return new WebDavError('WebDAV 认证失败，请检查用户名、密码和目录权限', response.status)
-  if (response.status === 409 || response.status === 412) return new WebDavError('云端文件已变化，请重试并重新确认', response.status)
+  if (response.status === 401 || response.status === 403) return new WebDavError('WebDAV 认证失败，请检查用户名、密码及目录权限', response.status)
+  if (response.status === 409 || response.status === 412) return new WebDavError('云端文件已更新，请重试并确认', response.status)
   return new WebDavError(`${message}（HTTP ${response.status}）`, response.status)
 }
