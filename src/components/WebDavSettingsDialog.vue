@@ -4,7 +4,7 @@
     <el-form id="webdav-settings-form" name="webdav-settings" method="post" autocomplete="on" label-position="top" :disabled="Boolean(action)" @submit.prevent="submit($event)">
       <el-form-item label="WebDAV 地址">
         <div class="webdav-address-row">
-          <el-input v-model="draft.baseUrl" placeholder="/webdav/" clearable />
+          <el-input v-model="draft.baseUrl" :placeholder="addressPlaceholder" clearable />
           <el-button :loading="action === 'test'" @click="submit()">测试</el-button>
         </div>
       </el-form-item>
@@ -44,6 +44,7 @@ const emit = defineEmits<{
   'export-backup': []
 }>()
 const draft = ref({ ...props.settings })
+const addressPlaceholder = window.s2pDesktop ? 'https://example.com/webdav/' : '/webdav/'
 watch(() => props.settings, settings => { draft.value = { ...settings } })
 
 const syncTime = computed(() => {

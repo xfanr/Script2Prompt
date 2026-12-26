@@ -1,3 +1,4 @@
+import { canvasSchema } from './canvasProject'
 import { activePromptProfile, cloneGlobalConfig, migrateLegacyGlobalConfig, normalizeGlobalConfig, normalizeReferenceMode } from './config'
 import { APP_VERSION, SHOT_DOCUMENT_VERSION, createEpisodeProductionData, createPromptReview, createSceneConfig, normalizeCharacterAssets, normalizeShotSceneSelection, promoteEpisodeToProject, SLASH_COMMENT_VERSION, stripLegacyShotConnections } from './defaults'
 import { normalizeSceneAssets, remapSceneUnitNumbers } from './sceneAssets'
@@ -109,6 +110,7 @@ export function normalizeAppState(value: unknown, defaultGlobalConfig: GlobalCon
     parsed.pointInvoices = normalizePointInvoices(parsed.pointInvoices)
     parsed.episodeGroups ??= []
     parsed.episodeGroups.forEach((group) => {
+      if (group.dreamina) group.dreamina = canvasSchema.parse(group.dreamina)
       group.preparation = normalizePreparation(group.preparation)
       group.confirmedMaterialReferences = normalizeMaterialConfirmations(group.confirmedMaterialReferences)
       group.characters = group.characters == null ? null : normalizeCharacterAssets(group.characters)

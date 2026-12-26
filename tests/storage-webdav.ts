@@ -1,3 +1,4 @@
+import { reconcileProjects } from '../src/projectMerge'
 import { projectDocument, shotText } from '../src/shotDocument'
 import { buildDataFiles, canonicalJson, groupFilePath, mergeDownloadedFiles, parseDataFile } from '../src/dataFiles'
 import { APP_VERSION, createCharacterAsset, createCharacterConfig, createEpisode, createEpisodeGroup, createInitialState, createSceneConfig, createShotDetail, STORAGE_KEY } from '../src/defaults'
@@ -99,6 +100,26 @@ export async function runTests() {
     try { await action(); results.push({ name, passed: true }) }
     catch (error) { results.push({ name, passed: false, error: error instanceof Error ? error.stack : String(error) }) }
   }
+  await test('Old JSON copies and cloud projects match despite regenerated IDs', async () => {
+    const cloud = createInitialState(config)
+    const local = createInitialState(config)
+    const next = mergeDownloadedFiles(local, buildDataFiles(cloud))
+    const id = cloud.episodeGroups[0].id
+    const ok = await reconcileProjects(next, new Map([[id, '云端']]), async () => { throw Error('unexpected conflict') })
+    assert(ok && next.episodeGroups.length === 1 && next.episodeGroups[0].id === id, 'cloud identity not preserved')
+    assert(next.activeEpisodeId === cloud.episodes[0].id && next.episodes.length === 1, 'episode identity not restored')
+  })
+  await test('Project conflicts can cancel or preserve both versions without sharing episode IDs', async () => {
+    const local = createInitialState(config)
+    const incoming = structuredClone(local)
+    incoming.episodes[0].scriptText = 'changed'
+    assert(!await reconcileProjects(local, new Map(), async () => null, incoming), 'cancellation ignored')
+    assert(local.episodeGroups.length === 1 && !local.episodes[0].scriptText, 'cancel changed state')
+    await reconcileProjects(local, new Map(), async () => 'both', incoming)
+    assert(new Set(local.episodes.map(ep => ep.id)).size === 2, 'duplicate episode IDs')
+    assert(new Set(local.episodes.map(ep => ep.shots[0].detailVersions[0].id)).size === 2, 'duplicate version IDs')
+    assert(local.episodes.every(ep => local.episodeGroups.some(g => g.id === ep.groupId)), 'broken membership')
+  })
   async function fixture() {
     const state = createInitialState(config)
     const a = createEpisodeGroup(config.prompt.profiles[0].id)
@@ -206,6 +227,29 @@ export async function runTests() {
       assert(first.id === shot.id && first.remark === '开场' && shotText(first) === '林晚：你好。' && shotText(next) === '回头。', 'script or shot identity lost')
       assert(first.status === 'incomplete' && first.detailVersions.length === 1 && !('text' in first) && first.characters[0].name === '林晚', 'legacy details leaked or assets lost')
       assert(projectDocument(first.content).timing[0].config.kind === 'dialogue', 'dialogue was not recognized')
+    }
+  })
+  await test('Canvas bindings survive Web editing, storage and WebDAV without local file paths', async () => {
+    const { state, repository } = await fixture()
+    const group = state.episodeGroups[0]
+    const shot = state.episodes.find(ep => ep.groupId === group.id)!.shots[0]
+    group.dreamina = {
+      projectId: 'canvas-id', spaceId: 'personal', model: 'seedance_2.5', ratio: '9:16', resolution: '720p',
+      materials: {
+        'audio:林晚': { nodeId: 'voice', resourceId: 'audio' },
+        'image:林晚': { nodeId: 'role', resourceId: 'image', fileHash: 'hash' },
+      },
+      nodes: { [shot.detailVersions[0].id]: { nodeId: 'video', signature: 'snapshot' } },
+    }
+    group.title = '修改剧名'
+    await repository.save(state)
+    const files = new Map([...buildDataFiles(state)].map(([path, file]) => [path, parseDataFile(JSON.stringify(file), path)]))
+    for (const restored of [await repository.load(config), mergeDownloadedFiles(createInitialState(config), files)]) {
+      const saved = restored.episodeGroups.find(item => item.id === group.id)!
+      assert(canonicalJson(saved.dreamina) === canonicalJson(group.dreamina), 'canvas metadata lost')
+      const version = restored.episodes.find(ep => ep.groupId === group.id)!.shots[0].detailVersions[0]
+      assert(saved.dreamina?.nodes[version.id].nodeId === 'video', 'version link lost')
+      assert(!restored.episodeGroups.find(item => item.title === 'Group B')!.dreamina, 'bindings leaked to other projects')
     }
   })
   await test('Shot detail versions survive local saves and WebDAV files', async () => {

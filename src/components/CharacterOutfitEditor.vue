@@ -23,13 +23,14 @@
             </el-popconfirm>
           </div>
         </header>
-        <p class="character-assignment-caption outfit-assignment-summary">{{ units.filter(unit => outfit.units.some(item => sameUnit(item, unit))).map(unit => unit.label).join(' · ') || '本次未分配单元' }}</p>
+        <p v-if="!$slots.details" class="character-assignment-caption outfit-assignment-summary">{{ units.filter(unit => outfit.units.some(item => sameUnit(item, unit))).map(unit => unit.label).join(' · ') || '本次未分配单元' }}</p>
+        <slot name="outfit-image" :outfit="outfit" />
         <el-form-item class="material-appearance-field" label="形象描述" for="">
           <template #label>
             <span>形象描述</span>
             <slot name="appearance-actions" :outfit="outfit" />
           </template>
-          <el-input v-model="outfit.appearanceDescription" aria-label="形象描述" :aria-required="ensemble || undefined" type="textarea" :rows="3" resize="vertical" :placeholder="ensemble ? '输入群像的形象描述（必填）' : '输入角色的外貌、服装或造型描述（选填）'" />
+          <el-input v-model="outfit.appearanceDescription" aria-label="形象描述" :aria-required="ensemble || undefined" type="textarea" :rows="2" resize="vertical" :placeholder="ensemble ? '输入群像的形象描述（必填）' : '输入角色的外貌、服装或造型描述（选填）'" />
         </el-form-item>
       </section>
     </div>
@@ -58,7 +59,7 @@ import type { CharacterOutfit } from '../types'
 const outfits = defineModel<CharacterOutfit[]>('outfits', { required: true })
 const description = defineModel<string>('description', { required: true })
 const note = defineModel<string>('note', { required: true })
-const props = defineProps<{ units: { episodeId: string; unitNumber: number; label: string; voiceOnly?: boolean }[]; assignedUnits?: Unit[]; ensemble?: boolean; showAddInOptions?: boolean }>()
+const props = defineProps<{ initialOutfitId?: string; units: { episodeId: string; unitNumber: number; label: string; voiceOnly?: boolean }[]; assignedUnits?: Unit[]; ensemble?: boolean; showAddInOptions?: boolean }>()
 
 type Unit = { episodeId: string; unitNumber: number }
 const singleUnits = ref<Unit[]>(props.assignedUnits?.map(unit => ({ ...unit })) ?? props.units.filter(unit => !unit.voiceOnly).map(({ episodeId, unitNumber }) => ({ episodeId, unitNumber })))
@@ -73,7 +74,7 @@ const singleOutfit = reactive<CharacterOutfit>({
   set units(value) { singleUnits.value = value },
 })
 const outfitCards = computed(() => outfits.value.length > 1 ? outfits.value : [singleOutfit])
-const activeOutfitId = ref(outfitCards.value[0].id)
+const activeOutfitId = ref(outfitCards.value.find(o => o.id === props.initialOutfitId)?.id ?? outfitCards.value[0].id)
 const outfit = computed(() => outfitCards.value.find(card => card.id === activeOutfitId.value)!)
 const unassignedUnits = computed(() => props.units.filter(unit => !unit.voiceOnly && !assignedOutfit(unit)))
 const assignmentUnits = computed(() => props.units.map(unit => {

@@ -1,9 +1,9 @@
 import { defineComponent, h, type Component } from 'vue'
 import {
-  AddFour, Attention, Baby, CheckCorrect, CheckOne, CheckSmall, CircleRightUp, CityOne,
-  Close as ParkClose, CloseSmall, CodeBrackets, Copy, Creative, Crown, DataArrival, DatabaseSetting, Delete as ParkDelete, DeleteThree, Down, DownloadTwo,
+  AddFour, AllApplication, ListTwo, Attention, Baby, CheckCorrect, CheckOne, CheckSmall, CircleRightUp, CityOne,
+  Close as ParkClose, CloseSmall, Copy, Creative, Crown, DataArrival, SettingComputer, Delete as ParkDelete, Computer, Refresh as ParkRefresh, RefreshOne, Down, DownloadTwo,
   ClearFormat, ExpandDown, FileMusic as ParkFileMusic, FileRemoval, FileSuccess as ParkFileSuccess, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Left, Lightning, ListView, Local, Logout, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
-  FolderConversion as ParkFolderConversion, Peoples, PlaybackProgress, Plus as ParkPlus, PreviewOpen, ReduceUser, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingOne, SettingTwo,
+  FolderConversion as ParkFolderConversion, Peoples, Pause, PlayOne, PlaybackProgress, Plus as ParkPlus, ReduceUser, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingOne, SettingTwo,
   Slide, SlideTwo, SortTwo, SplitTurnDownRight as ParkSplitTurnDownRight, SubtractSelection, SubtractSelectionOne, SunOne, Switch as ParkSwitch, Sync,
   Undo, Up, UploadTwo, User as ParkUser, VipOne, Voice, VoiceOff, Wallet, Write,
 } from '@icon-park/vue-next'
@@ -22,6 +22,8 @@ function icon(component: Component, theme: 'outline' | 'filled' = 'outline', fil
 
 const headerIconFill = 'url(#workbench-header-gradient)'
 
+export const MaterialListIcon = icon(ListTwo)
+export const MaterialGridIcon = icon(AllApplication)
 export const AddIcon = icon(ParkPlus)
 export const ArrowDown = icon(Down)
 export const ArrowUp = icon(Up)
@@ -29,6 +31,13 @@ export const ArrowLeft = icon(Left)
 export const ArrowRight = icon(Right)
 export const HomeBackIcon = icon(Logout)
 export const PointBalanceIcon = icon(Lightning, 'filled', headerIconFill)
+export const JimengIcon = defineComponent({
+  name: 'JimengIcon',
+  setup: () => () => h('span', { class: 'jimeng-glyph', 'aria-hidden': true }, '\ue001'),
+})
+export const LocalFileIcon = icon(Computer, 'filled')
+export const RefreshOneIcon = icon(RefreshOne)
+export const ReplaceFileIcon = icon(ParkRefresh)
 export const OrganizeScriptIcon = icon(FormatBrush)
 export const ClearFormatIcon = icon(ClearFormat)
 export const CharacterNameListIcon = icon(ListView)
@@ -41,18 +50,16 @@ export const CloseIcon = icon(ParkClose)
 export const Coin = icon(Wallet)
 export const OverwriteIcon = icon(Format)
 export const OutfitDescriptionIcon = icon(Socks)
-export const CodeIcon = icon(CodeBrackets)
 export const CopyDocument = icon(Copy)
 export const CrownFilled = icon(Crown, 'filled')
 export const DataAnalysis = icon(SlideTwo)
 export const DataLine = icon(Slide)
 export const Delete = icon(ParkDelete)
-export const DeleteThreeIcon = icon(DeleteThree)
 export const DeleteCharacterIcon = icon(ReduceUser)
 export const Document = icon(SlideTwo)
 export const DocumentCopy = icon(RightSmallUp)
 export const DialogueTabIcon = icon(Message, 'filled', headerIconFill)
-export const DatabaseSettingIcon = icon(DatabaseSetting)
+export const SettingComputerIcon = icon(SettingComputer)
 export const Download = icon(DownloadTwo)
 export const WriteIcon = icon(Write)
 export const Expand = icon(ExpandDown)
@@ -82,6 +89,9 @@ export const PreparationCharacterIcon = icon(Peoples, 'filled')
 export const PreparationDialogueIcon = icon(Message, 'filled')
 export const PreparationShotIcon = icon(PlaybackProgress, 'filled')
 export const Microphone = icon(Voice)
+export const PlayIcon = icon(PlayOne, 'filled')
+export const PauseIcon = icon(Pause)
+export const VoiceFilled = icon(Voice, 'filled')
 export const Moon = icon(ParkMoon)
 export const MoreFilled = icon(More, 'filled')
 export const MoreOneIcon = icon(MoreOne)
@@ -106,6 +116,5 @@ export const Switch = icon(ParkSwitch)
 export const Tickets = icon(DataArrival)
 export const Upload = icon(UploadTwo)
 export const User = icon(ParkUser)
-export const View = icon(PreviewOpen)
 export const VipFilled = icon(VipOne, 'filled')
 export const WarningFilled = icon(Attention, 'filled')

@@ -92,6 +92,9 @@ export function useAppState(initialState: AppState, repository: LocalRepository)
     if (shotSaveTimer !== undefined || saving || isReplacing.value || signature() !== lastSignature) {
       event.preventDefault()
       event.returnValue = ''
+      if (window.s2pDesktop && !isReplacing.value) {
+        void saveNow().then(saved => { if (saved) window.close() })
+      }
     }
   }
   function saveWhenHidden() {

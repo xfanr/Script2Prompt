@@ -96,14 +96,6 @@
       </div>
     </div>
   </el-popover>
-  <el-dialog v-if="editingSource" v-model="editingSource" title="分镜源码" class="app-modal"
-    width="760px" align-center append-to-body :close-on-click-modal="false">
-    <div ref="sourceHost" @keydown.stop />
-    <el-text v-if="sourceError" class="selectable-text" type="danger" role="alert">{{ sourceError }}</el-text>
-    <template #footer>
-      <el-button type="primary" @click="applySource">应用源码</el-button>
-    </template>
-  </el-dialog>
 </template>
 
 <script lang="ts">
@@ -121,13 +113,11 @@ const setDocument = StateEffect.define<ShotDocument>()
 
 <script setup lang="ts">
 import { useActionFeedback } from '../useActionFeedback'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch, watchEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watchEffect } from 'vue'
 import type { InputInstance } from 'element-plus'
 import { EditorState, Prec, StateField, Transaction } from '@codemirror/state'
-import { Decoration, EditorView, WidgetType, drawSelection, keymap, lineNumbers, placeholder, type DecorationSet } from '@codemirror/view'
+import { Decoration, EditorView, WidgetType, drawSelection, keymap, placeholder, type DecorationSet } from '@codemirror/view'
 import { defaultKeymap, history, historyField, historyKeymap, invertedEffects, isolateHistory, redoDepth, undo, undoDepth } from '@codemirror/commands'
-import { json } from '@codemirror/lang-json'
-import { defaultHighlightStyle, syntaxHighlighting, bracketMatching } from '@codemirror/language'
 import { AddIcon, ArrowDown, ArrowUp, Search } from '../icons'
 import { editContent, fromRows, rowsOf, selectedContent, setDialogueNotes } from '../shotEditing'
 import { notify } from '../notification'
@@ -471,7 +461,7 @@ onMounted(() => {
         return true
       } }, ...defaultKeymap, ...historyKeymap]),
       EditorView.updateListener.of(update => {
-        if (!props.presetEditor && (update.selectionSet || update.docChanged)) hasSelection.value = !update.state.selection.main.empty && !wholeDocumentSelected(update.state)
+        if (!props.presetEditor && (update.selectionSet || update.docChanged)) hasSelection.value = !update.state.selection.main.empty
         if (!update.transactions.some(transaction => transaction.annotation(Transaction.addToHistory) !== false)) return
         const content = update.state.field(contentField)
         if (content !== update.startState.field(contentField)) emit('update:modelValue', content)
@@ -483,6 +473,16 @@ onMounted(() => {
         }
       }),
       EditorView.domEventHandlers({
+        copy(event, { state }) {
+          const range = state.selection.main
+          if (props.presetEditor || range.empty || !event.clipboardData) return false
+          const document = state.field(contentField)
+          const content = wholeDocumentSelected(state) ? document : selectedContent(document, editRange(state, range))
+          if (content.every(node => typeof node === 'string')) return false
+          event.clipboardData.setData('text/plain', sourceJson(content))
+          event.preventDefault()
+          return true
+        },
         paste(event, view) {
           if (props.presetEditor) return false
           const data = readShotClipboard(event.clipboardData?.getData('text/plain') ?? '')
@@ -782,31 +782,6 @@ function insertReference(name: string, range: { from: number; to: number } = ins
   replaceRange(range, [{ type: 'reference', value: name, showPrefix: showPrefix ? undefined : false }], focus)
 }
 
-const editingSource = ref(false)
-const sourceHost = ref<HTMLElement>()
-const sourceError = ref('')
-let sourceEditor: EditorView | undefined
-watch(sourceHost, (parent, _, onCleanup) => {
-  if (!parent) return
-  const view = new EditorView({
-    parent, doc: JSON.stringify(props.modelValue, null, 2),
-    extensions: [
-      lineNumbers(), json(), syntaxHighlighting(defaultHighlightStyle), bracketMatching(),
-      history(), keymap.of([...defaultKeymap, ...historyKeymap]), EditorView.lineWrapping,
-      EditorView.contentAttributes.of({ 'aria-label': '分镜源码', spellcheck: 'false' }),
-      EditorView.theme({
-        '&': { height: 'min(55vh, 560px)', border: '1px solid var(--el-border-color)', borderRadius: '4px', overflow: 'hidden' },
-        '&.cm-focused': { outline: 'none', borderColor: 'var(--el-color-primary)' },
-        '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.6' },
-        '.cm-gutters': { backgroundColor: 'var(--el-fill-color-light)', color: 'var(--el-text-color-secondary)' },
-      }),
-      EditorView.updateListener.of(update => { if (update.docChanged) sourceError.value = '' }),
-    ],
-  })
-  sourceEditor = view
-  onCleanup(() => { view.destroy(); sourceEditor = undefined })
-}, { flush: 'post' })
-
 function sourceJson(document: ShotDocument) {
   // Mark plain selections so paste can distinguish them from unrelated JSON arrays.
   const content = document.every(item => typeof item === 'string')
@@ -814,30 +789,26 @@ function sourceJson(document: ShotDocument) {
   return JSON.stringify(content, null, 2)
 }
 
-function openSource() {
-  sourceError.value = ''
-  editingSource.value = true
-}
-
-function applySource() {
-  sourceError.value = ''
-  const data = readShotClipboard(sourceEditor!.state.doc.toString(), 'source')
-  if (!data || typeof data === 'string') {
-    sourceError.value = data || '请填写分镜内容数组。'
-    return
-  }
-  if (pasteShotContent(editor!, data, true)) editingSource.value = false
-  else sourceError.value = '请检查自定义时长片段的边界，每个片段应对应完整的演出或台词。'
-}
-
 function copySource(plain = false) {
   if (!editor) return
   const { state } = editor
   const range = state.selection.main
-  const fragment = !range.empty && !wholeDocumentSelected(state)
-  if (plain) return { text: fragment ? state.sliceDoc(range.from, range.to) : state.doc.toString(), fragment }
-  const data = fragment ? selectedContent(state.field(contentField), editRange(state, range)) : props.modelValue
-  return { text: sourceJson(data), fragment }
+  if (range.empty && !plain) return { text: sourceJson(props.modelValue) }
+  const from = range.empty ? 0 : range.from
+  const to = range.empty ? state.doc.length : range.to
+  const text = state.sliceDoc(from, to)
+  const omit = parseShotComments(fields.value.text).ranges
+  for (const block of fields.value.inlineBlocks) {
+    if (block.kind === 'reference') omit.push({ start: block.from, end: block.to })
+  }
+  const chars = text.split('')
+  for (const { start, end } of omit) {
+    for (let i = Math.max(start, from); i < Math.min(end, to); i++) {
+      if (chars[i - from] !== '\n') chars[i - from] = ''
+    }
+  }
+  const original = text.split('\n')
+  return { text: chars.join('').split('\n').filter((line, i) => line.trim() || !original[i]?.trim()).join('\n') }
 }
 
 // Hidden rows still belong to the preceding visible shot. The first frame stays fixed.
@@ -871,16 +842,15 @@ function revealReference(from: number, to: number) {
   editor.focus()
 }
 
-defineExpose({ hasSelection, hasCameraNotes, clearCameraNotes, copySource, openSource, revealReference })
+defineExpose({ hasSelection, hasCameraNotes, clearCameraNotes, copySource, revealReference })
 
-function pasteShotContent(view: EditorView, content: ShotDocument, replaceAll = false) {
+function pasteShotContent(view: EditorView, content: ShotDocument) {
   const { state } = view
   const { from, to } = state.selection.main
   const data = projectDocument(content)
   const current = state.field(contentField)
-  const retained = replaceAll ? new Set([...dialogueNodes(current)].map(node => node.translationId)) : undefined
   const incomingLines = [...dialogueNodes(content)]
-  replaceAll ||= wholeDocumentSelected(state) || current.length === 0
+  const replaceAll = wholeDocumentSelected(state) || current.length === 0
   let anchor = data.text.length
   if (!replaceAll) {
     const frame = hasFirstFrame(data.precisionTiming)
@@ -911,9 +881,9 @@ function pasteShotContent(view: EditorView, content: ShotDocument, replaceAll = 
     content = editContent(current, range, fromRows(incoming), props.timingCharacterNames)
     anchor += from + (prefix ? 1 : 0)
   }
-  // Source edits keep existing links. Pasted copies start with the same text under their own ID.
+  // Pasted copies start with the same text under their own ID.
   for (const line of incomingLines) {
-    if (!line.translationId || retained?.has(line.translationId)) continue
+    if (!line.translationId) continue
     const value = props.translations?.[line.translationId]
     line.translationId = newLineId('line')
     if (props.translations && value) props.translations[line.translationId] = value

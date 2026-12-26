@@ -1,6 +1,10 @@
 import { createId } from './defaults'
 import type { Episode, EpisodeGroup, EpisodeProductionData, PointEpisodeReference, PointInvoice, PointUsageRecord } from './types'
 
+export function formatPoints(points: number) {
+  return points >= 1000 ? `${(points / 1000).toFixed(1)}k` : String(points)
+}
+
 function todayDate() {
   const date = new Date()
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`

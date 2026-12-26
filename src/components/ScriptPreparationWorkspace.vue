@@ -155,11 +155,6 @@
                     title="还原导入时识别的场景" @click="restoreDefaultScene">还原</el-link>
                 </div>
                 <div class="preparation-scene-tabs" role="group" aria-label="单元场景">
-                  <el-button class="preparation-material-add preparation-material-select" round
-                    @click="emit('add-material', 'scenes', [current.unit.id])">
-                    <span class="preparation-tab-icon"><el-icon aria-hidden="true"><AddIcon /></el-icon></span>
-                    <span>添加场景</span>
-                  </el-button>
                   <div v-for="scene in reviewScenes" :key="sceneAssetKey(scene)" class="preparation-material-tab">
                     <el-button class="preparation-material-select" :type="sceneAssetKey(scene) === current.unit.defaultSceneKey ? 'primary' : 'default'"
                       :aria-pressed="sceneAssetKey(scene) === current.unit.defaultSceneKey" :title="sceneLabel(scene)"
@@ -180,14 +175,14 @@
                       </el-popconfirm>
                     </div>
                   </div>
+                  <el-button class="preparation-material-add preparation-material-select" round
+                    @click="emit('add-material', 'scenes', [current.unit.id])">
+                    <span class="preparation-tab-icon"><el-icon aria-hidden="true"><AddIcon /></el-icon></span>
+                    <span>添加场景</span>
+                  </el-button>
                 </div>
                 <div class="preparation-section-heading"><h2>角色管理</h2></div>
                 <div class="preparation-character-tabs">
-                  <el-button class="preparation-material-add preparation-material-select" round
-                    @click="emit('add-material', 'characters', [current.unit.id])">
-                    <span class="preparation-tab-icon"><el-icon aria-hidden="true"><AddIcon /></el-icon></span>
-                    <span class="preparation-tab-name">添加角色</span>
-                  </el-button>
                   <div v-for="asset in visibleCharacters" :key="asset.id" class="preparation-material-tab">
                     <el-button
                       class="preparation-material-select"
@@ -215,6 +210,11 @@
                       </el-popconfirm>
                     </div>
                   </div>
+                  <el-button class="preparation-material-add preparation-material-select" round
+                    @click="emit('add-material', 'characters', [current.unit.id])">
+                    <span class="preparation-tab-icon"><el-icon aria-hidden="true"><AddIcon /></el-icon></span>
+                    <span class="preparation-tab-name">添加角色</span>
+                  </el-button>
                 </div>
 
                 <template v-if="selectedCharacter">
@@ -274,7 +274,7 @@
                     <h2>分镜 {{ current.episode.number }}-{{ current.unit.unitNumber }}-{{ current.unit.shots.indexOf(selectedShot) + 1 }}</h2>
                     <el-link type="primary" underline="never" href="#" @click.prevent="followUnit">全部跟随</el-link>
                     <el-dropdown class="preparation-shot-remove" trigger="click" :disabled="!shotCharacterRows.length" @command="removeUnitCharacter">
-                      <el-button :icon="DeleteThreeIcon" link title="从本单元移除角色" aria-label="从本单元移除角色" :disabled="!shotCharacterRows.length" />
+                      <el-button :icon="CloseIcon" link title="从本单元移除角色" aria-label="从本单元移除角色" :disabled="!shotCharacterRows.length" />
                       <template #dropdown>
                         <el-dropdown-menu>
                           <el-dropdown-item v-for="{ asset } in shotCharacterRows" :key="asset.id" :command="asset.id">{{ asset.name }}</el-dropdown-item>
@@ -395,7 +395,7 @@ import {
 import { analyzeScript, initialUnitScene, legacyEpisodeUnits, outfitOptions, parseCharacterBiographies, parseCharacterNames, preparationLinks, preparationPending, preparationUnsplitShots, unitTimings, setPreparedUnitScript, stripScriptMetadata } from '../scriptPreparation'
 import { normalizeSplitScriptText, organizeScriptText } from '../episodeScript'
 import { detectCharacters } from '../prompt'
-import { HomeBackIcon, AddIcon, ArrowDown, CharacterNameListIcon, Check, CloseIcon, Delete, DeleteThreeIcon, NextEpisodeUnit, PreviousEpisodeUnit, OrganizeScriptIcon, PreparationCharacterIcon, PreparationCharacterImportIcon, PreparationDialogueIcon, PreparationScriptImportIcon, PreparationShotIcon, WarningFilled, WriteIcon } from '../icons'
+import { HomeBackIcon, AddIcon, ArrowDown, CharacterNameListIcon, Check, CloseIcon, Delete, NextEpisodeUnit, PreviousEpisodeUnit, OrganizeScriptIcon, PreparationCharacterIcon, PreparationCharacterImportIcon, PreparationDialogueIcon, PreparationScriptImportIcon, PreparationShotIcon, WarningFilled, WriteIcon } from '../icons'
 import EnglishDialoguePane from './EnglishDialoguePane.vue'
 import { missingLines, prepareLines } from '../translations'
 import PreparationShotExchange from './PreparationShotExchange.vue'

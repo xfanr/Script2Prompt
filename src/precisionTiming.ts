@@ -137,6 +137,33 @@ export function outputShotTiming(detail: Pick<ShotDetail, 'content' | 'durationL
 
 export type ShotTiming = ReturnType<typeof outputShotTiming>
 
+// Only prompt timestamps use whole seconds. Keep the editor and speech estimates in tenths.
+export function integerOutputTiming(timing: ShotTiming) {
+  const { firstFrame, rows, totalTenths } = timing
+  const frameSeconds = firstFrame ? 1 : 0
+  const weights = rows.map(row => row.requestedTenths)
+  const sum = weights.reduce((a, b) => a + b, 0)
+  const budget = sum ? Math.max(4, Math.ceil(totalTenths / 10)) - frameSeconds : 0
+  let remaining = weights.filter(Boolean).length
+  const minimum = remaining <= budget ? 1 : 0
+  let elapsed = 0
+  let boundary = 0
+  return {
+    bodyStart: timing.bodyStart,
+    firstFrame: firstFrame && { startTenths: 0, tenths: 10 },
+    rows: rows.map((row, i) => {
+      const start = boundary
+      if (weights[i]) {
+        elapsed += weights[i]
+        remaining--
+        const proportional = Math.round(elapsed * budget / sum)
+        boundary = Math.min(budget - remaining * minimum, Math.max(start + minimum, proportional))
+      }
+      return { ...row, startTenths: (frameSeconds + start) * 10, tenths: (boundary - start) * 10 }
+    }),
+  }
+}
+
 export function shotCameraParts(camera?: ShotCameraSettings) {
   return camera ? [...SHOT_CAMERA_GROUPS.map(group => camera[group.key]), camera.text].filter((part): part is string => Boolean(part)) : []
 }
@@ -179,7 +206,7 @@ export function annotateShotTiming(
   for (const row of rows) {
     const hasBody = Boolean(row.segments.length || text.slice(row.lineStart, row.end).trim())
     if (!row.hidden) {
-      const heading = shotTimingLabel(row, precise)
+      const heading = shotTimingLabel(row, precise && row.tenths > 0)
       if (heading || hasBody) {
         const lineStart = Math.max(start, row.lineStart)
         const position = text.slice(lineStart, row.position).trim() ? row.position : lineStart

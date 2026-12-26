@@ -14,7 +14,7 @@ export class WebDavError extends Error {
 const SETTINGS_KEY = 'script2prompt.webdavSettings.v1'
 const PASSWORD_KEY = 'script2prompt.webdavPassword.v1'
 const defaults: WebDavSettings = {
-  baseUrl: '/webdav/', username: '', password: '',
+  baseUrl: window.s2pDesktop ? '' : '/webdav/', username: '', password: '',
   lastSyncedAt: null,
 }
 
@@ -40,6 +40,7 @@ export function saveWebDavSettings(settings: WebDavSettings) {
 export function normalizeWebDavSettings(settings: WebDavSettings): WebDavSettings {
   const baseUrl = settings.baseUrl.trim()
   if (!baseUrl) throw new WebDavError('请填写 WebDAV 地址')
+  if (window.s2pDesktop && !/^https?:\/\//i.test(baseUrl)) throw new WebDavError('桌面版请填写完整的 WebDAV 地址')
   if (!settings.username.trim()) throw new WebDavError('请填写 WebDAV 用户名')
   if (!settings.password) throw new WebDavError('请填写 WebDAV 密码')
   let url: URL
@@ -79,6 +80,14 @@ export class WebDavClient {
     bytes.forEach((byte) => { binary += String.fromCharCode(byte) })
     headers.set('Authorization', `Basic ${btoa(binary)}`)
     try {
+      if (window.s2pDesktop && this.request === fetch) {
+        const { status, etag, text } = await window.s2pDesktop.webDav({
+          url, method: init.method ?? 'GET', headers: Object.fromEntries(headers), body: init.body,
+        })
+        return new Response(status === 204 || status === 205 || status === 304 ? null : text, {
+          status, headers: etag ? { etag } : {},
+        })
+      }
       // Native fetch must not be invoked with WebDavClient as its receiver.
       const request = this.request
       const signal = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(30000) : undefined

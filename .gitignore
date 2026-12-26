@@ -21,12 +21,15 @@ venv/
 __pycache__/
 *.py[cod]
 
-# Build and cache output
-dist/
-build/
+# Web build, Electron packages and local build tools
+/dist/
+/release/
+/build/
+
+# Local reports, browser snapshots and caches
+/output/
+/.playwright-cli/
 .cache/
-.playwright-cli/
-output/playwright/
 .parcel-cache/
 .next/
 out/

@@ -27,7 +27,7 @@ assert.deepEqual(firstFrame.rows.map(row => row.segments.map(piece => piece.sour
 assert.equal(composeShotDetail(config, shot), '远景。\n李四：开门。\n继续向前。\n\n李四：你好。')
 shot.showOutputSeconds = true
 const detail = composeShotDetail(config, shot)
-assert.equal(detail, '0-0.5秒：远景。\n李四：开门。\n继续向前。\n\n0.5-1.4秒\n李四：你好。')
+assert.equal(detail, '0-1秒：远景。\n李四：开门。\n继续向前。\n\n1-4秒\n李四：你好。')
 assert(composePrompt(config, shot).endsWith(detail))
 assert(typeof shot.content[0] === 'object' && shot.content[0].type === 'firstFrame')
 shot.content[0].type = 'shot'

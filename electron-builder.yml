@@ -1,0 +1,22 @@
+appId: fun.xfanr.script2prompt
+directories:
+  output: release
+files:
+  - dist/**/*
+  - desktop/*.cjs
+  - desktop/icon.ico
+win:
+  icon: desktop/icon.ico
+  target: nsis
+nsis:
+  installerIcon: desktop/icon.ico
+  uninstallerIcon: desktop/icon.ico
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  artifactName: Script2Prompt-Setup-${version}.${ext}
+publish:
+  provider: github
+  owner: xfanr
+  repo: Script2Prompt
+electronDist: node_modules/electron/dist

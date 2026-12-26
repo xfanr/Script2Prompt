@@ -18,7 +18,7 @@
           <span class="file-name selectable-text" :title="source.name">{{ source.name }}</span>
           <span v-if="source.error || result.errors[index]" class="file-error selectable-text">{{ source.error || result.errors[index] }}</span>
           <span v-else class="muted">{{ source.entries.length }} 条分镜</span>
-          <el-button text circle :icon="Delete" :aria-label="'移除' + source.name" @click="sources.splice(index, 1)" />
+          <el-button text circle :icon="CloseIcon" :aria-label="'移除' + source.name" @click="sources.splice(index, 1)" />
         </div>
       </div>
       <p class="muted exchange-note">按分镜号更新第一版，其他版本保留。未匹配的分镜按「应用原文」处理。</p>
@@ -41,7 +41,7 @@
 <script setup lang="ts">
 import { useActionFeedback } from '../useActionFeedback'
 import { computed, onBeforeUnmount, ref, shallowReactive } from 'vue'
-import { Delete, Upload } from '../icons'
+import { CloseIcon, Upload } from '../icons'
 import { continuousRange } from '../shotNumber'
 import { batchEpisodes, exportShotText, readShotBatch } from '../shotBatch'
 import type { ShotDocument } from '../shotDocument'

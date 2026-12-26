@@ -15,7 +15,7 @@
 </template>
 
 <script setup lang="ts">
-import brandIconUrl from '../assets/angry-cat-brand.jpg'
+import brandIconUrl from '../assets/brand.png'
 
 defineProps<{ pendingResults: { total: number; descriptions: string[] } }>()
 </script>

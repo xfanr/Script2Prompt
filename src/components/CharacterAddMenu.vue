@@ -15,7 +15,7 @@
             </div>
           </li>
           <el-dropdown-item v-for="item in group.items" :key="item.id" :command="item.name">
-            <span class="character-add-name" :title="item.name">{{ item.name }}</span>
+            <CanvasHover :item="previewName ? image(previewName(item) || item.name) : undefined"><span class="canvas-option character-add-name" :title="item.name">{{ item.name }}</span></CanvasHover>
           </el-dropdown-item>
         </template>
         <el-dropdown-item v-if="!assets.length" class="character-add-empty" disabled>暂无可添加的角色</el-dropdown-item>
@@ -28,10 +28,12 @@
 import { computed, reactive } from 'vue'
 import { characterAvailableInUnit } from '../characterScopes'
 import { characterTypeEmoji } from '../sharedCharacters'
+import CanvasHover from './CanvasHover.vue'
+import { image } from '../canvas'
 import UiEmoji from './UiEmoji.vue'
 import type { CharacterAsset, CharacterUnit } from '../types'
 
-const props = defineProps<{ assets: CharacterAsset[]; unit: CharacterUnit; boundaryUnits: CharacterUnit[]; nearbyEpisodeIds: string[]; disabled?: boolean }>()
+const props = defineProps<{ assets: CharacterAsset[]; previewName?: (asset: CharacterAsset) => string | null; unit: CharacterUnit; boundaryUnits: CharacterUnit[]; nearbyEpisodeIds: string[]; disabled?: boolean }>()
 const emit = defineEmits<{ select: [name: string]; 'visible-change': [visible: boolean] }>()
 const types = [
   { value: 'main', label: '主角' },

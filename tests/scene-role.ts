@@ -155,7 +155,7 @@ export async function runSceneRoleTests() {
     const detail = composeShotDetail(config, current, undefined, 8, [], referenceName)
     const full = composePrompt(config, current, undefined, 8, [], referenceName)
     assert(full.includes('多角色位置参考 [5-3-4.png] '), 'selected position reference missing')
-    assert(detail.startsWith('0-0.5秒：远景。\n[5-3-4.png] \n\n正文@') && full.endsWith(`三、分镜详情\n${detail}`), 'first-frame reference or shared detail mismatch')
+    assert(detail.startsWith('0-1秒：远景。\n[5-3-4.png] \n\n正文@') && full.endsWith(`三、分镜详情\n${detail}`), 'first-frame reference or shared detail mismatch')
     assert(detail.endsWith('正文@') && (current.content[0] as {content:string[]}).content[1] === '正文@', 'custom at sign or source changed')
     current.referenceShotNumber = 8
     episode.shots[0].referenceShotNumber = 8
@@ -218,7 +218,7 @@ export async function runSceneRoleTests() {
     assert(reference === '4-2-2', 'cross-episode source numbering incorrect')
     const full = composePrompt(config, current.shots[0], undefined, 8, [], reference, 'detailed')
     const detail = composeShotDetail(config, current.shots[0], undefined, 8, [], reference, 'detailed')
-    assert(full.includes('多角色位置参考 [4-2-2.png] ') && detail.startsWith('0-0.5秒：远景。\n[4-2-2.png] \n'), 'copy and preview reference mismatch')
+    assert(full.includes('多角色位置参考 [4-2-2.png] ') && detail.startsWith('0-1秒：远景。\n[4-2-2.png] \n'), 'copy and preview reference mismatch')
     const basic = composePrompt(config, current.shots[0], undefined, 8, [], reference, 'basic')
     assert(basic.includes('远景。\n[4-2-2.png] \n'), 'basic mode changed the selected first-frame reference')
     assert(source.shots.every(shot => shot.referenceShotNumber === null), 'source data changed')

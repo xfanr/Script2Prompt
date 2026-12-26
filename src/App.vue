@@ -122,8 +122,9 @@
             </el-dropdown>
           </nav>
           <div class="brand-tools" role="group" aria-label="积分与设置">
+            <CanvasAccount v-if="desktop" />
             <el-tooltip :content="String(remainingPoints)" placement="bottom">
-              <el-button class="header-points-button" :icon="PointBalanceIcon" text aria-label="积分记录" @click="openPointLedger">{{ remainingPointsLabel }}</el-button>
+              <el-button class="header-points-button" :icon="PointBalanceIcon" link aria-label="积分记录" @click="openPointLedger">{{ formatPoints(remainingPoints) }}</el-button>
             </el-tooltip>
             <el-divider direction="vertical" />
             <el-button
@@ -142,7 +143,8 @@
             <div class="project-library-toolbar">
               <h2>{{ projectSearchKeyword ? '搜索结果' : projectSections.find(section => section.id === projectSection)?.title }}</h2>
               <div class="project-library-tools">
-                <el-tooltip content="WebDAV 设置" placement="bottom"><el-button :icon="DatabaseSettingIcon" text circle aria-label="WebDAV 设置" :disabled="Boolean(webDavAction)" @click="webDavDialogVisible = true" /></el-tooltip>
+                <el-button v-if="hasDuplicateProjects" text type="primary" :disabled="Boolean(webDavAction)" @click="deduplicateProjects">项目去重</el-button>
+                <el-tooltip content="WebDAV 设置" placement="bottom"><el-button :icon="SettingComputerIcon" text circle aria-label="WebDAV 设置" :disabled="Boolean(webDavAction)" @click="webDavDialogVisible = true" /></el-tooltip>
                 <el-tooltip content="从云端下载" placement="bottom"><el-button :icon="Download" text circle aria-label="从云端下载" :loading="webDavAction === 'download'" :disabled="Boolean(webDavAction)" @click="requestWebDavTransfer('download')" /></el-tooltip>
                 <el-tooltip content="上传到云端" placement="bottom"><el-button :icon="Upload" text circle aria-label="上传到云端" :loading="webDavAction === 'upload'" :disabled="Boolean(webDavAction)" @click="requestWebDavTransfer('upload')" /></el-tooltip>
                 <el-input v-model="projectSearch" class="project-search-input" :prefix-icon="Search" clearable placeholder="搜索项目" aria-label="搜索项目" />
@@ -223,21 +225,26 @@
           <el-tabs v-model="workspaceSidebarTab" class="panel episode-panel material-library-panel workspace-sidebar-tabs" aria-label="工作区侧栏">
             <el-tab-pane label="素材库" name="materials">
               <div class="material-library-search-row">
-                <el-input v-model="materialLibrarySearch" :prefix-icon="Search" clearable placeholder="搜索素材" aria-label="搜索素材库" />
-                <span>
-                  <el-dropdown :persistent="false" trigger="click" @command="openMaterialAddDialog($event, materialLibraryEpisode ?? activeEpisode)">
-                    <el-button :icon="AddIcon" text aria-label="新增素材" />
-                    <template #dropdown><el-dropdown-menu @click.stop>
-                      <el-dropdown-item command="scenes">添加场景</el-dropdown-item>
-                      <el-dropdown-item command="characters">添加角色</el-dropdown-item>
-                    </el-dropdown-menu></template>
-                  </el-dropdown>
-                </span>
+                <el-input v-model="materialLibrarySearch" :prefix-icon="Search" clearable placeholder="搜索素材" aria-label="搜索素材库">
+                  <template #suffix>
+                    <el-dropdown :persistent="false" trigger="click" @command="openMaterialAddDialog($event, materialLibraryEpisode ?? activeEpisode)">
+                      <el-button :icon="AddIcon" link aria-label="新增素材" />
+                      <template #dropdown><el-dropdown-menu @click.stop>
+                        <el-dropdown-item command="scenes">添加场景</el-dropdown-item>
+                        <el-dropdown-item command="characters">添加角色</el-dropdown-item>
+                      </el-dropdown-menu></template>
+                    </el-dropdown>
+                  </template>
+                </el-input>
+                <template v-if="desktop">
+                  <el-button :icon="RefreshOneIcon" circle text title="刷新目录和画布" :loading="canvasOperation?.mode === 'refresh'" :disabled="canvasBusy" @click="canvas.refresh().catch(canvasError)" />
+                  <el-button :icon="Upload" circle text title="同步筛选范围内的素材" :loading="canvasOperation?.mode === 'upload'" :disabled="canvasBusy" @click="syncVisibleMaterials" />
+                </template>
               </div>
               <div class="material-library-filters" role="group" aria-label="素材筛选">
                 <el-dropdown :persistent="false" trigger="click" placement="bottom-start" :max-height="320" @command="materialLibraryEpisodeId = $event">
                   <el-button text class="material-library-filter material-episode-filter" :aria-label="`筛选分集：${materialLibraryEpisode?.title ?? '全集'}`">
-                    <span class="material-episode-filter-label">{{ materialLibraryEpisode?.title ?? '全集' }}</span><el-icon><ArrowDown /></el-icon>
+                    <span class="material-episode-filter-label">{{ materialLibraryEpisode ? formatEpisodeSummaryNumber(materialLibraryEpisode) : '全集' }}</span><el-icon><ArrowDown /></el-icon>
                   </el-button>
                   <template #dropdown>
                     <el-dropdown-menu>
@@ -247,13 +254,31 @@
                     </el-dropdown-menu>
                   </template>
                 </el-dropdown>
-                <el-segmented v-model="materialLibraryType" :options="materialLibraryTypeOptions"
-                  block aria-label="筛选素材类型" />
+                <el-dropdown v-if="desktop" trigger="click" placement="bottom-start" @command="materialLibraryType = $event">
+                  <el-button text class="material-library-filter" aria-label="筛选素材类型">
+                    {{ materialLibraryTypeOptions.find(o => o.value === materialLibraryType)?.label }}<el-icon><ArrowDown /></el-icon>
+                  </el-button>
+                  <template #dropdown><el-dropdown-menu>
+                    <el-dropdown-item v-for="option in materialLibraryTypeOptions" :key="option.value" :command="option.value" :aria-current="materialLibraryType===option.value">{{ option.label }}</el-dropdown-item>
+                  </el-dropdown-menu></template>
+                </el-dropdown>
+                <el-segmented v-if="desktop" v-model="canvasGrid" class="segmented-compact material-view" aria-label="素材显示方式" :options="materialViewOptions">
+                  <template #default="{ item }">
+                    <el-icon class="material-segment-icon" :title="segmentedOptionLabel(item)" :aria-label="segmentedOptionLabel(item)">
+                      <component :is="segmentedOptionIcon(item)" />
+                    </el-icon>
+                  </template>
+                </el-segmented>
+                <el-segmented v-else v-model="materialLibraryType" :options="materialLibraryTypeOptions" block aria-label="筛选素材类型" />
               </div>
               <el-scrollbar :key="`${materialLibraryEpisode?.id ?? activeEpisode?.groupId}:${materialLibraryType}`" class="material-management-scrollbar">
                 <section v-for="section in materialLibrarySections" :key="section.id" class="material-library-section" :aria-label="section.title">
                   <h3 v-if="materialLibrarySections.length > 1" class="material-library-section-title"><UiEmoji :emoji="section.emoji" />{{ section.title }}</h3>
-                  <div class="material-library-cards">
+                  <div v-if="desktop && canvasGrid" class="canvas-grid" :class="{ 'character-grid': section.id === 'characters' }">
+                    <CanvasThumb v-for="item in canvasCards[section.id]" :key="mediaKey(item)" :item="item"
+                      :label="section.id === 'characters' ? '服装图片' : section.title + '图片'" />
+                  </div>
+                  <div v-else class="material-library-cards">
                     <template v-if="section.id === 'scenes'">
                       <MaterialCard v-for="item in materialLibraryCards.scenes" :key="sceneAssetKey(item)" class="material-scene-card"
                         :name="item.name" :label="`${sceneAssetLabel(item)}场景素材`"
@@ -315,11 +340,10 @@
                   normalizeShotUnitNumber(episode.shots[index - 1].unitNumber) ===
                     normalizeShotUnitNumber(shot.unitNumber),
               }"
-              @dblclick="copyPromptFromShotBlank($event, shot)"
             >
               <div class="shot-meta">
                 <div class="shot-index-area">
-                  <span class="shot-order" :class="{ 'action-success': feedback === 'number:' + shot.id }" @dblclick.stop.prevent="copyWithFeedback(shotCopyLabel(shot), 'number:' + shot.id)">{{ order }}</span>
+                  <span class="shot-order">{{ order }}</span>
                   <span class="shot-number" :class="{ 'action-success': feedback === 'number:' + shot.id }" @dblclick.stop.prevent="copyWithFeedback(shotCopyLabel(shot), 'number:' + shot.id)">{{ formatShotNumber(episode, index) }}{{ shotDetailSuffix(shot) }}{{ linkedCurrentShotIds.has(shot.id) ? '（衔接中）' : '' }}</span>
                   <div v-if="isShotMounted(shot.id)" class="shot-version-bar" role="group" aria-label="分镜版本与操作"
                     :class="{ 'is-deleting': pendingShotDeletion?.shotId === shot.id }" @dblclick.stop>
@@ -361,6 +385,10 @@
                       @confirm="confirmShotDeletion(shot)" />
                   </div>
                 </div>
+                <el-button-group v-if="desktop && isShotMounted(shot.id)" class="canvas-action" type="default" size="default" @dblclick.stop>
+                  <el-button :icon="AddIcon" :loading="canvasOperation?.mode === 'create' && canvasOperation.shotId === shot.id" :disabled="canvasBusy || canvas.hasNode(shot)" @click="canvas.execute(shot, 'create', $event.currentTarget as HTMLButtonElement)">创建</el-button>
+                  <el-button :icon="ReplaceFileIcon" :loading="canvasOperation?.mode === 'update' && canvasOperation.shotId === shot.id" :disabled="canvasBusy || !canvas.hasNode(shot)" @click="canvas.execute(shot, 'update', $event.currentTarget as HTMLButtonElement)">更新</el-button>
+                </el-button-group>
               </div>
 
               <div v-if="isShotMounted(shot.id) && !isShotCollapsed(shot)" class="shot-grid">
@@ -371,8 +399,6 @@
                       <el-button class="title-copy-button" v-bind="copyIcon('detail:' + shot.id)" text type="primary"
                         :title="shotCopyButtonLabel(shot) + '，右键复制纯文本'" :aria-label="shotCopyButtonLabel(shot)"
                         @mousedown.prevent @click="copyShotDetail(shot)" @contextmenu.prevent.stop="copyShotDetail(shot, true)" />
-                      <el-button class="title-copy-button" :icon="CodeIcon" text type="primary"
-                        title="编辑分镜源码" aria-label="编辑分镜源码" @click="shotEditorRefs.get(shot.id)?.openSource()" />
                       <div class="script-title-actions">
                         <el-popover v-if="translations && shotDisplay(shot).unmarkedDialogue.value.length" trigger="click" :width="330">
                           <template #reference>
@@ -448,7 +474,7 @@
                         <ShotOverwriteMenu label="复用全部素材" emoji="🎬" scene-option :disabled="!shot.characters.length && !hasConfiguredScenes(shot) && !shot.usePositionReference" :options="expanded => materialOverwriteTargets(shot, expanded).map(item => ({ value: item.shot.id, label: `${formatShotNumber(item.episode, item.index)} · ${item.shot.characters.length} 人`, current: item.shot.id === shot.id, divided: item.divided }))" @confirm="(ids, includeScenes) => overwriteShotMaterials(shot, ids, includeScenes)" />
                       </div>
                       <div class="character-heading-actions">
-                        <CharacterAddMenu :assets="shotDisplay(shot).availableCharacters.value" :unit="{ episodeId: episode.id, unitNumber: shot.unitNumber }"
+                        <CharacterAddMenu :assets="shotDisplay(shot).availableCharacters.value" :preview-name="asset => characterAppearance(asset, episode.id, shot, unitCharactersFor(episode, shot)).referenceName" :unit="{ episodeId: episode.id, unitNumber: shot.unitNumber }"
                           :boundary-units="neighboringBoundaryUnits(state, episode, shot.unitNumber).map(({ episode, unitNumber }) => ({ episodeId: episode.id, unitNumber }))"
                           :nearby-episode-ids="nearbyCharacterEpisodeIds(episode)" @select="addCharacterToShot(shot, $event)">
                           <el-button class="title-copy-button" :icon="User" text type="primary" title="选择角色" aria-label="选择角色" />
@@ -484,9 +510,8 @@
                                     @update:model-value="$event ? expandedReferenceShotIds.add(shot.id) : expandedReferenceShotIds.delete(shot.id)">邻集</el-checkbox>
                                 </div>
                               </li>
-                              <el-dropdown-item v-for="option in shotDisplay(shot).references.value.options" :key="option.id"
-                                :divided="option.divided" :aria-current="option.selected" @click="selectShotReference(shot, option.id)">
-                                {{ option.label }}<span v-if="option.id === shot.id && !option.selected" class="current-shot-arrow">⬅️</span>
+                              <el-dropdown-item v-for="option in shotDisplay(shot).references.value.options" :key="option.id" :divided="option.divided" :aria-current="option.selected" @click="selectShotReference(shot, option.id)">
+                                <CanvasHover :item="canvasImage(option.name)"><span class="canvas-option">{{ option.label }}<span v-if="option.id === shot.id && !option.selected" class="current-shot-arrow">⬅️</span></span></CanvasHover>
                               </el-dropdown-item>
                             </el-dropdown-menu>
                           </template>
@@ -495,7 +520,9 @@
                           <el-button :icon="Switch" aria-label="选择场景" title="选择场景" />
                           <template #dropdown>
                             <el-dropdown-menu>
-                              <el-dropdown-item v-for="item in shotSceneAssetOptions(episode, shot)" :key="sceneAssetKey(item)" :command="item" :aria-current="sceneAssetKey(item) === sceneAssetKey(scene)">{{ sceneAssetLabel(item) }}</el-dropdown-item>
+                              <el-dropdown-item v-for="item in shotSceneAssetOptions(episode, shot)" :key="sceneAssetKey(item)" :command="item" :aria-current="sceneAssetKey(item) === sceneAssetKey(scene)">
+                                <CanvasHover :item="canvasImage(sceneReferenceName(item))"><span class="canvas-option">{{ sceneAssetLabel(item) }}</span></CanvasHover>
+                              </el-dropdown-item>
                             </el-dropdown-menu>
                           </template>
                         </el-dropdown>
@@ -546,7 +573,9 @@
                             <button class="material-choice-label" type="button" :title="appearance.outfitName" :aria-label="`${character.name}服装`">{{ appearance.outfitName || '待分配' }}</button>
                             <template #dropdown>
                               <el-dropdown-menu>
-                                <el-dropdown-item v-for="outfit in shotOutfitSelection(appearance.outfits, appearance.unitOutfitId, character.outfitId).options" :key="outfit.value" :command="outfit.value" :aria-current="outfit.selected">{{ outfit.label }}{{ outfit.value === '' ? ' · 跟随单元' : '' }}</el-dropdown-item>
+                                <el-dropdown-item v-for="outfit in shotOutfitSelection(appearance.outfits, appearance.unitOutfitId, character.outfitId).options" :key="outfit.value" :command="outfit.value" :aria-current="outfit.selected">
+                                  <CanvasHover :item="outfit.label === '待分配' ? undefined : canvasImage(canvasOutfit(character.name, outfit.label))"><span class="canvas-option">{{ outfit.label }}{{ outfit.value === '' ? ' · 跟随单元' : '' }}</span></CanvasHover>
+                                </el-dropdown-item>
                               </el-dropdown-menu>
                             </template>
                           </el-dropdown>
@@ -562,17 +591,19 @@
                             :aria-label="appearance.ensemble ? '群像形象描述始终输出' : appearance.includeAppearance ? '关闭服装描述' : '开启服装描述'"
                             @click="character.includeAppearance = !appearance.includeAppearance"
                           />
-                          <el-button
-                            class="character-material-toggle"
-                            :disabled="isEnsembleCharacter(character.name, episode)"
-                            :type="isEnsembleCharacter(character.name, episode) ? undefined : shot.durationLimitSeconds === 15 && isVoiceOverflow(shot) && character.includeVoice ? 'danger' : character.includeVoice ? 'primary' : undefined"
-                            :plain="character.includeVoice"
-                            :icon="!isEnsembleCharacter(character.name, episode) && character.includeVoice ? Microphone : Mute"
-                            :title="isEnsembleCharacter(character.name, episode) ? '角色群像不使用音色' : characterVoiceDescription(character.name, episode) || (character.includeVoice ? '关闭音色' : '开启音色')"
-                            :aria-label="isEnsembleCharacter(character.name, episode) ? '角色群像不使用音色' : character.includeVoice ? '关闭音色' : '开启音色'"
-                            :aria-pressed="!isEnsembleCharacter(character.name, episode) && character.includeVoice"
-                            @click="character.includeVoice = !character.includeVoice"
-                          />
+                          <CanvasHover :item="appearance.ensemble ? undefined : canvasAudio(character.name)">
+                            <el-button
+                              class="character-material-toggle"
+                              :disabled="isEnsembleCharacter(character.name, episode)"
+                              :type="isEnsembleCharacter(character.name, episode) ? undefined : shot.durationLimitSeconds === 15 && isVoiceOverflow(shot) && character.includeVoice ? 'danger' : character.includeVoice ? 'primary' : undefined"
+                              :plain="character.includeVoice"
+                              :icon="!isEnsembleCharacter(character.name, episode) && character.includeVoice ? Microphone : Mute"
+                              :title="desktop && !appearance.ensemble ? undefined : isEnsembleCharacter(character.name, episode) ? '角色群像不使用音色' : characterVoiceDescription(character.name, episode) || (character.includeVoice ? '关闭音色' : '开启音色')"
+                              :aria-label="isEnsembleCharacter(character.name, episode) ? '角色群像不使用音色' : character.includeVoice ? '关闭音色' : '开启音色'"
+                              :aria-pressed="!isEnsembleCharacter(character.name, episode) && character.includeVoice"
+                              @click="character.includeVoice = !character.includeVoice"
+                            />
+                          </CanvasHover>
                         </div>
                       </div>
                       <el-input
@@ -666,8 +697,16 @@
     </div>
 
       <GlobalConfigDialog v-model="globalDialogVisible" :config="state.globalConfig" @save="saveGlobalConfig" />
+      <CanvasPicker v-if="desktop" />
       <el-dialog v-model="projectSettingsVisible" title="项目设置" width="620px" align-center class="app-modal">
+        <template v-if="desktop" #header="{ titleId, titleClass }">
+          <span :id="titleId" :class="titleClass">项目设置</span>
+          <nav class="app-modal-sections">
+            <el-link v-for="tab in ['基础设置','即梦画布']" :key="tab" :type="projectTab===tab?'primary':'default'" underline="never" @click="projectTab=tab">{{ tab }}</el-link>
+          </nav>
+        </template>
         <el-form v-if="projectDraft" label-position="top" @submit.prevent>
+          <div v-show="projectTab==='基础设置'">
           <el-row :gutter="16">
             <el-col :xs="24" :span="8">
               <el-form-item label="简称"><el-input v-model="projectDraft.title" aria-label="简称" /></el-form-item>
@@ -694,6 +733,10 @@
             </el-col>
           </el-row>
           <ReplacementRules v-model="projectDraft.outputReplacementRules" title="输出替换规则" />
+          </div>
+          <div v-show="projectTab==='即梦画布'">
+            <CanvasSettings v-if="desktop && projectSettingsVisible && canvasTabOpened" ref="canvasSettings" :project="projectDraft" />
+          </div>
         </el-form>
         <template #footer>
           <el-button type="primary" @click="saveProjectSettings">保存</el-button>
@@ -982,10 +1025,10 @@
           <el-button type="primary" :disabled="!dialogueOutputDraft.trim()" :loading="dialogueSaving" @click="copyExtractedDialogue">复制</el-button>
         </template>
       </el-dialog>
-      <el-dialog v-model="materialDialogVisible" :width="shouldShowMaterialScenes ? '480px' : '900px'" :title="materialDialogTitle"
+      <el-dialog v-model="materialDialogVisible" :width="shouldShowMaterialScenes ? '480px' : '840px'" :title="materialDialogTitle"
         align-center append-to-body :close-on-click-modal="materialDialogMode !== 'edit'" class="app-modal" :class="{ 'material-dialog': shouldShowMaterialCharacters }" @closed="handleMaterialDialogClosed">
         <el-form class="material-form" label-position="top" @submit.prevent @keydown.esc.stop="materialDialogVisible = false">
-          <CharacterOutfitEditor v-if="shouldShowMaterialCharacters && materialDialogVisible" ref="materialOutfitEditorRef" v-model:outfits="materialCharacterOutfitsDraft" v-model:description="materialCharacterAppearanceDraft" v-model:note="materialCharacterNoteDraft" :units="materialCharacterUnits" :assigned-units="materialCharacterAssignedUnitsDraft" :ensemble="materialCharacterIsEnsembleDraft">
+          <CharacterOutfitEditor v-if="shouldShowMaterialCharacters && materialDialogVisible" ref="materialOutfitEditorRef" :initial-outfit-id="initialOutfitId" v-model:outfits="materialCharacterOutfitsDraft" v-model:description="materialCharacterAppearanceDraft" v-model:note="materialCharacterNoteDraft" :units="materialCharacterUnits" :assigned-units="materialCharacterAssignedUnitsDraft" :ensemble="materialCharacterIsEnsembleDraft">
             <template #details>
               <div class="material-character-details">
                 <el-form-item label="角色">
@@ -1012,11 +1055,12 @@
                 <el-form-item label="可选范围">
                   <el-cascader v-model="materialCharacterScopeSelection" class="material-scope" :options="materialScopeOptions" :props="{ multiple: true, emitPath: true }" :show-all-levels="false" collapse-tags collapse-tags-tooltip clearable :disabled="materialCharacterTypeDraft === 'main'" :placeholder="materialCharacterTypeDraft === 'main' ? '全剧所有单元' : '选择单元'" aria-label="角色可选范围" />
                 </el-form-item>
-                <el-form-item label="音色描述">
+                <el-form-item label="音色">
+                  <CanvasFile v-if="desktop && !materialCharacterIsEnsembleDraft" v-model="fileDrafts.voice" label="音频文件" :item="canvasAudio(materialCharacterDraft.trim())" />
                   <el-input
                     v-model="materialCharacterVoiceDraft"
                     :disabled="materialCharacterIsEnsembleDraft"
-                    aria-label="音色描述"
+                    aria-label="音色"
                     type="textarea"
                     :rows="2"
                     resize="vertical"
@@ -1025,6 +1069,9 @@
                   <el-checkbox v-if="materialCharacterTypeDraft === 'main'" v-model="materialCharacterNarratorDraft">设为旁白</el-checkbox>
                 </el-form-item>
               </div>
+            </template>
+            <template #outfit-image="{ outfit }">
+              <CanvasFile v-if="desktop" v-model="fileDrafts[outfit.id]" label="服装图片" :item="canvasImage(canvasOutfit(materialCharacterDraft.trim(), outfit.note))" />
             </template>
             <template #appearance-actions="{ outfit }">
               <el-dropdown v-if="materialCharacterIsEnsembleDraft" trigger="click" @command="(content) => outfit.appearanceDescription = content">
@@ -1038,6 +1085,7 @@
             </template>
           </CharacterOutfitEditor>
           <template v-if="shouldShowMaterialScenes">
+            <CanvasFile v-if="desktop" v-model="fileDrafts.scene" label="场景图片" :item="canvasImage(sceneImageName)" />
             <el-form-item label="场景">
               <div class="material-scene-row scene-dialog-row">
                 <el-segmented
@@ -1102,7 +1150,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowReactive, shallowRef, useTemplateRef, watch, type Component, type ComputedRef } from 'vue'
+import { computed, h, nextTick, onMounted, onUnmounted, ref, shallowReactive, shallowRef, useTemplateRef, watch, type Component, type ComputedRef } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
 import { ClickOutside as vClickOutside, type InputInstance } from 'element-plus'
 import WorkspaceBrand from './components/WorkspaceBrand.vue'
@@ -1115,18 +1163,17 @@ import ShotViewSelector from './components/ShotViewSelector.vue'
 import GroupPlayMedal from './components/GroupPlayMedal.vue'
 import { isEpisodeFullyLinked, neighboringBoundaryUnits, neighboringEpisode, visibleShotCards } from './neighborUnits'
 import EpisodeSplitNumberCell from './components/EpisodeSplitNumberCell.vue'
-import { activePromptProfile, cloneGlobalConfig, mergeGlobalConfigs, normalizeGlobalConfigSnapshot, normalizeReferenceMode } from './config'
+import { activePromptProfile, cloneGlobalConfig, mergeGlobalConfigs, normalizeGlobalConfigSnapshot } from './config'
 import { resolveShotColors, shotKeywordPattern } from './shotAppearance'
-import { ElMessageBox, type CascaderValue, type DropdownInstance } from 'element-plus'
-import { AddIcon, ArrowDown, Check, CheckCorrectIcon, CircleCheckFilled, CloseBold, CodeIcon, Coin, DataAnalysis, DatabaseSettingIcon, DataLine, Delete, DialogueTabIcon, Download, Grape, Location, MainCharacter, ScriptAnalysisIcon, Microphone, Moon, MoreFilled, Mute, Notebook, NextEpisodeUnit, OverwriteIcon, Position, PositionReference, PreviousEpisodeUnit, Search, Setting, Sort, Sunny, Switch, Upload, User, WarningFilled, WriteIcon } from './icons'
+import { ElMessageBox, ElRadioGroup, ElRadioButton, type CascaderValue, type DropdownInstance } from 'element-plus'
+import { AddIcon, ArrowDown, Check, CheckCorrectIcon, CircleCheckFilled, CloseBold, Coin, DataAnalysis, SettingComputerIcon, DataLine, Delete, DialogueTabIcon, Download, Grape, Location, MainCharacter, ScriptAnalysisIcon, Microphone, Moon, MoreFilled, Mute, Notebook, NextEpisodeUnit, OverwriteIcon, Position, PositionReference, PreviousEpisodeUnit, Search, Setting, Sort, Sunny, Switch, Upload, User, WarningFilled, WriteIcon } from './icons'
 import { englishLines } from './englishTiming'
-import { initializeEnglish, languageOptions, normalizeTranslations, spokenLines } from './translations'
-import { applyDialogueReplacementRules, createOutputReplacer, extractDialogueText, normalizeDialogueReplacementRules, replaceDialogueText, replacementRuleError } from './dialogue'
-import { normalizeSplitScriptText } from './episodeScript'
+import { initializeEnglish, languageOptions, spokenLines } from './translations'
+import { applyDialogueReplacementRules, createOutputReplacer, extractDialogueText, replaceDialogueText, replacementRuleError } from './dialogue'
 import { clearInteriorEpisodeContacts, contactEditableEpisodeIds, renameEpisodeContacts } from './episodeContacts'
-import { clearInteriorSplitEpisodeNumbers, consecutiveEpisodeGroups, episodePreviewRanges, normalizeSplitEpisodeNumber } from './episodeSplits'
-import { effectiveProductionData, invoiceUsedPoints, mergePointInvoices, normalizePointInvoices, remapPointInvoices } from './pointLedger'
-import { normalizeGroupResults, pendingGroupResults } from './groupResults'
+import { clearInteriorSplitEpisodeNumbers, consecutiveEpisodeGroups, episodePreviewRanges } from './episodeSplits'
+import { effectiveProductionData, formatPoints, invoiceUsedPoints, mergePointInvoices, remapPointInvoices } from './pointLedger'
+import { pendingGroupResults } from './groupResults'
 import { isHistoricalEpisodeGroup, latestGroupProductionDate as groupProductionDate } from './groupHistory'
 import type { PointInvoice } from './types'
 import {
@@ -1137,16 +1184,9 @@ import {
   createId,
   createPromptReview,
   createSceneAsset,
-  createSceneConfig,
-  createShot,
   DEFAULT_OUTFIT_NAME,
-  LEGACY_EPISODE_PROJECT_PREFIX,
-  normalizeCharacterAssets,
-  normalizeShotSceneSelection,
-  promoteEpisodeToProject,
   sceneAssetKey,
   SHOT_DOCUMENT_VERSION,
-  stripLegacyShotConnections,
 } from './defaults'
 import {
   buildDetectedCharacters,
@@ -1164,15 +1204,16 @@ import { compactShotUnitNumbers, continuousEpisodes, formatShotNumber, formatSho
 import type { AppState, CharacterConfig, CharacterUnit, Episode, EpisodeGroup, ExportPayload, GlobalConfig, PromptReview, SceneAsset, SceneConfig, SceneSpace, SceneTime, Shot, ShotDetailVersion, ShotMaterials } from './types'
 import { protectLiteralShotReferences, shotReferenceRanges } from './shotBlocks'
 import { outputShotTiming, type ShotTiming } from './precisionTiming'
-import { activeShotVersion, normalizeShotDetails, selectShotVersion, shotDetailFields, shotDetails, shotVersionLetter } from './shotVersions'
-import { normalizeSceneAssets, preparedSceneAssets, remapSceneUnitNumbers, renameSceneSelection, saveSceneAsset } from './sceneAssets'
+import { activeShotVersion, selectShotVersion, shotDetailFields, shotDetails, shotVersionLetter } from './shotVersions'
+import { preparedSceneAssets, remapSceneUnitNumbers, renameSceneSelection, saveSceneAsset } from './sceneAssets'
 import { characterAssetsFor as assetsFor, initializeSharedCharacters, characterAppearance, characterTypeEmoji, characterUnits, missingEnsembleAppearance, shotOutfitSelection, validateCharacterOutfits, outfitNameError } from './sharedCharacters'
-import { compareCharacterAssets, episodeCharacterUnits, extendCharacterScopes, initializeProjectScopes, mapCharacterUnitReferences, pruneCharacterScopes, referencedCharacterNames } from './characterScopes'
+import { compareCharacterAssets, episodeCharacterUnits, extendCharacterScopes, mapCharacterUnitReferences, pruneCharacterScopes, referencedCharacterNames } from './characterScopes'
 import { formatPromptReferences } from './prompt'
 import { firstFrameBodyStart, hasFirstFrame, parseShotComments } from './firstFrame'
 import { ClearFormatIcon, DeleteCharacterIcon, HomeBackIcon, GoStart, GoEnd, OutfitDescriptionIcon, PointBalanceIcon, ProjectCardSettingIcon, ProjectSettingIcon } from './icons'
 import { ProjectFolder, ProjectFolderFilled, ArchiveFolder, HistoryFolder, HistoryFolderFilled, MoreOneIcon } from './icons'
-import { normalizePromptReview, normalizeEpisodeProductionData } from './stateNormalization'
+import { normalizeAppState, normalizePromptReview } from './stateNormalization'
+import { reconcileProjects, type ProjectChoice, type ProjectCopy } from './projectMerge'
 import ShotRow from './components/ShotRow.vue'
 import MaterialCard from './components/MaterialCard.vue'
 import ShotOverwriteMenu from './components/ShotOverwriteMenu.vue'
@@ -1181,12 +1222,20 @@ import ShotDurationLimitMenu from './components/ShotDurationLimitMenu.vue'
 import ShotTextEditor from './components/ShotTextEditor.vue'
 import ShotCompletionPrism from './components/ShotCompletionPrism.vue'
 import ShotPropList from './components/ShotPropList.vue'
+import { MaterialListIcon, MaterialGridIcon, RefreshOneIcon, ReplaceFileIcon } from './icons'
+import { provideCanvas, desktop, image as canvasImage, audio as canvasAudio, key as mediaKey, basename, outfit as canvasOutfit, report as canvasError, type Material as CanvasMaterial } from './canvas'
+import CanvasAccount from './components/CanvasAccount.vue'
+import CanvasSettings from './components/CanvasSettings.vue'
+import CanvasPicker from './components/CanvasPicker.vue'
+import CanvasFile from './components/CanvasFile.vue'
+import type { FileChoice } from './canvas'
+import CanvasHover from './components/CanvasHover.vue'
+import CanvasThumb from './components/CanvasThumb.vue'
 import UiEmoji from './components/UiEmoji.vue'
 import CharacterAddMenu from './components/CharacterAddMenu.vue'
-import { normalizeMaterialConfirmations } from './defaults'
 import CharacterOutfitEditor from './components/CharacterOutfitEditor.vue'
 import ScriptPreparationWorkspace from './components/ScriptPreparationWorkspace.vue'
-import { createPreparation, preparationState, rebuildEpisodeFromScript, normalizeEpisodeUnits, normalizePreparation, outfitOptions, remapPreparation, rebindUnitCharacters, stripScriptMetadata } from './scriptPreparation'
+import { createPreparation, preparationState, outfitOptions, stripScriptMetadata } from './scriptPreparation'
 import type { ScriptPreparation } from './types'
 import type { CharacterOutfit, CharacterAsset } from './types'
 import { useAppState } from './useAppState'
@@ -1244,7 +1293,7 @@ type EditingMaterial = {
 }
 type ImportMode = 'replace' | 'merge'
 type ImportBatch = {
-  groups: unknown
+  groups: EpisodeGroup[]
   episodes: Episode[]
   globalConfig: GlobalConfig | null
   pointInvoices: PointInvoice[]
@@ -1307,6 +1356,10 @@ let neighborScrollPadding = 0
 let shotScrollAnimation = 0
 const previousEpisodeUnit = computed(() => activeEpisode.value ? neighboringEpisode(state, activeEpisode.value, -1) : { episode: null, reason: '' })
 const nextEpisodeUnit = computed(() => activeEpisode.value ? neighboringEpisode(state, activeEpisode.value, 1) : { episode: null, reason: '' })
+const fileDrafts = ref<Record<string, FileChoice>>({})
+const initialOutfitId = ref<string>()
+const scenePosition = ref<string>()
+const sceneImageName = computed(() => scenePosition.value || sceneReferenceName(materialSceneDraft.value))
 const materialDialogVisible = ref(false)
 const outfitAssignmentVisible = ref(false)
 const assignmentOutfitEditorRefs = ref<InstanceType<typeof CharacterOutfitEditor>[]>([])
@@ -1477,6 +1530,10 @@ const materialCharacterTypeOptions: MaterialSegmentedOption<typeof materialChara
   { label: '配角', value: 'ordinary', icon: User },
   { label: '群像', value: 'ensemble', icon: Grape },
 ]
+const materialViewOptions = [
+  { label: '文字', value: false, icon: MaterialListIcon },
+  { label: '图片', value: true, icon: MaterialGridIcon },
+]
 const materialSceneTimeOptions: MaterialSegmentedOption<SceneTime>[] = [
   { label: '白天', value: '白天', icon: Sunny },
   { label: '深夜', value: '深夜', icon: Moon },
@@ -1524,7 +1581,6 @@ const dialogueSaving = ref(false)
 const remainingPoints = computed(() => state.pointInvoices
   .filter(invoice => !invoice.reimbursed)
   .reduce((total, invoice) => total + invoice.initialPoints + invoice.receivedPoints - invoiceUsedPoints(invoice), 0))
-const remainingPointsLabel = computed(() => remainingPoints.value >= 1000 ? `${(remainingPoints.value / 1000).toFixed(1)}k` : String(remainingPoints.value))
 const historyToday = ref(new Date())
 let historyDateTimer: number | undefined
 const reviewRateTexts = ['拉完了', 'NPC', '人上人', '顶级', '夯']
@@ -1694,11 +1750,31 @@ watch(translations, table => {
 const outputReplacer = computed(() => createOutputReplacer(activeProject.value?.outputReplacementRules ?? []))
 const keywordPattern = computed(() => shotKeywordPattern(state.globalConfig.appearance.shotKeywords))
 const projectSettingsVisible = ref(false)
-const projectDraft = ref<Pick<EpisodeGroup, 'id' | 'title' | 'fullName' | 'promptProfileId' | 'referenceMode' | 'dialogueLanguage' | 'outputReplacementRules'>>()
+const projectTab = ref('基础设置')
+const canvasTabOpened = ref(false)
+watch(projectTab, tab => { if (tab === '即梦画布') canvasTabOpened.value = true })
+const canvasSettings = ref<InstanceType<typeof CanvasSettings>>()
+const canvas = provideCanvas(activeProject, shot => {
+  const timing = shotDisplay(shot).timing.value
+  return {
+    title: formatShotNumber(episodeForShot(shot), shotIndex(shot)) + shotDetailSuffix(shot),
+    prompt: buildShotPrompt(shot, false, timing, true),
+    duration: Math.max(4, Math.ceil(timing.totalTenths / 10)),
+    missing: missingEnglish(shot),
+  }
+}, () => {
+  openProjectSettings(activeProject.value!)
+  projectTab.value = '即梦画布'
+  canvasTabOpened.value = true
+}, saveNow)
+const { grid: canvasGrid, busy: canvasBusy, operation: canvasOperation } = canvas
+const projectDraft = ref<Pick<EpisodeGroup, 'id' | 'title' | 'fullName' | 'promptProfileId' | 'referenceMode' | 'dialogueLanguage' | 'outputReplacementRules' | 'dreamina'>>()
 
 function openProjectSettings(project: EpisodeGroup) {
   const { id, title, fullName, promptProfileId, referenceMode, dialogueLanguage, outputReplacementRules } = project
-  projectDraft.value = { id, title, fullName, promptProfileId, referenceMode, dialogueLanguage, outputReplacementRules: outputReplacementRules.map(rule => ({ ...rule })) }
+  projectTab.value = '基础设置'
+  canvasTabOpened.value = false
+  projectDraft.value = { dreamina: project.dreamina, id, title, fullName, promptProfileId, referenceMode, dialogueLanguage, outputReplacementRules: outputReplacementRules.map(rule => ({ ...rule })) }
   projectSettingsVisible.value = true
 }
 
@@ -1707,6 +1783,7 @@ function saveProjectSettings() {
   const error = replacementRuleError(outputReplacementRules)
   if (error) return notify.warning(error)
   const project = state.episodeGroups.find(group => group.id === id)!
+  if (canvasSettings.value) fields.dreamina = canvasSettings.value.save()
   Object.assign(project, fields, {
     outputReplacementRules: outputReplacementRules.map(rule => ({ ...rule, forbidden: rule.forbidden.trim() })),
   })
@@ -1847,6 +1924,49 @@ const materialLibraryCards = computed(() => {
 })
 const materialLibrarySections = computed(() => materialLibraryTypes.filter(type =>
   (materialLibraryType.value === 'all' || type.id === materialLibraryType.value) && materialLibraryCards.value[type.id].length))
+const canvasCards = computed(() => {
+  const cards = materialLibraryCards.value
+  const positions = new Map<string, Map<string, CanvasMaterial>>()
+  for (const ep of materialLibraryEpisode.value ? [materialLibraryEpisode.value] : activeGroupEpisodes.value) {
+    ep.shots.forEach((shot, index) => {
+      for (const detail of shotDetails(shot)) {
+        if (!detail.usePositionReference) continue
+        const name = formatShotReference(ep,index,state.episodes,detail)
+        for (const scene of detail.scenes) {
+          const k = sceneAssetKey(scene)
+          if (!positions.has(k)) positions.set(k,new Map())
+          const group = positions.get(k)!
+          group.set(name,{
+            ...canvasImage(name), uses:(group.get(name)?.uses ?? 0)+1,
+            edit: () => openMaterialEditDialog('scenes', k, ep, undefined, name),
+          })
+        }
+      }
+    })
+  }
+  return {
+    scenes: [...new Map(cards.scenes.flatMap(scene => [
+      { ...canvasImage(sceneReferenceName(scene)), edit: () => openMaterialEditDialog('scenes', sceneAssetKey(scene), scene.episode) }, ...Array.from(positions.get(sceneAssetKey(scene))?.values() ?? []),
+    ]).map(item => [mediaKey(item),item])).values()],
+    characters: cards.characters.flatMap(asset => outfitOptions(asset).map(o => ({
+      ...canvasImage(canvasOutfit(asset.name,o.note)),
+      edit: () => openMaterialEditDialog('characters', asset.name, asset.episode, o.id),
+      voice:asset.isEnsemble ? undefined : asset.name,
+    }))),
+    props: cards.props.map(item => {
+      const ref = item.referenceBlocks[0]
+      return {name:basename(ref.name.replace(/@$/, '')),type:ref.kind}
+    }),
+  }
+})
+function syncVisibleMaterials() {
+  const items = new Map<string,CanvasMaterial>()
+  for (const section of materialLibrarySections.value) for (const item of canvasCards.value[section.id] as CanvasMaterial[]) {
+    items.set(mediaKey(item), item)
+    if (item.voice) items.set(mediaKey(canvasAudio(item.voice)),canvasAudio(item.voice))
+  }
+  void canvas.batch([...items.values()],'upload')
+}
 const projectCards = computed(() => {
   const groups = projectSection.value === 'projects'
     ? sortedEpisodeGroups.value
@@ -1963,6 +2083,7 @@ const reviewSummary = computed(() => summarizeShots(reviewSummaryEpisode.value?.
 const reviewProductionData = computed(() => reviewSummaryEpisode.value ? productionDataFor(reviewSummaryEpisode.value) : null)
 const episodeTotalCost = computed(() => reviewProductionData.value?.totalCost ?? 0)
 const materialDialogTitle = computed(() => {
+  if (scenePosition.value) return '修改场景 · ' + scenePosition.value
   const action = materialDialogMode.value === 'add' ? '添加' : '修改'
   return `${action}${materialDialogKind.value === 'characters' ? '角色' : '场景素材'}`
 })
@@ -2304,15 +2425,22 @@ async function downloadFromWebDav(settings: WebDavSettings) {
         { type: 'warning', confirmButtonText: '下载并替换', showCancelButton: false },
       )
     } catch { return }
+    const sources = new Map<string, string>()
+    for (const file of downloaded.files.values()) if (file.kind === 'group' && file.group) sources.set(file.group.id, '云端')
+    if (!await reconcileProjects(next, sources, resolveProject)) return
     if (before !== canonicalJson({ groups: state.episodeGroups, episodes: state.episodes, config: state.globalConfig, pointInvoices: state.pointInvoices })) {
       throw new Error('下载期间本地数据已变化，请重新下载后确认')
     }
     await replaceState(next, {
       identity: webDavTargetIdentity(normalized),
-      update: (target) => acceptDownloadedFiles(target, downloaded.files, downloaded.remote),
+      update: target => {
+        acceptDownloadedFiles(target, downloaded.files, downloaded.remote)
+        const retained = new Set(next.episodeGroups.map(group => group.id))
+        for (const id of sources.keys()) if (!retained.has(id)) target.pendingDeletes.push(groupFilePath(id))
+      },
     })
     await persistWebDavSettings(normalized)
-    notify.success('WebDAV 下载完成，已保留项目及单集 ID')
+    notify.success('WebDAV 下载完成')
   } catch (error) { notifyWebDavError(error) }
   finally { webDavAction.value = null }
 }
@@ -2780,6 +2908,15 @@ function confirmMaterialDialog() {
     return
   }
   if (commitMaterialDialog()) {
+    if (desktop && materialDialogKind.value === 'scenes') {
+      canvas.applyFile(canvasImage(sceneImageName.value), fileDrafts.value.scene)
+    } else if (desktop) {
+      const name = materialCharacterDraft.value.trim()
+      if (!materialCharacterIsEnsembleDraft.value) canvas.applyFile(canvasAudio(name), fileDrafts.value.voice)
+      const outfits = materialCharacterOutfitsDraft.value.length > 1 ? materialCharacterOutfitsDraft.value
+        : [{ id: materialOutfitEditorRef.value!.singleOutfitId, note: materialCharacterNoteDraft.value }]
+      for (const outfit of outfits) canvas.applyFile(canvasImage(canvasOutfit(name, outfit.note)), fileDrafts.value[outfit.id])
+    }
     materialDialogVisible.value = false
   }
 }
@@ -2802,6 +2939,9 @@ function createMaterialSceneDraft(): MaterialSceneDraft {
 }
 
 function resetMaterialDrafts() {
+  scenePosition.value = undefined
+  initialOutfitId.value = undefined
+  fileDrafts.value = {}
   materialCharacterDraft.value = ''
   materialCharacterNoteDraft.value = ''
   materialCharacterAppearanceDraft.value = ''
@@ -2972,7 +3112,7 @@ function openMaterialAddDialog(kind: MaterialKind, episode = activeEpisode.value
   materialDialogVisible.value = true
 }
 
-function openMaterialEditDialog(kind: MaterialKind, value: string, owner = activeEpisode.value) {
+function openMaterialEditDialog(kind: MaterialKind, value: string, owner = activeEpisode.value, outfitId?: string, position?: string) {
   preparationMaterialTargetIds.value = null
   const episode = owner
 
@@ -2991,6 +3131,7 @@ function openMaterialEditDialog(kind: MaterialKind, value: string, owner = activ
     materialDialogMode.value = 'edit'
     editingMaterial.value = { kind, value }
     resetMaterialDrafts()
+    initialOutfitId.value = outfitId
     loadCharacterDraft(character)
   } else {
     const scene = episode.scenes.find((item) => sceneAssetKey(item) === value)
@@ -3002,6 +3143,7 @@ function openMaterialEditDialog(kind: MaterialKind, value: string, owner = activ
     materialDialogMode.value = 'edit'
     editingMaterial.value = { kind, value }
     resetMaterialDrafts()
+    scenePosition.value = position
     materialSceneDraft.value = { name: scene.name, time: scene.time, space: scene.space }
     materialSceneScopeSelection.value = materialScopeEpisodes.value.flatMap(item => {
       const asset = item.scenes.find(scene => sceneAssetKey(scene) === value)
@@ -3065,6 +3207,8 @@ function commitSceneMaterial() {
     notify.warning('本剧已有同时段的同名场景')
     return false
   }
+  const previous = catalog.find(item => sceneAssetKey(item) === previousKey)
+  const previousName = previous && sceneReferenceName(previous)
   const scope = new Map<string, number[]>()
   for (const [episodeId, unitNumber] of materialSceneScopeSelection.value ?? []) {
     const units = scope.get(episodeId) ?? []
@@ -3095,6 +3239,7 @@ function commitSceneMaterial() {
       if (previousKey) renameSceneSelection(episode.units, episode.shots, previousKey, scene)
     }
   }
+  if (desktop && previousName) canvas.rename(canvasImage(previousName),canvasImage(sceneReferenceName(scene)))
   notify.success(previousKey ? '已保存场景' : '已添加场景')
   return true
 }
@@ -3112,6 +3257,16 @@ function updateCharacterMaterial(oldName: string, nextName: string, appearanceDe
     return
   }
 
+  if (desktop) {
+    canvas.rename(canvasAudio(oldName),canvasAudio(nextName))
+    for (const previous of outfitOptions(characterAsset)) {
+      if (materialCharacterOutfitsDraft.value.length < 2 && characterAsset.outfits.length > 1 && previous !== characterAsset.outfits[0]) continue
+      const next = materialCharacterOutfitsDraft.value.length < 2
+        ? { note: materialCharacterNoteDraft.value }
+        : materialCharacterOutfitsDraft.value.find(o=>o.id===previous.id) ?? (previous.id === 'original' ? materialCharacterOutfitsDraft.value[0] : undefined)
+      if (next) canvas.rename(canvasImage(canvasOutfit(oldName,previous.note)),canvasImage(canvasOutfit(nextName,next.note)))
+    }
+  }
   characterAsset.name = nextName
   characterAsset.note = materialCharacterNoteDraft.value.trim()
   characterAsset.appearanceDescription = appearanceDescription.trim()
@@ -3470,7 +3625,7 @@ function shotReferenceOptions(shot: Shot) {
     }
     const divided = previousSourceIndex !== -1 && previousSourceIndex !== sourceIndex
     previousSourceIndex = sourceIndex
-    return [{ id: item.id, divided, selected: shot.usePositionReference && source.id === referenceEpisodeId && index === referenceIndex,
+    return [{ id: item.id, name: formatShotNumber(source, index), divided, selected: shot.usePositionReference && source.id === referenceEpisodeId && index === referenceIndex,
       label: `${formatShotNumber(source, index)}${uses ? ` · ${uses} 次` : ''}` }]
   }))
   return { options, canToggle }
@@ -4234,7 +4389,7 @@ function promptFor(shot: Shot, detailOnly = false) {
   return (detailOnly ? display.detail : display.full).value
 }
 
-function buildShotPrompt(shot: Shot, detailOnly: boolean, timing: ShotTiming) {
+function buildShotPrompt(shot: Shot, detailOnly: boolean, timing: ShotTiming, canvasMode = false) {
   const group = state.episodeGroups.find((item) => item.id === episodeForShot(shot).groupId)
   const profileId = group?.promptProfileId ?? state.globalConfig.prompt.activeProfileId
   const args = [
@@ -4245,11 +4400,11 @@ function buildShotPrompt(shot: Shot, detailOnly: boolean, timing: ShotTiming) {
   ] as const
   const characters = assetsFor(state, episodeForShot(shot))
   const referenceName = formatShotReference(episodeForShot(shot), shotIndex(shot), state.episodes)
-  const referenceMode = group?.referenceMode ?? state.globalConfig.prompt.referenceMode
+  const referenceMode = canvasMode ? 'detailed' : group?.referenceMode ?? state.globalConfig.prompt.referenceMode
   const appearanceReferencePrefix = `${parseEpisodeNumber(episodeForShot(shot).title)}-${normalizeShotUnitNumber(shot.unitNumber)}`
   const text = detailOnly
     ? composeShotDetail(...args, characters, referenceName, referenceMode, timing)
-    : composePrompt(...args, characters, referenceName, referenceMode, appearanceReferencePrefix, episodeForShot(shot).id, unitCharactersFor(episodeForShot(shot), shot), timing)
+    : composePrompt(...args, characters, referenceName, referenceMode, appearanceReferencePrefix, episodeForShot(shot).id, unitCharactersFor(episodeForShot(shot), shot), timing, canvasMode)
   return outputReplacer.value?.(text) ?? text
 }
 
@@ -4319,49 +4474,10 @@ function copySceneReference(shot: Shot, scene: SceneConfig) {
   return copyReference(reference, 'scene:' + shot.id + scene.id)
 }
 
-function isBlankShotCopyTarget(target: EventTarget | null) {
-  if (!(target instanceof HTMLElement)) {
-    return false
-  }
-
-  if (isEditableShortcutTarget(target)) {
-    return false
-  }
-
-  return !target.closest([
-    'button',
-    'a',
-    'pre',
-    '.el-button',
-    '.el-input',
-    '.el-textarea',
-    '.el-select',
-    '.el-checkbox',
-    '.el-tag',
-    '.cell-title',
-    '.config-line',
-    '.empty-note',
-    '.shot-text-editor',
-    '.script-inline-stats',
-    '.shot-index-area',
-  ].join(','))
-}
-
-function copyPromptFromShotBlank(event: MouseEvent, shot: Shot) {
-  if (!isBlankShotCopyTarget(event.target)) {
-    return
-  }
-
-  event.preventDefault()
-  const duration = Math.max(4, Math.ceil(shotDisplay(shot).timing.value.totalTenths / 10))
-  const text = `---\ntitle:${shotCopyLabel(shot)}\nduration:${duration}\n---\n${promptFor(shot)}`
-  void copyPrompt(shot, text)
-}
-
-async function copyPrompt(shot: Shot, text = promptFor(shot)) {
+async function copyPrompt(shot: Shot) {
   const missing = missingEnglish(shot)
   if (missing) return notify.warning(`还有 ${missing} 条译文未填写`)
-  const copied = await copyText(text)
+  const copied = await copyText(promptFor(shot))
 
   if (copied) {
     const status = promptPreviewStatus(shot)
@@ -4371,6 +4487,7 @@ async function copyPrompt(shot: Shot, text = promptFor(shot)) {
       notify.warning(`${message}\n\n${status.message}`)
     } else {
       flash('prompt:' + shot.id)
+      notify.success(message)
     }
 
     return
@@ -4386,7 +4503,7 @@ function setShotEditorRef(shotId: string, editor: unknown) {
 }
 
 function shotCopyButtonLabel(shot: Shot) {
-  return shotEditorRefs.get(shot.id)?.hasSelection ? '复制所选源码' : '复制整段源码'
+  return shotEditorRefs.get(shot.id)?.hasSelection ? '复制所选纯文本' : '复制整段源码'
 }
 
 async function copyShotDetail(shot: Shot, plain = false) {
@@ -4549,8 +4666,24 @@ async function importBackup(event: Event) {
   if (!importMode) return
 
   try {
-    const candidate: AppState = JSON.parse(JSON.stringify(state))
-    const importedCount = applyImportBatches([batch], importMode, candidate)
+    const incoming = normalizeAppState({
+      version: state.version, shotViewMode: state.shotViewMode,
+      globalConfig: batch.globalConfig ?? state.globalConfig,
+      episodeGroups: batch.groups, episodes: batch.episodes, pointInvoices: batch.pointInvoices,
+    }, state.globalConfig, { settings: false, oldShots: new Set(batch.rebuildShots ? batch.episodes.map(ep => ep.id) : []) })
+    const candidate: AppState = importMode === 'replace' ? incoming : JSON.parse(JSON.stringify(state))
+    if (importMode === 'merge') {
+      if (batch.globalConfig) candidate.globalConfig = mergeGlobalConfigs(candidate.globalConfig, incoming.globalConfig)
+      for (const group of incoming.episodeGroups)
+        group.promptProfileId = mapPromptProfileId(group.promptProfileId, incoming.globalConfig, candidate.globalConfig)
+      if (!await reconcileProjects(candidate, new Map(), resolveProject, incoming)) return
+      candidate.pointInvoices = mergePointInvoices(candidate.pointInvoices,
+        remapPointInvoices(incoming.pointInvoices, new Map(candidate.episodes.map(ep => [ep.id, ep.id]))),
+        new Set(candidate.episodes.map(ep => ep.id)))
+    } else {
+      const sources = new Map(candidate.episodeGroups.map(group => [group.id, '备份']))
+      if (!await reconcileProjects(candidate, sources, resolveProject)) return
+    }
     const scopes = new Set<string>()
     for (const episode of candidate.episodes) {
       const scope = episode.groupId ?? episode.id
@@ -4561,7 +4694,7 @@ async function importBackup(event: Event) {
     }
     await replaceState(candidate)
     if (!activeEpisode.value) returnToLibrary()
-    notify.success(importedCount ? `已从备份导入 ${importedCount} 集` : '已导入备份')
+    notify.success('已导入备份')
   } catch (error) {
     notify.error(`备份导入失败：${error instanceof Error ? error.message : '无法保存备份数据'}`)
   }
@@ -4582,223 +4715,55 @@ function parseImportPayload(value: unknown): ImportBatch {
     throw new Error('invalid episode')
   }
 
+  const groups = payload.episodeGroups ?? []
+  if (!Array.isArray(groups) || groups.some(group => !group?.id || typeof group.title !== 'string')
+    || new Set(groups.map(group => group.id)).size !== groups.length
+    || new Set(episodes.map(ep => ep.id)).size !== episodes.length) throw new Error('项目或单集标识无效')
+
   return {
-    groups: payload.episodeGroups,
+    groups,
     episodes,
     globalConfig,
-    pointInvoices: normalizePointInvoices(payload.pointInvoices),
+    pointInvoices: payload.pointInvoices ?? [],
     rebuildShots: storedVersion < SHOT_DOCUMENT_VERSION,
   }
 }
 
-function groupImportKey(group: EpisodeGroup) {
-  return group.id.startsWith(LEGACY_EPISODE_PROJECT_PREFIX) ? group.id : JSON.stringify([group.title, group.archived])
+const hasDuplicateProjects = computed(() => new Set(state.episodeGroups.map(group => group.title.trim())).size < state.episodeGroups.length)
+
+async function resolveProject(first: ProjectCopy, second: ProjectCopy) {
+  const choice = ref<ProjectChoice>('both')
+  const describe = ({ group, episodes, source }: ProjectCopy) =>
+    `${source}《${group.title}》${episodes.length} 集 · ${episodes.reduce((n, ep) => n + ep.shots.length, 0)} 条分镜 · ID …${group.id.slice(-6)}`
+  try {
+    await ElMessageBox({
+      title: '项目内容不同', showCancelButton: true, cancelButtonText: '取消操作', confirmButtonText: '确认',
+      message: () => h('div', [
+        h('p', '① ' + describe(first)), h('p', '② ' + describe(second)),
+        h('p', '选择一份将舍弃另一份的项目内容。'),
+        h(ElRadioGroup, { modelValue: choice.value, 'onUpdate:modelValue': value => { choice.value = value as ProjectChoice } },
+          () => ['保留①', '保留②', '两份都保留'].map((label, i) =>
+            h(ElRadioButton, { value: ['first','second','both'][i], label }))),
+      ]),
+    })
+    return choice.value
+  } catch { return null }
 }
 
-function applyImportBatches(batches: ImportBatch[], importMode: ImportMode, state: AppState) {
-  applyImportedGlobalConfigs(batches, importMode, state)
-
-  if (importMode === 'replace') {
-    state.episodeGroups = []
-    state.episodes = []
-    state.pointInvoices = []
-    state.activeEpisodeId = ''
-  }
-
-  const preparedBatches = batches.map((batch) => {
-    const sourceConfig = batch.globalConfig ?? state.globalConfig
-    const importedGroups = normalizeImportedEpisodeGroups(
-      batch.groups,
-      sourceConfig,
-      state.globalConfig,
-    )
-    const groupIdMap = new Map(importedGroups.map((group) => [group.sourceId, group.group.id]))
-    const importedEpisodes = batch.episodes.map((episode) => {
-      const group = importedGroups.find(item => item.sourceId === episode.groupId)?.group
-      return normalizeImportedEpisode(episode, groupIdMap, batch.rebuildShots, group?.characters ?? normalizeCharacterAssets(episode.characters))
-    })
-    const episodeIds = new Map(batch.episodes.map((episode, index) => [episode.id, importedEpisodes[index].id]))
-    for (const group of importedGroups) remapPreparation(group.group.preparation, episodeIds, importedEpisodes)
-    for (const episode of importedEpisodes) remapPreparation(episode.preparation, episodeIds, importedEpisodes)
-    for (const episode of importedEpisodes) for (const shot of episode.shots) for (const detail of shotDetails(shot)) {
-      if (detail.referenceEpisodeId) {
-        detail.referenceEpisodeId = episodeIds.get(detail.referenceEpisodeId) ?? null
-        if (!detail.referenceEpisodeId) detail.referenceShotNumber = null
-      }
-    }
-    reconcileShotReferences(importedEpisodes)
-    const unitMaps = new Map(batch.episodes.map((episode, index) => [episode.id, new Map([...(episode.units ?? []).map(unit => [unit.unitNumber, unit.unitNumber] as const), ...episode.shots.map((shot, shotIndex) => [normalizeShotUnitNumber(shot.unitNumber), importedEpisodes[index].shots[shotIndex].unitNumber] as const)])]))
-    for (const asset of [...importedGroups.flatMap(item => item.group.characters ?? []), ...importedEpisodes.flatMap(item => item.characters)]) {
-      mapCharacterUnitReferences(asset, units => units.filter(unit => unitMaps.get(unit.episodeId)?.has(unit.unitNumber)).map(unit => ({ episodeId: episodeIds.get(unit.episodeId)!, unitNumber: unitMaps.get(unit.episodeId)!.get(unit.unitNumber)! })))
-    }
-    importedEpisodes.forEach((episode, index) => {
-      if (episode.groupId) return
-      const group = promoteEpisodeToProject(episode, sourceConfig.prompt, batch.episodes[index].id)
-      group.promptProfileId = mapPromptProfileId(group.promptProfileId, sourceConfig, state.globalConfig)
-      importedGroups.push({ sourceId: group.id, group })
-    })
-    const importedState = { ...state, episodeGroups: importedGroups.map(item => item.group), episodes: importedEpisodes }
-    initializeProjectScopes(importedState)
-    return { batch, importedGroups, importedEpisodes }
-  })
-  // Compare contacts using the final group membership, before any imported value is cleared.
-  const mergedGroupIds = new Map<string, string>()
-  state.episodeGroups.forEach((group) => {
-    const key = groupImportKey(group)
-    if (!mergedGroupIds.has(key)) mergedGroupIds.set(key, group.id)
-  })
-  const contactEpisodes = state.episodes.map(({ id, groupId, title }) => ({ id, groupId, title }))
-  preparedBatches.forEach(({ importedGroups, importedEpisodes }) => {
-    const groupIdMap = new Map(importedGroups.map(({ group }) => {
-      const key = groupImportKey(group)
-      const targetId = importMode === 'merge' ? mergedGroupIds.get(key) ?? group.id : group.id
-      mergedGroupIds.set(key, targetId)
-      return [group.id, targetId]
-    }))
-    contactEpisodes.push(...importedEpisodes.map(({ id, groupId, title }) => ({
-      id, title, groupId: groupId ? groupIdMap.get(groupId) ?? groupId : null,
-    })))
-  })
-  const editableContactIds = contactEditableEpisodeIds(contactEpisodes)
-  let importedCount = 0
-  const existingEpisodeSignatures = new Map(state.episodes.map((episode) => [episodeImportSignature(episode, state.episodeGroups, editableContactIds, state.episodes), episode.id]))
-
-  preparedBatches.forEach(({ batch, importedGroups, importedEpisodes }) => {
-    const episodeIdMap = new Map<string, string>()
-    const episodesToImport = importedEpisodes.filter((episode, index) => {
-      const signature = episodeImportSignature(episode, importedGroups.map((item) => item.group), editableContactIds, importedEpisodes)
-      const existingId = importMode === 'merge' ? existingEpisodeSignatures.get(signature) : undefined
-      episodeIdMap.set(batch.episodes[index].id, existingId ?? episode.id)
-      if (existingId) {
-        const existing = state.episodes.find(item => item.id === existingId)
-        if (existing) existing.confirmedMaterialReferences = [...new Set([...existing.confirmedMaterialReferences, ...episode.confirmedMaterialReferences])]
-        return false
-      }
-      existingEpisodeSignatures.set(signature, episode.id)
-      return true
-    })
-    const resolvedIds = new Map(importedEpisodes.map((episode, index) => [episode.id, episodeIdMap.get(batch.episodes[index].id)!]))
-    for (const group of importedGroups) remapPreparation(group.group.preparation, resolvedIds, [...state.episodes, ...importedEpisodes])
-    for (const episode of importedEpisodes) remapPreparation(episode.preparation, resolvedIds, [...state.episodes, ...importedEpisodes])
-    for (const episode of episodesToImport) for (const shot of episode.shots) for (const detail of shotDetails(shot)) {
-      if (detail.referenceEpisodeId) detail.referenceEpisodeId = resolvedIds.get(detail.referenceEpisodeId)!
-    }
-    for (const asset of [...importedGroups.flatMap(item => item.group.characters ?? []), ...importedEpisodes.flatMap(item => item.characters)]) {
-      mapCharacterUnitReferences(asset, units => units.map(unit => ({ ...unit, episodeId: resolvedIds.get(unit.episodeId)! })))
-    }
-    const usedGroupIds = new Set(episodesToImport.map((episode) => episode.groupId).filter((id): id is string => Boolean(id)))
-
-    importedGroups
-      .filter(({ group }) => usedGroupIds.has(group.id) || !importedEpisodes.some(episode => episode.groupId === group.id)
-        || (importMode === 'merge' && state.episodeGroups.some(item => groupImportKey(item) === groupImportKey(group))))
-      .forEach(({ group }) => {
-        const sameTitleGroup = importMode === 'merge' ? state.episodeGroups.find(item => groupImportKey(item) === groupImportKey(group)) : null
-
-        if (sameTitleGroup) {
-          sameTitleGroup.translations = { ...group.translations, ...sameTitleGroup.translations }
-          const localTerms = new Set(sameTitleGroup.outputReplacementRules.map(rule => rule.forbidden))
-          sameTitleGroup.outputReplacementRules.push(...group.outputReplacementRules.filter(rule => !localTerms.has(rule.forbidden)))
-          if (sameTitleGroup.characters === null) {
-            const owner = state.episodes.find(episode => episode.groupId === sameTitleGroup.id)
-            if (owner) initializeSharedCharacters(state, owner)
-            else sameTitleGroup.characters = []
-          }
-          sameTitleGroup.confirmedMaterialReferences = [...new Set([...sameTitleGroup.confirmedMaterialReferences, ...group.confirmedMaterialReferences])]
-          if (sameTitleGroup.characters !== null) {
-            for (const asset of group.characters ?? []) {
-              const existing = sameTitleGroup.characters.find(item => item.name === asset.name)
-              if (!existing) {
-                if (asset.isNarrator && sameTitleGroup.characters.some(item => item.isNarrator)) delete asset.isNarrator
-                sameTitleGroup.characters.push(asset)
-              } else {
-                if (asset.availableUnits !== null) {
-                  const units = existing.availableUnits ?? []
-                  existing.availableUnits = [...units, ...asset.availableUnits.filter(unit => !units.some(item => item.episodeId === unit.episodeId && item.unitNumber === unit.unitNumber))]
-                }
-                if (existing.outfits.length > 1 && asset.outfits.length > 1) asset.outfits.forEach(outfit => {
-                  const match = existing.outfits.find(item => item.note === outfit.note)
-                  if (match) match.units.push(...outfit.units.filter(unit => !match.units.some(item => item.episodeId === unit.episodeId && item.unitNumber === unit.unitNumber)))
-                  else existing.outfits.push(outfit)
-                })
-              }
-            }
-            for (const episode of episodesToImport.filter(ep => ep.groupId === group.id)) rebindUnitCharacters(episode.units, episode.shots, group.characters ?? [], sameTitleGroup.characters)
-          }
-          if (!sameTitleGroup.preparation && group.preparation) {
-            sameTitleGroup.preparation = group.preparation
-            const target = group.preparation.characters.map(asset => {
-              const local = sameTitleGroup.characters?.find(item => item.name === asset.name)
-              if (!local) {
-                if (asset.isNarrator && sameTitleGroup.characters?.some(item => item.isNarrator)) delete asset.isNarrator
-                return asset
-              }
-              const available = local.availableUnits ?? []
-              return { ...asset, id: local.id, isMain: local.isMain, isNarrator: local.isNarrator, isEnsemble: local.isEnsemble,
-                availableUnits: asset.availableUnits === null ? local.availableUnits : [...available, ...asset.availableUnits.filter(unit => !available.some(item => item.episodeId === unit.episodeId && item.unitNumber === unit.unitNumber))],
-                outfits: asset.outfits.map(outfit => {
-                const existing = local.outfits.find(item => item.note === outfit.note)
-                const units = existing?.units ?? []
-                return { ...outfit, id: existing?.id ?? outfit.id, units: [...units, ...outfit.units.filter(unit => !units.some(item => item.episodeId === unit.episodeId && item.unitNumber === unit.unitNumber))] }
-              }) }
-            })
-            target.push(...(sameTitleGroup.characters ?? []).filter(asset => !target.some(item => item.name === asset.name)))
-            const selectedName = group.preparation.characters.find(asset => asset.id === group.preparation!.selectedCharacterId)?.name
-            for (const ep of group.preparation.episodes) rebindUnitCharacters(ep.units, ep.units.flatMap(unit => unit.shots), group.preparation.characters, target)
-            group.preparation.selectedCharacterId = target.find(asset => asset.name === selectedName)?.id ?? null
-            group.preparation.characters = JSON.parse(JSON.stringify(target))
-          }
-          episodesToImport.forEach((episode) => {
-            if (episode.groupId === group.id) {
-              episode.groupId = sameTitleGroup.id
-            }
-          })
-          return
-        }
-
-        state.episodeGroups.push(group)
-      })
-
-    episodesToImport.forEach((episode) => {
-      state.episodes.push(episode)
-      state.activeEpisodeId = episode.id
-      importedCount += 1
-    })
-    state.pointInvoices = mergePointInvoices(state.pointInvoices, remapPointInvoices(batch.pointInvoices, episodeIdMap), new Set(state.episodes.map((episode) => episode.id)))
-  })
-
-  initializeProjectScopes(state)
-  reconcileShotReferences(state.episodes)
-  pruneCharacterScopes(state)
-  clearInteriorEpisodeContacts(state.episodes)
-  clearInteriorSplitEpisodeNumbers(state.episodes)
-  return importedCount
-}
-
-function applyImportedGlobalConfigs(
-  batches: Array<{ globalConfig: GlobalConfig | null }>,
-  importMode: ImportMode,
-  state: AppState,
-) {
-  const importedConfigs = batches.map((batch) => batch.globalConfig).filter((config): config is GlobalConfig => Boolean(config))
-
-  if (!importedConfigs.length) {
-    return
-  }
-
-  if (importMode === 'replace') {
-    state.globalConfig = cloneGlobalConfig(importedConfigs[importedConfigs.length - 1])
-    return
-  }
-
-  state.globalConfig = importedConfigs.reduce(
-    (current, imported) => mergeGlobalConfigs(current, imported),
-    cloneGlobalConfig(state.globalConfig),
-  )
+async function deduplicateProjects() {
+  const next: AppState = JSON.parse(JSON.stringify(state))
+  if (!await reconcileProjects(next, new Map(), resolveProject)) return
+  const removed = state.episodeGroups.length - next.episodeGroups.length
+  if (!removed) return notify.info('已保留所有项目')
+  try {
+    await replaceState(next)
+    notify.success(`已合并 ${removed} 个重复项目`)
+  } catch (error) { notify.error((error as Error).message) }
 }
 
 async function selectImportMode(): Promise<ImportMode | null> {
   try {
-    await ElMessageBox.confirm('「全部替换」会用备份替换当前项目、集数、全局设置和积分记录。「新旧合并」会保留现有数据，并跳过相同的集数。', '选择导入方式', {
+    await ElMessageBox.confirm('「全部替换」会用备份替换当前项目、集数、全局设置和积分记录。「新旧合并」会按项目 ID 和名称去重，内容不同时可选择保留哪一份。', '选择导入方式', {
       type: 'warning',
       confirmButtonText: '全部替换',
       cancelButtonText: '新旧合并',
@@ -4810,203 +4775,4 @@ async function selectImportMode(): Promise<ImportMode | null> {
   }
 }
 
-function episodeComparableSignature(episode: Episode, contactPerson: string, splitEpisodeNumber: number | null, assets: CharacterAsset[], episodes: Episode[]) {
-  return JSON.stringify({
-    title: episode.title,
-    showPreviousEpisodeUnit: episode.showPreviousEpisodeUnit,
-    showNextEpisodeUnit: episode.showNextEpisodeUnit,
-    characters: assets.map(({ name, note, appearanceDescription, appearanceDescriptionEnabled, voiceDescription, voiceDescriptionEnabled, isEnsemble, isMain, isNarrator, availableUnits, outfits }) => ({
-      name, note, appearanceDescription, appearanceDescriptionEnabled, voiceDescription, voiceDescriptionEnabled, isEnsemble, isMain, isNarrator,
-      availableUnits: availableUnits?.filter(unit => unit.episodeId === episode.id).map(unit => unit.unitNumber).sort((a, b) => a - b) ?? null,
-      outfits: outfits.map(outfit => ({ note: outfit.note, appearanceDescription: outfit.appearanceDescription, appearanceDescriptionEnabled: outfit.appearanceDescriptionEnabled, units: outfit.units.filter(unit => unit.episodeId === episode.id).map(unit => unit.unitNumber).sort((a, b) => a - b) })),
-    })),
-    contactPerson,
-    splitEpisodeNumber,
-    scenes: episode.scenes,
-    props: episode.props,
-    productionData: episode.productionData,
-    scriptText: episode.scriptText,
-    splitScriptText: episode.splitScriptText,
-    englishDialogueOutput: episode.englishDialogueOutput,
-    extractedDialogueText: episode.extractedDialogueText,
-    units: episode.units.map(unit => ({ unitNumber: unit.unitNumber, initialNumber: unit.initialNumber, sourceHeading: unit.sourceHeading, scriptText: unit.scriptText, scenes: unit.scenes, defaultSceneKey: unit.defaultSceneKey, characters: unit.characters.map(c => ({ name: assets.find(asset => asset.id === c.characterId)?.name ?? '', voiceOnly: c.voiceOnly, outfit: c.outfitId === 'original' ? 'original' : assets.flatMap(asset => asset.outfits).find(outfit => outfit.id === c.outfitId)?.note ?? null })) })),
-    preparation: episode.preparation,
-    shots: episode.shots.map((shot) => ({
-      remark: shot.remark,
-      unitNumber: normalizeShotUnitNumber(shot.unitNumber),
-      details: shotDetails(shot).map((detail) => ({
-        referenceShotNumber: detail.referenceShotNumber,
-        referenceEpisodeNumber: detail.referenceEpisodeId ? parseEpisodeNumber(episodes.find(item => item.id === detail.referenceEpisodeId)!.title) : null,
-        scenes: detail.scenes.map(({ name, time, space, statusText }) => ({ name, time, space, statusText: statusText ?? '' })),
-        usePositionReference: detail.usePositionReference,
-        useReverseAngle: detail.useReverseAngle,
-        characters: detail.characters.map((character) => ({
-          name: character.name,
-          outfit: character.outfitId === 'original' ? 'original' : assets.flatMap(asset => asset.outfits).find(outfit => outfit.id === character.outfitId)?.note ?? null,
-          voiceOnly: character.voiceOnly === true,
-          includeVoice: character.includeVoice,
-          includeAppearance: character.includeAppearance,
-          statusText: character.statusText ?? '',
-        })),
-        content: JSON.stringify(detail.content, (key, value) => key === 'voiceCharacterId'
-          ? assets.find(asset => asset.id === value)?.name : value),
-        durationLimitSeconds: detail.durationLimitSeconds,
-        showOutputSeconds: detail.showOutputSeconds !== false,
-      })),
-      status: shot.status,
-      review: normalizePromptReview(shot.review),
-    })),
-  })
-}
-
-function episodeImportSignature(episode: Episode, groups: EpisodeGroup[], editableContactIds: Set<string>, episodes: Episode[]) {
-  const group = groups.find((item) => item.id === episode.groupId)
-  const contactPerson = editableContactIds.has(episode.id) ? episode.contactPerson : ''
-  const splitEpisodeNumber = editableContactIds.has(episode.id) ? episode.splitEpisodeNumber : null
-  return JSON.stringify([group ? groupImportKey(group) : null, episodeComparableSignature(episode, contactPerson, splitEpisodeNumber, group?.characters ?? episode.characters, episodes)])
-}
-
-function normalizeImportedShotScene(scene: unknown, assets: SceneAsset[]): SceneConfig | null {
-  if (!scene || typeof scene !== 'object') {
-    return null
-  }
-
-  const value = scene as Partial<SceneConfig>
-  const name = typeof value.name === 'string' ? value.name.trim() : ''
-  const statusText = typeof value.statusText === 'string' ? value.statusText : ''
-
-  if (!name) {
-    return null
-  }
-
-  const asset = assets.find((item) => item.name === name && (value.time == null || item.time === value.time))
-
-  return createSceneConfig(
-    name,
-    value.time ?? asset?.time ?? '白天',
-    value.space === '无' || value.space === '室外' || value.space === '室内'
-      ? value.space
-      : asset?.space ?? '室内',
-    statusText,
-  )
-}
-
-function normalizeImportedShotScenes(scenes: unknown, assets: SceneAsset[]): SceneConfig[] {
-  if (!Array.isArray(scenes)) {
-    return [createSceneConfig()]
-  }
-
-  const normalized = scenes
-    .map((scene) => normalizeImportedShotScene(scene, assets))
-    .filter((scene): scene is SceneConfig => Boolean(scene))
-
-  return normalizeShotSceneSelection(normalized)
-}
-
-function normalizeImportedEpisodeGroups(
-  groups: unknown,
-  sourceConfig: GlobalConfig,
-  targetConfig: GlobalConfig,
-): Array<{ sourceId: string; group: EpisodeGroup }> {
-  if (!Array.isArray(groups)) {
-    return []
-  }
-
-  return groups
-    .map((group, index) => {
-      if (!group || typeof group !== 'object') {
-        return null
-      }
-
-      const value = group as Partial<EpisodeGroup>
-      const sourceId = typeof value.id === 'string' ? value.id : ''
-      const title = typeof value.title === 'string' && value.title.trim() ? value.title.trim() : `导入项目 ${index + 1}`
-
-      if (!sourceId) {
-        return null
-      }
-
-      return {
-        sourceId,
-        group: {
-          preparation: normalizePreparation(value.preparation),
-          id: sourceId.startsWith(LEGACY_EPISODE_PROJECT_PREFIX) ? sourceId : createId('group'),
-          characters: value.characters === null || value.characters === undefined ? null : normalizeCharacterAssets(value.characters),
-          confirmedMaterialReferences: normalizeMaterialConfirmations(value.confirmedMaterialReferences),
-          title,
-          starred: Boolean(value.starred),
-          fullName: typeof value.fullName === 'string' ? value.fullName : '',
-          archived: Boolean(value.archived),
-          results: normalizeGroupResults(value.results),
-          dialogueLanguage: value.dialogueLanguage === 'en' ? 'en' as const : 'zh' as const,
-          translations: normalizeTranslations(value.translations),
-          outputReplacementRules: normalizeDialogueReplacementRules(value.outputReplacementRules),
-          colorGrading: value.colorGrading === true,
-          filter: value.filter === true,
-          referenceMode: normalizeReferenceMode(value.referenceMode),
-          promptProfileId: mapPromptProfileId(value.promptProfileId, sourceConfig, targetConfig),
-        },
-      }
-    })
-    .filter((group): group is { sourceId: string; group: EpisodeGroup } => Boolean(group))
-}
-
-function normalizeImportedEpisode(episode: Episode, groupIdMap: Map<string, string>, rebuildShots: boolean, timingAssets: CharacterAsset[]): Episode {
-  const scenes = normalizeSceneAssets(episode.scenes)
-  if (rebuildShots) rebuildEpisodeFromScript(episode, timingAssets)
-  const shots = episode.shots
-  const groupId = typeof episode.groupId === 'string' ? groupIdMap.get(episode.groupId) ?? null : null
-  const normalizedShots = shots.map((shot) => {
-    const normalized = stripLegacyShotConnections({
-      ...createShot(),
-      ...shot,
-      id: createId('shot'),
-      detailVersions: shot.detailVersions,
-      remark: typeof shot.remark === 'string' ? shot.remark : '',
-      unitNumber: normalizeShotUnitNumber(shot.unitNumber),
-      pendingDetection: null,
-      autoSyncNotice: null,
-      undoCharacters: null,
-      review: normalizePromptReview(shot.review),
-    })
-    normalizeShotDetails(normalized, detail => {
-      detail.referenceShotNumber ??= null
-      detail.referenceEpisodeId = typeof detail.referenceEpisodeId === 'string' ? detail.referenceEpisodeId : null
-      detail.usePositionReference = detail.usePositionReference === true
-      detail.useReverseAngle = false
-      detail.scenes = normalizeImportedShotScenes(detail.scenes, scenes)
-      detail.characters = Array.isArray(detail.characters)
-        ? detail.characters.map(character => ({ ...character, id: createId('character') })) : []
-    })
-    return normalized
-  })
-  if (!episode.units?.length) remapSceneUnitNumbers(scenes, compactShotUnitNumbers(normalizedShots))
-
-  const normalized = {
-    ...episode,
-    id: createId('episode'),
-    title: episode.title || '导入单集',
-    showPreviousEpisodeUnit: episode.showPreviousEpisodeUnit === true,
-    showNextEpisodeUnit: episode.showNextEpisodeUnit === true,
-    groupId,
-    starred: Boolean(episode.starred),
-    characters: normalizeCharacterAssets(episode.characters),
-    confirmedMaterialReferences: normalizeMaterialConfirmations(episode.confirmedMaterialReferences),
-    contactPerson: typeof episode.contactPerson === 'string' ? episode.contactPerson.trim() : '',
-    splitEpisodeNumber: normalizeSplitEpisodeNumber(episode.splitEpisodeNumber),
-    scenes,
-    props: episode.props ?? [],
-    productionData: normalizeEpisodeProductionData(episode.productionData),
-    scriptText: typeof episode.scriptText === 'string' ? episode.scriptText : '',
-    splitScriptText: normalizeSplitScriptText(episode.splitScriptText, normalizedShots),
-    englishDialogueOutput: episode.englishDialogueOutput,
-    extractedDialogueText: typeof episode.extractedDialogueText === 'string' ? episode.extractedDialogueText : null,
-    shots: normalizedShots,
-  }
-  normalized.preparation = normalizePreparation(episode.preparation)
-  normalized.units = normalizeEpisodeUnits(episode.units, normalized, normalizeCharacterAssets(episode.characters))
-  normalized.units.forEach(unit => { unit.id = createId('unit') })
-  normalized.shots.forEach(shot => { shot.unitId = normalized.units.find(unit => unit.unitNumber === shot.unitNumber)?.id ?? null })
-  return normalized
-}
 </script>

@@ -239,6 +239,10 @@
           "type": "string",
           "const": "dialogue"
         },
+        "translationId": {
+          "type": "string",
+          "minLength": 1
+        },
         "content": {
           "minItems": 1,
           "type": "array",

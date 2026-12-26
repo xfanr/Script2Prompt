@@ -6,7 +6,7 @@ import { createCharacterConfig } from './defaults'
 import { activePromptProfile } from './config'
 import { parseShotComments } from './firstFrame'
 import { protectLiteralShotReferences, restoreLiteralShotReferences } from './shotBlocks'
-import { annotateShotTiming, outputShotTiming, shotTimingLabel, type ShotTiming } from './precisionTiming'
+import { annotateShotTiming, integerOutputTiming, outputShotTiming, shotTimingLabel, type ShotTiming } from './precisionTiming'
 import type {
   CharacterConfig,
   CharacterAsset,
@@ -150,6 +150,7 @@ export function composeShotDetail(
   referenceName?: string,
   referenceMode: ReferenceMode = globalConfig.prompt.referenceMode,
   timing?: ShotTiming,
+  preserveLiterals = false,
 ) {
   const profile = activePromptProfile(globalConfig, promptProfileId)
   const names = referenceMode === 'basic'
@@ -168,7 +169,7 @@ export function composeShotDetail(
   const view = projectDocument(shot.content)
   const protectedText = protectLiteralShotReferences(view.text, view.inlineBlocks, true)
   const precise = shot.showOutputSeconds !== false
-  const { rows, bodyStart, firstFrame: frameTiming } = timing ?? outputShotTiming(shot, view)
+  const { rows, bodyStart, firstFrame: frameTiming } = integerOutputTiming(timing ?? outputShotTiming(shot, view))
   const { ranges } = parseShotComments(protectedText)
   const crossingComment = ranges.find(range => range.start < bodyStart && bodyStart < range.end)
   const voiceCandidates = buildCharacterMatchCandidates(names)
@@ -191,7 +192,8 @@ export function composeShotDetail(
     const frameContent = frame ? formatPromptReferences(formatDetail(frame)) : `[${firstFrameSceneReference(shot, referenceName) ?? '场景.png'}] `
     firstFrame = `${shotTimingLabel({ ...frameTiming, camera: { scale: '远景' } }, precise)}\n${frameContent}`
   }
-  return restoreLiteralShotReferences([firstFrame, formatPromptReferences(body)].filter(Boolean).join('\n\n'))
+  const detail = [firstFrame, formatPromptReferences(body)].filter(Boolean).join('\n\n')
+  return (preserveLiterals ? detail : restoreLiteralShotReferences(detail))
     .replace(/\uE003(\d+)\uE004/g, (placeholder, index) => labels[Number(index)] ?? placeholder)
 }
 
@@ -207,6 +209,7 @@ export function composePrompt(
   episodeId = '',
   unitCharacters: UnitCharacter[] = [],
   timing?: ShotTiming,
+  preserveLiterals = false,
 ) {
   const profile = activePromptProfile(globalConfig, promptProfileId)
   const characterCount = shot.characters.filter((character) => character.name.trim()).length
@@ -224,7 +227,7 @@ export function composePrompt(
 
   return [
     ...sections.map(([title, content]) => `${title}\n${formatPromptReferences(content)}`),
-    `三、分镜详情\n${composeShotDetail(globalConfig, shot, promptProfileId, estimatedSeconds, characterAssets, referenceName, referenceMode, timing)}`,
+    `三、分镜详情\n${composeShotDetail(globalConfig, shot, promptProfileId, estimatedSeconds, characterAssets, referenceName, referenceMode, timing, preserveLiterals)}`,
   ].join('\n\n')
 }
 

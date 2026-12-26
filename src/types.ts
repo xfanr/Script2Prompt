@@ -307,6 +307,7 @@ export interface GroupResults {
 }
 
 export interface EpisodeGroup {
+  dreamina?: import('./canvasProject').CanvasProject
   dialogueLanguage: 'zh' | 'en'
   translations: Record<string, string>
   outputReplacementRules: DialogueReplacementRule[]
