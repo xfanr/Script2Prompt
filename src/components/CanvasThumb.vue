@@ -1,8 +1,9 @@
 <template>
   <div ref="root" class="canvas-thumb" @dragover.prevent @drop.stop.prevent="drop">
-    <el-popover placement="right" :width="item.type === 'audio' ? 320 : 260" :show-after="280" :persistent="false" @before-enter="visible = true">
+    <el-popover ref="popup" placement="right" :width="item.type === 'audio' ? 320 : 260" :show-after="280" :persistent="false" @before-enter="visible = true">
       <template #reference>
-        <div class="canvas-face" :class="{empty:!url && !link(item)}" @click.stop="item.edit ? item.edit() : picker = item">
+        <div class="canvas-face" :class="{empty:!url && !link(item)}" :aria-label="item.name" role="button" tabindex="0"
+          @click.stop="select" @keydown.enter.stop.prevent="select" @keydown.space.stop.prevent="select">
             <el-skeleton-item v-if="loading" variant="image" />
             <el-image v-else-if="url && item.type==='image'" :src="url" fit="cover">
               <template #placeholder><el-skeleton-item variant="image" /></template>
@@ -19,9 +20,9 @@
       </div>
     </el-popover>
 
-    <span class="canvas-caption" :title="item.name" @dblclick="copy">{{ item.name }}</span>
+    <span v-if="!compact" class="canvas-caption" :title="item.name" @dblclick="copy">{{ item.name }}</span>
     <CanvasHover v-if="voice" :item="voice" :delay="280">
-      <el-button class="canvas-voice" :type="unavailable(voice) ? 'danger' : 'default'" plain :icon="VoiceFilled"
+      <el-button class="canvas-voice" :type="!compact && unavailable(voice) ? 'danger' : 'default'" plain :icon="VoiceFilled"
         circle size="small" :aria-label="'预览音色 '+voice.name" />
     </CanvasHover>
     <i v-if="state(item)==='待更新'" class="canvas-dot warning" />
@@ -37,7 +38,13 @@ import { onMounted,onUnmounted,ref,watch,computed } from 'vue'
 import { AddIcon, WarningFilled, VoiceFilled } from '../icons'
 import { useCanvas, audio, desktop, report, type Material } from '../canvas'
 import { notify } from '../notification'
-const props=defineProps<{item:Material;label:string}>()
+const props=defineProps<{item:Material;label:string;compact?:boolean}>()
+const popup=ref<{hide:()=>void}>()
+function select(event:Event){
+  popup.value?.hide()
+  if(props.item.edit) props.item.edit(event.currentTarget as HTMLElement)
+  else picker.value=props.item
+}
 const {hashes,file,link,state,preview,picker,bind,unavailable,connected,nodes,previewSource,applyFile}=useCanvas()
 const loading=ref(false)
 const url=ref(''),view=ref(false),root=ref<HTMLElement>()

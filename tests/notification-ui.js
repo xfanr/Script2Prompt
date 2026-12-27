@@ -51,10 +51,10 @@ async page => {
   await shot.getByRole('button', { name: '复制完整提示词' }).click()
   await copiedSuccess.first().waitFor()
   await shot.locator('.shot-meta').dispatchEvent('dblclick')
-  await copiedSuccess.nth(1).waitFor()
-  check(await page.evaluate(() => window.copied.startsWith('---\n')), 'missing prompt header')
+  check(await copiedSuccess.count() === 1, 'double click copied a second prompt')
+  check(await page.evaluate(() => !window.copied.startsWith('---\n')), 'unexpected prompt header')
   await page.keyboard.press('Alt+1')
-  await copiedSuccess.nth(2).waitFor()
+  await copiedSuccess.nth(1).waitFor()
   await page.evaluate(() => {
     navigator.clipboard.writeText = async () => { throw Error('denied') }
     document.execCommand = () => false

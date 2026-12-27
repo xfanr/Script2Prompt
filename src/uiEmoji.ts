@@ -1,3 +1,4 @@
+import bulb from './assets/twemoji/1f4a1.svg?no-inline'
 import sunglasses from './assets/twemoji/1f60e.svg?no-inline'
 import smile from './assets/twemoji/1f642.svg?no-inline'
 import people from './assets/twemoji/1f465.svg?no-inline'
@@ -9,6 +10,7 @@ import filmFrames from './assets/twemoji/1f39e.svg?no-inline'
 import clapperboard from './assets/twemoji/1f3ac.svg?no-inline'
 
 export const uiEmojiSources = {
+  '💡': bulb,
   '😎': sunglasses,
   '🙂': smile,
   '👥': people,

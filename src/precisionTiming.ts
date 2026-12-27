@@ -2,8 +2,12 @@ import { documentSegments, projectDocument } from './shotDocument'
 import { FIRST_FRAME_SECONDS, firstFrameBodyStart, hasFirstFrame } from './firstFrame'
 import { englishTiming } from './englishTiming'
 import { analyzeDialogueTiming, dialogueCueNotes, type DialogueVoiceCue, type ResolvedTimingSegment } from './timing'
-import { SHOT_CAMERA_GROUPS, SHOT_DURATION_LIMITS } from './types'
+import { DIALOGUE_SPEECH_RATE_LABELS, type DialogueSpeechRate, SHOT_CAMERA_GROUPS, SHOT_DURATION_LIMITS } from './types'
 import type { ShotCameraSettings, ShotDetail, ShotDurationLimit, ShotTimingSegment } from './types'
+
+export const actionPresets = [0, 1, 1.5, 2, 2.5, 3, 4].map(value => ({ value, label: String(value) }))
+export const speechRateOptions = (Object.keys(DIALOGUE_SPEECH_RATE_LABELS) as DialogueSpeechRate[])
+  .map(value => ({ value, label: DIALOGUE_SPEECH_RATE_LABELS[value] }))
 
 export const FIRST_FRAME_TIMING = { startTenths: 0, tenths: FIRST_FRAME_SECONDS * 10 }
 
@@ -135,7 +139,7 @@ export function outputShotTiming(detail: Pick<ShotDetail, 'content' | 'durationL
   return { ...fitShotTiming(rows, firstFrame, detail.durationLimitSeconds), bodyStart, frameDialogues }
 }
 
-export type ShotTiming = ReturnType<typeof outputShotTiming>
+export type ShotTiming = ReturnType<typeof outputShotTiming> & { outputSeconds?: number }
 
 // Only prompt timestamps use whole seconds. Keep the editor and speech estimates in tenths.
 export function integerOutputTiming(timing: ShotTiming) {
@@ -143,7 +147,7 @@ export function integerOutputTiming(timing: ShotTiming) {
   const frameSeconds = firstFrame ? 1 : 0
   const weights = rows.map(row => row.requestedTenths)
   const sum = weights.reduce((a, b) => a + b, 0)
-  const budget = sum ? Math.max(4, Math.ceil(totalTenths / 10)) - frameSeconds : 0
+  const budget = sum ? (timing.outputSeconds ?? Math.max(4, Math.ceil(totalTenths / 10))) - frameSeconds : 0
   let remaining = weights.filter(Boolean).length
   const minimum = remaining <= budget ? 1 : 0
   let elapsed = 0

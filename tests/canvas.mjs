@@ -20,14 +20,14 @@ try {
     const files=['林晚.png','林晚.mp3','A.jpg','a.png'].map((name,i)=>({name,type:i===1?'audio':'image',id:String(i),url:name}))
     const nodes=new Map()
     const writes=[]
-    const model={model:'seedance_2.5',modes:[{name:'m2v',flags:[
+    const model={model:'seedance_2.5',displayName:'即梦 Seedance 2.5',modes:[{name:'m2v',flags:[
       {flag:'--duration',min:4,max:15},{flag:'--ratio',values:['9:16']},{flag:'--resolution',values:['720p']},
     ],references:{max:4,types:[{mediaType:'audio',max:1},{mediaType:'image',max:3}]}}]}
     window.s2pDesktop={async canvas(op,x){
       switch(op){
         case 'version': return 'test'
         case 'account': return {spaceId:'space'}
-        case 'models': return [model]
+        case 'models': return [{model:'vidu',displayName:'Vidu Q4',modes:[]},model,{...model,model:'seedance_2.6',displayName:'即梦 Seedance 2.6'}]
         case 'local': return {files,manual:[]}
         case 'hash': return 'hash'+x.id
         case 'nodes': return [...nodes.values()]
@@ -46,7 +46,7 @@ try {
         default: throw Error('unexpected command '+op)
       }
     }}
-    const {provideCanvas,image,audio,key,emptyCanvas,validateVideo}=await import('/src/canvas.ts')
+    const {provideCanvas,image,audio,key,emptyCanvas,validateVideo,durationValues}=await import('/src/canvas.ts')
     const project=ref({id:'test',dreamina:{...emptyCanvas(),projectId:'canvas',spaceId:'space'}})
     const shot={id:'shot-1',detailVersions:[{id:'a',detail:null}],content:[]}
     const plan={title:'1-1-1',duration:5,missing:0,prompt:'[林晚.png][林晚.mp3][林晚.png]\uE000字面量.png\uE001'}
@@ -58,6 +58,9 @@ try {
     app.mount(document.createElement('div'))
     await nextTick()
     await canvas.refreshAccount()
+    check(canvas.models.value.map(m=>m.model).join(',')==='seedance_2.6,seedance_2.5,vidu','model order')
+    check(durationValues({flags:[{flag:'--duration',values:['12','4','7']}]}).join(',')==='4,7,12','discrete duration')
+    check(durationValues({flags:[{flag:'--duration',min:5,max:10,step:2}]}).join(',')==='5,7,9','duration step')
     const refreshing = canvas.refresh()
     check(canvas.operation.value?.mode === 'refresh', 'refresh loading')
     await refreshing
@@ -66,9 +69,10 @@ try {
     check(canvas.state(image('A'))==='请选择文件','duplicate file')
     check(canvas.unavailable(image('林')),'no fuzzy match')
     check(canvas.file(audio('林晚')).id==='1','voice match')
+    const sync=async()=>{ await canvas.syncShot(shot,document.body,sync) }
     const prompt = plan.prompt
     plan.prompt += '[缺少的图.png]'
-    await canvas.batch([shot],'create')
+    await sync()
     check(canvas.missing.value?.items[0].name === '缺少的图' && !writes.length,'missing material dialog')
     plan.prompt = prompt
     const creating = canvas.missing.value.retry()
@@ -76,21 +80,21 @@ try {
     await creating
     check(!canvas.missing.value, "retry did not dismiss missing materials")
     check(writes[0].generation.prompt==='{{node:file0}}{{node:file1}}{{node:file0}}[字面量.png]','reference order')
-    await canvas.batch([shot],'update')
+    await sync()
     check(writes.length===1 && nodes.size===3,'duplicate sync')
     writes[0].generation.prompt='手动修改'
     plan.duration=6
-    const update=canvas.batch([shot],'update')
+    const update=sync()
     check(canvas.operation.value?.mode === 'update' && canvas.operation.value.shotId === shot.id, 'update loading')
     await new Promise(resolve=>setTimeout(resolve,20))
     check(canvas.conflict.value,'conflict not detected')
     canvas.conflict.value.resolve(false)
-    await update
+    await update.then(()=>{throw Error('expected canceled update')},e=>check(e.message==='已保留云端修改','conflict dismissed'))
     check(writes.length===1,'manual edit overwritten')
     nodes.delete('video0')
     await canvas.refresh()
     check(!canvas.hasNode(shot),'deleted video')
-    await canvas.batch([shot],'create')
+    await sync()
     check(writes.length===2,'recreation')
     let blocked=false
     try{validateVideo([model],{...writes[1].generation,durationSeconds:16},[])}catch{blocked=true}

@@ -8,7 +8,7 @@
     <VueDraggable v-else v-model="rules" class="dialogue-rule-list" :animation="150" :bubble-scroll="false" handle=".character-drag-handle" ghost-class="character-drag-ghost">
       <div v-for="rule in rules" :key="rule.id" class="dialogue-rule-row">
         <el-button class="config-side-action character-drag-handle" :icon="Sort" text type="primary" :aria-label="`拖拽排序替换规则${rule.forbidden}`" title="拖拽排序" />
-        <el-input v-model="rule.forbidden" placeholder="输入原词" clearable />
+        <el-input v-model="rule.forbidden" :placeholder="placeholder ?? '输入原词'" clearable />
         <el-input v-model="rule.replacement" placeholder="输入替换内容，可留空" clearable />
         <el-button class="config-side-action config-edit-button" :icon="Delete" text type="danger" title="删除" :aria-label="`删除替换规则${rule.forbidden}`" @click="removeRule(rule.id)" />
       </div>
@@ -22,7 +22,7 @@ import { Delete, Plus, Sort } from '../icons'
 import { createDialogueReplacementRule } from '../defaults'
 import type { DialogueReplacementRule } from '../types'
 
-defineProps<{ title: string }>()
+defineProps<{ title: string; placeholder?: string }>()
 const rules = defineModel<DialogueReplacementRule[]>({ required: true })
 
 function removeRule(id: string) {

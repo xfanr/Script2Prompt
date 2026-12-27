@@ -1,11 +1,11 @@
 import { defineComponent, h, type Component } from 'vue'
 import {
-  AddFour, AllApplication, ListTwo, Attention, Baby, CheckCorrect, CheckOne, CheckSmall, CircleRightUp, CityOne,
-  Close as ParkClose, CloseSmall, Copy, Creative, Crown, DataArrival, SettingComputer, Delete as ParkDelete, Computer, Refresh as ParkRefresh, RefreshOne, Down, DownloadTwo,
+  Adjustment, AddFour, AllApplication, ListTwo, Attention, Baby, Square, CheckCorrect, CheckOne, CheckSmall, CircleRightUp, CityOne,
+  Close as ParkClose, CloseSmall, Copy, Creative, Crown, DataArrival, SettingComputer, Delete as ParkDelete, Airplay, Refresh as ParkRefresh, RefreshOne, Down, DownloadTwo,
   ClearFormat, ExpandDown, FileMusic as ParkFileMusic, FileRemoval, FileSuccess as ParkFileSuccess, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Left, Lightning, ListView, Local, Logout, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
   FolderConversion as ParkFolderConversion, Peoples, Pause, PlayOne, PlaybackProgress, Plus as ParkPlus, ReduceUser, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingOne, SettingTwo,
   Slide, SlideTwo, SortTwo, SplitTurnDownRight as ParkSplitTurnDownRight, SubtractSelection, SubtractSelectionOne, SunOne, Switch as ParkSwitch, Sync,
-  Undo, Up, UploadTwo, User as ParkUser, VipOne, Voice, VoiceOff, Wallet, Write,
+  Text as ParkText, VideoTwo, Undo, Up, UploadTwo, User as ParkUser, VipOne, Voice, VoiceOff, Wallet, Write,
 } from '@icon-park/vue-next'
 import '@icon-park/vue-next/styles/index.css'
 
@@ -22,8 +22,11 @@ function icon(component: Component, theme: 'outline' | 'filled' = 'outline', fil
 
 const headerIconFill = 'url(#workbench-header-gradient)'
 
+export const PromptTextIcon = icon(ParkText)
+export const ShotVideoIcon = icon(VideoTwo)
 export const MaterialListIcon = icon(ListTwo)
 export const MaterialGridIcon = icon(AllApplication)
+export const AdjustmentIcon = icon(Adjustment)
 export const AddIcon = icon(ParkPlus)
 export const ArrowDown = icon(Down)
 export const ArrowUp = icon(Up)
@@ -35,13 +38,14 @@ export const JimengIcon = defineComponent({
   name: 'JimengIcon',
   setup: () => () => h('span', { class: 'jimeng-glyph', 'aria-hidden': true }, '\ue001'),
 })
-export const LocalFileIcon = icon(Computer, 'filled')
+export const LocalFileIcon = icon(Airplay)
 export const RefreshOneIcon = icon(RefreshOne)
 export const ReplaceFileIcon = icon(ParkRefresh)
 export const OrganizeScriptIcon = icon(FormatBrush)
 export const ClearFormatIcon = icon(ClearFormat)
 export const CharacterNameListIcon = icon(ListView)
 export const Check = icon(CheckSmall)
+export const SquareIcon = icon(Square)
 export const CheckCorrectIcon = icon(CheckCorrect)
 export const CircleCheckFilled = icon(CheckOne, 'filled')
 export const Close = icon(CloseSmall)

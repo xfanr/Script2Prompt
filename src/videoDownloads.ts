@@ -1,0 +1,56 @@
+import { reactive } from 'vue'
+import { errorText, invoke, report, type useCanvas } from './canvas'
+import { notify } from './notification'
+
+export type DownloadItem = { versionId:string; resourceId:string; title:string }
+
+export function useVideoDownloads(canvas:ReturnType<typeof useCanvas>) {
+  const states=reactive(new Map<string,string>())
+  const batch=reactive({running:false,completed:0,total:0,failed:0,stop:false})
+  function key(item:DownloadItem){
+    return JSON.stringify(['s2p.download',canvas.config.value?.projectId,item.versionId,item.resourceId])
+  }
+  function status(item:DownloadItem){
+    const k=key(item)
+    return states.get(k) ?? (localStorage.getItem(k)?'已下载':'未下载')
+  }
+  function target(){
+    const folder=canvas.prefs.value.folder
+    if(!folder){notify.warning('请先选择项目目录');canvas.configure();return}
+    return {folder,projectId:canvas.config.value!.projectId}
+  }
+  function openFolder(){
+    const dest=target()
+    if(dest) void invoke('openVideos',dest).catch(report)
+  }
+  async function run(items:DownloadItem[],multiple=false){
+    const dest=target()
+    if(!dest || !items.length || (multiple && batch.running))return
+    const tasks=items.filter(i=>!['下载中','等待下载'].includes(status(i))).map(item=>({item,k:key(item)}))
+    if(!tasks.length)return
+    if(multiple) Object.assign(batch,{running:true,completed:0,total:tasks.length,failed:0,stop:false})
+    for(const {k} of tasks) states.set(k,'等待下载')
+    for(const {item,k} of tasks){
+      if(multiple && batch.stop){states.delete(k);continue}
+      states.set(k,'下载中')
+      try{
+        const name=await invoke<string>('downloadVideo',{...dest,title:item.title,resourceId:item.resourceId})
+        localStorage.setItem(k,name)
+        states.set(k,'已下载')
+        if(!multiple)notify.success('已下载至视频目录 · '+name)
+      }catch(e){
+        states.set(k,'下载失败')
+        if(multiple)batch.failed++
+        else notify.error(item.title+' 下载失败 · '+errorText(e))
+      }
+      if(multiple) batch.completed++
+    }
+    if(multiple){
+      batch.running=false
+      const message=(batch.stop?'已停止，':'')+'成功下载 '+(batch.completed-batch.failed)+' 条视频'
+      if(batch.failed)notify.warning(message+'，失败 '+batch.failed+' 条')
+      else notify.success(message)
+    }
+  }
+  return {status,run,openFolder,batch}
+}

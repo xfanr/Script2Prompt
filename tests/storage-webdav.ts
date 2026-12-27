@@ -239,6 +239,9 @@ export async function runTests() {
         'audio:林晚': { nodeId: 'voice', resourceId: 'audio' },
         'image:林晚': { nodeId: 'role', resourceId: 'image', fileHash: 'hash' },
       },
+      videos: { [shot.detailVersions[0].id]: { duration:8,ratio:'16:9',discarded:['old'],
+        history:[{resourceId:'result',createdAt:200,signature:'snapshot'}],
+        task:{nodeId:'video',submitId:'submit',title:'1-1-1',signature:'snapshot'} } },
       nodes: { [shot.detailVersions[0].id]: { nodeId: 'video', signature: 'snapshot' } },
     }
     group.title = '修改剧名'

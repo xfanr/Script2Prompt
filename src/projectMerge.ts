@@ -24,7 +24,7 @@ function signature({ group, episodes }: ProjectCopy) {
     confirmedMaterialReferences: group.confirmedMaterialReferences,
   })) }
   return canonicalJson(JSON.parse(JSON.stringify(data, function (key, value) {
-    if (key === 'nodes' && this === group.dreamina)
+    if ((key === 'nodes' || key === 'videos') && this === group.dreamina)
       return Object.fromEntries(Object.entries(value).map(([id, node]) => [ids.get(id) ?? id, node]))
     if (key === 'id' && 'detailVersions' in this) return
     if (key === 'pendingDetection' || key === 'autoSyncNotice' || key === 'undoCharacters') return
@@ -82,6 +82,7 @@ export async function reconcileProjects(state: AppState, sources: Map<string, st
           ['id','groupId','episodeId','referenceEpisodeId','unitId','selectedUnitId'].includes(key) ? ids.get(value) ?? value : value))
         const canvas = copy.group.dreamina
         if (canvas) canvas.nodes = Object.fromEntries(Object.entries(canvas.nodes).map(([id, node]) => [ids.get(id) ?? id, node]))
+        if (canvas?.videos) canvas.videos = Object.fromEntries(Object.entries(canvas.videos).map(([id, video]) => [ids.get(id) ?? id, video]))
         relink(backup.pointInvoices, ids)
       }
       kept.push(copy)

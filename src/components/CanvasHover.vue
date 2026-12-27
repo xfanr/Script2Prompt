@@ -1,5 +1,5 @@
 <template>
-  <el-popover v-if="desktop && item && (item.type === 'audio' || previewSource(item))" placement="right" :show-after="delay ?? 450"
+  <el-popover v-if="desktop && item && (item.type === 'audio' || previewSource(item))" :placement="placement ?? 'right'" :show-after="delay ?? 450"
     :popper-options="item.type === 'image' ? menuOptions : undefined"
     :width="item.type === 'audio' ? 320 : 260" :persistent="false" @before-enter="open = true" @after-leave="open = false">
     <template #reference><slot /></template>
@@ -18,7 +18,7 @@ import { desktop, useCanvas, type Material } from '../canvas'
 import CanvasSources from './CanvasSources.vue'
 import CanvasFile from './CanvasFile.vue'
 
-defineProps<{ item?: Material; delay?: number }>()
+defineProps<{ item?: Material; delay?: number; placement?: 'left' | 'right' }>()
 const { previewSource } = useCanvas()
 const open = ref(false)
 
@@ -29,7 +29,9 @@ const menuOptions: Partial<Options> = {
     fn({ state }) {
       const trigger = state.elements.reference as HTMLElement
       const menu = trigger.closest('.el-dropdown__popper')!
-      state.rects.reference.width = menu.getBoundingClientRect().right - trigger.getBoundingClientRect().left
+      const bounds = menu.getBoundingClientRect()
+      state.rects.reference.x += bounds.left - trigger.getBoundingClientRect().left
+      state.rects.reference.width = bounds.width
     },
   }],
 }

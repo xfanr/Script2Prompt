@@ -8,7 +8,7 @@ import { activeShotVersion } from './shotVersions'
 
 export type Media = 'image' | 'audio'
 export interface LocalFile { id: string; type: Media; name: string; url: string }
-export interface Material { name: string; type: Media; voice?: string; uses?: number; edit?: () => void; onPick?: (value: FileChoice) => void }
+export interface Material { name: string; type: Media; voice?: string; edit?: (anchor: HTMLElement) => void; onPick?: (value: FileChoice) => void }
 export type { CanvasProject }
 type Link = CanvasProject['materials'][string]
 export type FileChoice = LocalFile | Link | null
@@ -17,15 +17,15 @@ export interface VideoSettings {
   mode: string; prompt: string; ratio: string; model: string; resolution: string; outputCount: number; durationSeconds: number
 }
 interface NodeInfo { nodeId: string; title: string; type: Media | 'video'; status: string }
-interface NodeDetail extends NodeInfo {
-  resources: { resourceId: string; status: string }[]
+export interface NodeDetail extends NodeInfo {
+  resources: { resourceId: string; status: string; createdAt:number; submitId?:string; coverUrl?:string }[]
   generation?: VideoSettings & { writebackSupported?: boolean }
   upstreamNodeIds: string[]
   downstreamNodeIds: string[]
 }
 interface Spec {
   name: string
-  flags: { flag: string; values?: string[]; min?: number; max?: number; maxLength?: number }[]
+  flags: { flag: string; values?: string[]; min?: number; max?: number; step?:number; maxLength?: number }[]
   references?: { max: number; types: {mediaType: string; max: number}[]; requireAnyOfTypes: string[] }
 }
 interface Model { model: string; displayName: string; modes: Spec[] }
@@ -49,6 +49,11 @@ export function errorText(error: unknown) {
   return String(error).replace(/^.*?Error: (?:Error invoking remote method 'dreamina': Error: )?/, '')
 }
 export function report(error: unknown) { notify.error(errorText(error)) }
+export function ratioBox(ratio: string) {
+  const [w, h] = ratio.split(':').map(Number)
+  const scale = 20 / Math.max(w, h)
+  return { x: 12-w*scale/2, y: 12-h*scale/2, width: w*scale, height: h*scale }
+}
 export function specFor(model?: Model, mode = 'm2v') { return model?.modes.find(m => m.name === mode) }
 export function choices(spec: Spec | undefined, flag: string) { return spec?.flags.find(f => f.flag === flag)?.values ?? [] }
 
@@ -62,20 +67,27 @@ export function references(text: string) {
   render(text, item => { found.set(key(item),item); return '' })
   return [...found.values()]
 }
-function signature(title: string, s?: VideoSettings) {
+export function signature(title: string, s?: VideoSettings) {
   return JSON.stringify([title,s?.mode,s?.model,s?.ratio,s?.resolution,s?.durationSeconds,s?.outputCount,s?.prompt])
 }
-function settings(c: CanvasProject, plan: Plan): VideoSettings {
+function settings(c: CanvasProject, plan: Plan, id:string): VideoSettings {
+  const custom = c.videos?.[id]
   const prompt = restoreLiteralShotReferences(render(plan.prompt, item => '{{node:' + (c.materials[key(item)]?.nodeId ?? '') + '}}'))
-  return { mode: references(plan.prompt).length ? 'm2v' : 't2v', model:c.model, ratio:c.ratio, resolution:c.resolution,
-    durationSeconds:plan.duration, outputCount:1, prompt }
+  return { mode: references(plan.prompt).length ? 'm2v' : 't2v', model:custom?.model ?? c.model, ratio:custom?.ratio ?? c.ratio, resolution:custom?.resolution ?? c.resolution,
+    durationSeconds:custom?.duration ?? plan.duration, outputCount:1, prompt }
+}
+export function durationValues(spec?: Spec) {
+  const flag = spec?.flags.find(f => f.flag === '--duration')
+  if (flag?.values?.length) return flag.values.map(Number).sort((a,b)=>a-b)
+  if (!flag?.min || !flag.max) return []
+  const values: number[] = []
+  for (let n=flag.min; n<=flag.max; n+=flag.step ?? 1) values.push(n)
+  return values
 }
 export function validateVideo(models: Model[], s: VideoSettings, refs: Material[]) {
   const spec = specFor(models.find(m => m.model === s.model), s.mode)
   if (!spec) throw Error('当前模型不支持该参考模式')
-  const duration = spec.flags.find(f => f.flag === '--duration')
-  if (duration && (s.durationSeconds < duration.min! || s.durationSeconds > duration.max! ||
-    (duration.values && !duration.values.map(Number).includes(s.durationSeconds)))) throw Error('当前模型不支持 ' + s.durationSeconds + ' 秒')
+  if (!durationValues(spec).includes(s.durationSeconds)) throw Error('当前模型不支持 ' + s.durationSeconds + ' 秒')
   if (!choices(spec,'--ratio').includes(s.ratio) || !choices(spec,'--resolution').includes(s.resolution)) throw Error('请检查模型的比例和分辨率')
   const max = spec.flags.find(f => f.flag === '--prompt')?.maxLength
   if (max && s.prompt.length > max) throw Error('提示词超过 ' + max + ' 字')
@@ -90,12 +102,13 @@ export function validateVideo(models: Model[], s: VideoSettings, refs: Material[
 
 const canvasKey: InjectionKey<ReturnType<typeof provideCanvas>> = Symbol('canvas')
 export const useCanvas = () => inject(canvasKey)!
-export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, makePlan: (shot:Shot)=>Plan,
+export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, makePlan: (shot:Shot, seconds?:number)=>Plan,
     configure:()=>void, save:()=>Promise<boolean>) {
   const account = ref<Account | null>(null)
   const version = ref('')
   const models = shallowRef<Model[]>([])
   const loaded = ref(false)
+  const refreshEpoch = ref(0)
   const nodes = shallowRef<NodeInfo[]>([])
   const local = shallowRef<LocalFile[]>([])
   const hashes = reactive<Record<string,string>>({})
@@ -138,7 +151,9 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
   function file(item: Material) {
     const k = key(item)
     const id = prefs.value.bindings[k]
-    if (id) return manual.value.find(f => f.id === id)
+    if (id === removed) return
+    const bound = manual.value.find(f => f.id === id)
+    if (bound) return bound
     const matches = candidates.value.get(k)
     return matches?.length === 1 ? matches[0] : undefined
   }
@@ -155,7 +170,13 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
   async function refreshAccount() {
     version.value = await invoke<string>('version')
     account.value = await invoke<Account|null>('account')
-    models.value = account.value ? await invoke<Model[]>('models') : []
+    const items = account.value ? await invoke<Model[]>('models') : []
+    // CLI exposes no release date. Keep variants stable within each version.
+    const family = (m:Model) => m.displayName.replace(/^即梦 /,'').split(' ')[0]
+    const families = [...new Set(['Seedance',...items.map(family)])]
+    const versionOf = (m:Model) => m.displayName.match(/\d+(?:\.\d+)*/)?.[0] ?? ''
+    models.value = items.sort((a,b)=>families.indexOf(family(a))-families.indexOf(family(b))
+      || versionOf(b).localeCompare(versionOf(a),'en',{numeric:true}))
   }
   async function hash(f: LocalFile) {
     return hashes[f.id] = await invoke<string>('hash',{id:f.id})
@@ -205,7 +226,7 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
   }
   async function refresh() {
     operation.value = {mode:'refresh'}
-    try { await refreshMaterials() }
+    try { await refreshMaterials(); refreshEpoch.value++ }
     finally { operation.value = undefined }
   }
   watch([() => project.value?.id,projectId], () => {
@@ -275,7 +296,17 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
   }
   const planCache = new WeakMap<Shot,ComputedRef<Plan>>()
   function plan(shot:Shot) {
-    if (!planCache.has(shot)) planCache.set(shot,computed(()=>makePlan(shot)))
+    if (!planCache.has(shot)) planCache.set(shot,computed(()=>{
+      const base=makePlan(shot)
+      const c=config.value
+      if (!c) return base
+      const custom=c.videos?.[activeShotVersion(shot).id]
+      if (custom?.duration) return base
+      const model=models.value.find(m=>m.model===(custom?.model ?? c.model))
+      const mode=references(base.prompt).length ? 'm2v' : 't2v'
+      const seconds=durationValues(specFor(model,mode)).find(s=>s>=base.duration)
+      return seconds && seconds!==base.duration ? makePlan(shot,seconds) : base
+    }))
     return planCache.get(shot)!.value
   }
   function hasNode(shot: Shot) {
@@ -328,6 +359,12 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
       else notify.info('新素材已关联，旧节点仍被引用或已选择保留')
     }
   }
+  function currentSettings(c:CanvasProject,shot:Shot) {
+    return settings(c,plan(shot),activeShotVersion(shot).id)
+  }
+  function currentSignature(c:CanvasProject,shot:Shot) {
+    return signature(plan(shot).title,currentSettings(c,shot))
+  }
   async function submit(c: CanvasProject, shot: Shot, retry: () => Promise<void>) {
     const value=plan(shot)
     if (value.missing) throw Error('还有 '+value.missing+' 条译文未填写')
@@ -338,15 +375,18 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
       return false
     }
     missing.value = undefined
-    validateVideo(models.value,settings(c,value),refs)
+    validateVideo(models.value,currentSettings(c,shot),refs)
     const id=activeShotVersion(shot).id
-    const previous=c.nodes[id]?.signature
     for (const item of refs) await upload(c,item)
-    const saved=c.nodes[id], title=value.title, params=settings(c,value)
+    if (config.value!==c || activeShotVersion(shot).id!==id || plan(shot)!==value) throw Error('分镜已切换或修改，请重试')
+    const saved=c.nodes[id], title=value.title, params=settings(c,value,id)
     const sig=signature(title,params)
-    if (saved?.signature===sig && nodes.value.some(n=>n.nodeId===saved.nodeId)) return previous!==sig
     const remote=saved && await show(saved.nodeId,c.projectId)
     if (remote) {
+      if (signature(remote.title,remote.generation)===sig) {
+        saved.signature=sig
+        return true
+      }
       await verifyRemote(remote,saved)
     }
     const result=await invoke<NodeDetail>('video',{projectId:c.projectId,nodeId:remote?.nodeId,title,settings:params})
@@ -354,12 +394,23 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
     nodes.value=[...nodes.value.filter(n=>n.nodeId!==result.nodeId),result]
     return true
   }
-  async function batch(items: (Shot|Material)[], mode:string) {
+  async function syncShot(shot:Shot, anchor:Element, retry:()=>Promise<void>) {
+    const c=config.value!
+    const id=activeShotVersion(shot).id
+    trigger = anchor
+    operation.value = {mode:hasNode(shot)?'update':'create',shotId:shot.id}
+    try {
+      await refreshMaterials()
+      if (config.value!==c || activeShotVersion(shot).id!==id) throw Error('分镜已切换')
+      if (!await submit(c,shot,retry)) return
+      return c.nodes[id]
+    } finally { operation.value=undefined; trigger=undefined }
+  }
+  async function batch(items: Material[], mode:string) {
     if (busy.value) return
     if (!connected.value) { configure(); return }
     const c=config.value!
-    const anchor = trigger
-    operation.value = { mode, shotId: items[0] && 'content' in items[0] ? items[0].id : undefined }
+    operation.value = {mode}
     let count=0, skipped=0
     const failed:string[]=[]
     const progress=ref('正在检查素材')
@@ -370,22 +421,12 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
         if (config.value!==c) break
         progress.value='正在处理 '+(index+1)+' / '+items.length
         try {
-          if ('content' in item) {
-            if ((mode === 'update') !== hasNode(item)) { skipped++; continue }
-            const submitted = await submit(c, item, () => {
-              trigger = anchor
-              return batch([item], mode)
-            })
-            if (missing.value) return
-            if (!submitted) { skipped++;continue }
-          } else {
-            if (state(item)==='已关联') { skipped++;continue }
-            if (unavailable(item)) throw Error(state(item))
-            await upload(c,item)
-          }
+          if (state(item)==='已关联') { skipped++;continue }
+          if (unavailable(item)) throw Error(state(item))
+          await upload(c,item)
           count++
         } catch(e) {
-          failed.push(('content' in item ? plan(item).title : item.name)+' · '+errorText(e))
+          failed.push(item.name+' · '+errorText(e))
         }
       }
       const summary='完成 '+count+' 项，跳过 '+skipped+' 项'
@@ -395,12 +436,8 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
     } catch(e) { report(e) }
     finally { note?.close(); operation.value=undefined; trigger=undefined }
   }
-  function execute(shot: Shot, cmd: 'create' | 'update', anchor: Element) {
-    trigger = anchor
-    return batch([shot],cmd)
-  }
-  const api={conflict,activeId:computed(()=>project.value?.id),account,version,models,nodes,config,connected,prefs,busy,operation,picker,missing,grid,refreshAccount,refresh,refreshLocal,preview,previewSource,
-    hashes,file,link,state,bind,bindCloud,applyFile,rename,hasNode,execute,open,batch,readLocal,storageKey,candidates,unavailable,store}
+  const api={project,refreshEpoch,conflict,activeId:computed(()=>project.value?.id),account,version,models,nodes,config,connected,prefs,busy,operation,picker,missing,grid,refreshAccount,refresh,refreshLocal,preview,previewSource,
+    hashes,file,link,state,bind,bindCloud,applyFile,rename,hasNode,plan,currentSettings,currentSignature,syncShot,configure,show,open,batch,readLocal,storageKey,candidates,unavailable,store}
   provide(canvasKey,api)
   return api
 }

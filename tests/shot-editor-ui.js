@@ -138,7 +138,7 @@ async page => {
   await editor.focus()
   await press('Control+z')
   check(await text() === '甲：（紧张）好。', 'notes undo lost the original node')
-  const clear = button('清除全部镜头说明')
+  const clear = button('清除镜头说明')
   check(!await clear.count(), 'clear shown without camera notes')
   await press('Control+a')
   await paste([
@@ -152,21 +152,31 @@ async page => {
   await page.locator('.shot-row').first().hover()
   await button('添加版本').click()
   await page.locator('.script-cell').first().hover()
-  await page.waitForFunction(() => {
-    const button = document.querySelector('[aria-label="清除全部镜头说明"]')
-    return button && getComputedStyle(button).opacity === '1' && getComputedStyle(button).pointerEvents !== 'none'
-  })
+  await button('批量调整').click()
   await clear.click()
   const expected = JSON.parse(JSON.stringify(original))
   delete expected[1].camera.text
   delete expected[3].camera
-  check(JSON.stringify(await read()) === JSON.stringify(expected) && !await clear.count(), 'clear changed other fields or left notes')
+  check(JSON.stringify(await read()) === JSON.stringify(expected), 'clear changed other fields or left notes')
   await press('Control+z')
   check(JSON.stringify(await read()) === JSON.stringify(original), 'undo must restore all notes at once')
   await press('Control+y')
   check(JSON.stringify(await read()) === JSON.stringify(expected), 'redo did not clear notes')
-  await page.locator('.shot-version-switch').getByText('A', { exact: true }).click()
+  await page.locator('.shot-version-switch').getByText(/A$/).click()
   check(JSON.stringify(await read()) === JSON.stringify(original), 'clear modified another version')
+  await page.locator('.script-cell').first().hover()
+  await button('批量调整').click()
+  await button('台词语速').hover()
+  await button('快速').click()
+  const spoken=(await read())[1].content[0]
+  check(spoken.speed===7 && spoken.duration===undefined,'batch speech did not reset manual time')
+  await page.locator('.el-notification').filter({hasText:'台词语速'}).getByText('撤销').click()
+  check(JSON.stringify(await read())===JSON.stringify(original),'notification undo lost timing')
+  await page.locator('.script-cell').first().hover()
+  await button('批量调整').click()
+  await button('演出时长').hover()
+  await page.locator('.adjust-duration:visible').getByText('2.5',{exact:true}).click()
+  check((await read())[3].content[0].duration===2.5,'implicit action was not adjusted')
   await page.evaluate(() => { delete navigator.clipboard })
   return 'Shot editor checks passed'
 }

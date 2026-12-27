@@ -1,0 +1,342 @@
+import { chromium } from 'playwright-core'
+import {createServer} from 'vite'
+import assert from 'node:assert/strict'
+const vite=await createServer({server:{hmr:false,watch:null,port:0,host:'127.0.0.1'}})
+
+const browser=await chromium.launch({channel:'msedge'})
+try{
+await vite.listen()
+const page=await browser.newPage({deviceScaleFactor:1.25,viewport:{width:1700,height:920}})
+page.setDefaultTimeout(11000)
+const errors=[]
+page.on('pageerror',e=>errors.push(e.message))
+const projectId='fixture',account={spaceId:'space'}
+await page.addInitScript((tone)=>{
+ const listings=Array.from({length:25},(_,i)=>({nodeId:'node_1234567'+i,type:'image',title:i===0?'小明':i%2?'角色名称'.repeat(i):'abc',status:'success'}))
+ listings.push({nodeId:'scene1',type:'image',title:'白天·客厅',status:'success'},{nodeId:'audio1',type:'audio',title:'小明',status:'success'})
+ const saved={}
+ window.submits=0
+ window.s2pDesktop={canvas:async(op,x)=>{
+ switch(op){
+ case 'teams':return [];case 'version':return '1'
+ case 'account':return {spaceId:'space',credits:'74838'}
+ case 'models':return [{model:'seedance_2.5',displayName:'Seedance',modes:[{name:'m2v',flags:[{flag:'--duration',min:4,max:15},{flag:'--ratio',values:['21:9','16:9','4:3','1:1','3:4','9:16']},{flag:'--resolution',values:['480p','720p','1080p','4k']}]}]}]
+ case 'canvases':return [{projectId:'fixture',name:'test'}]
+ case 'create':return {projectId:'new',name:x.title}
+ case 'local':return {files:[],manual:[]}
+ case 'nodes':await new Promise(r=>setTimeout(r,450));return listings
+ case 'resources':return {scene1:'picture',audio1:'sound',node_12345670:'picture'}
+ case 'downloadVideo':
+   window.downloads??=[]
+   window.downloads.push(x.resourceId)
+   if(x.resourceId==='r2' && window.downloads.length===2)throw Error('test')
+   return x.title+'.mp4'
+ case 'quote': return {credits:120}
+ case 'video': window.videoParams=x.settings; return saved[x.nodeId??'v1']={nodeId:'v1',generation:x.settings,title:x.title,type:'video',resources:[]}
+ case 'generate': window.submits++; return {state:'accepted'}
+ case 'status':
+   if(x.submitId==='recover')throw Error('expired')
+   return {state:'succeeded',resources:[{resourceId:'r'+window.submits,state:'succeeded'}]}
+ case 'videoUrl':
+   if(window.broken) throw Error('offline')
+   return x.resourceId==='r2'?window.wide:window.media
+ case 'show':
+   if(x.nodeId==='hiddenB')return {resources:['old-b','discarded-b'].map(resourceId=>({resourceId,status:'success',createdAt:123}))}
+   if(x.nodeId==='prior'){window.recovered=true;return {resources:[{submitId:'recover',resourceId:'prior-clip',status:'success'}]}}
+   return saved[x.nodeId]?? {resources:[{resourceId:'picture',status:'success'}]}
+ case 'preview': if(x.type==='audio')return tone; await new Promise(resolve=>setTimeout(resolve,100));return 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
+ default:throw Error(op)
+ }
+ }}
+}, '')
+await page.goto(vite.resolvedUrls.local[0])
+const {createEpisodeGroup,createEpisode,createCharacterAsset,createSceneAsset,createCharacterConfig,createSceneConfig,APP_VERSION}=await vite.ssrLoadModule('/src/defaults.ts')
+const {documentFromText}=await vite.ssrLoadModule('/src/shotDocument.ts')
+const group=createEpisodeGroup('prompt-slot-1')
+group.title='画布测试'
+group.characters=Array.from({length:1},(_,i)=>createCharacterAsset(i?'小明'+i:'小明'))
+group.dreamina={projectId,spaceId:account.spaceId,model:'seedance_2.5',ratio:'9:16',resolution:'720p',materials:{},nodes:{}}
+group.dreamina.videos={extra2:{task:{submitId:'recover',nodeId:'prior',title:'1-2-1',signature:'old'}}}
+const ep=createEpisode()
+ep.groupId=group.id
+ep.scriptText='小明：[hello] HELLO。'
+group.characters[0].outfits=['原始','西装'].map((note,i)=>({note,id:'outfit'+i,appearanceDescription:'',appearanceDescriptionEnabled:false,units:i?[]:[1,2,3,4].map(unitNumber=>({episodeId:ep.id,unitNumber}))}))
+ep.scenes=[createSceneAsset('客厅')]
+const shot=ep.shots[0]
+shot.usePositionReference=false;shot.scenes=[createSceneConfig('客厅')]
+shot.characters=group.characters.map(c=>createCharacterConfig(c.name,true))
+shot.characters[0].outfitId='outfit0'
+shot.content=documentFromText('小明：你好。小明走到门口。',['小明'],true)
+shot.unitNumber=1
+for(let i=2;i<=4;i++){const n=structuredClone(shot);n.id='extra'+i;n.detailVersions[0].id=n.id;n.unitNumber=i;ep.shots.push(n)}
+const {shotDetailFields}=await vite.ssrLoadModule('/src/shotVersions.ts')
+ep.shots.at(-1).detailVersions.push({id:'hidden-version',detail:structuredClone(shotDetailFields(shot))})
+group.dreamina.nodes['hidden-version']={nodeId:'hiddenB',signature:'prior'}
+group.dreamina.videos['hidden-version']={discarded:['discarded-b']}
+await page.evaluate(id=>localStorage.setItem('s2p.media.'+id,JSON.stringify({folder:'test',bindings:{}})),group.id)
+await page.getByRole('button',{name:'WebDAV 设置'}).click()
+await page.locator('input.file-input').first().setInputFiles({name:'test.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({version:APP_VERSION,episodeGroups:[group],episodes:[ep]}))})
+await page.getByText('全部替换',{exact:true}).click()
+await page.waitForTimeout(1800)
+await page.getByText('已导入备份',{exact:true}).waitFor()
+await page.keyboard.press('Escape')
+await page.waitForTimeout(450)
+if(await page.getByRole('dialog',{name:'WebDAV 设置'}).isVisible())await page.keyboard.press('Escape')
+await page.locator('[data-project-id]').first().click()
+await page.waitForTimeout(700)
+assert.ok(await page.evaluate(()=>window.recovered))
+assert.equal(await page.locator('.shot-row').nth(1).locator('.video-switch').getByRole('switch').getAttribute('aria-checked'),'true')
+assert.match(await page.locator('.shot-row').nth(1).locator('.canvas-action').innerText(),/重抽/)
+
+
+await page.evaluate(async()=>{
+ for(const [name,w,h] of [['media',180,320],['wide',320,180]]){
+ const c=document.createElement('canvas');c.width=w;c.height=h
+ const ctx=c.getContext('2d'),rec=new MediaRecorder(c.captureStream(10),{mimeType:'video/webm'}),parts=[]
+ rec.ondataavailable=e=>parts.push(e.data)
+ const done=new Promise(resolve=>rec.onstop=resolve)
+ rec.start()
+ for(let i=0;i<10;i++){ctx.fillStyle='hsl('+i*10+' 60% 50%)';ctx.fillRect(0,0,w,h);await new Promise(r=>setTimeout(r,70))}
+ rec.stop();await done
+ window[name]=URL.createObjectURL(new Blob(parts,{type:'video/webm'}))
+ }
+})
+const row=page.locator('.shot-row').first(), btn=row.locator('.canvas-action')
+const nextRow=page.locator('.shot-row').nth(1)
+const height=async()=>{
+ assert.ok((await row.boundingBox()).height>=540)
+ assert.equal(await nextRow.evaluate(e=>e.offsetTop-e.previousElementSibling.offsetTop),distance)
+}
+const distance=await nextRow.evaluate(e=>e.offsetTop-e.previousElementSibling.offsetTop)
+await height()
+await page.getByRole('tab',{name:'剧本原文'}).click()
+const scriptTab=page.locator('#pane-original-script')
+await scriptTab.getByRole('button',{name:'筛选分集：邻集'}).waitFor()
+const search=scriptTab.getByPlaceholder('搜索原文')
+await search.fill('hello')
+assert.equal(await scriptTab.locator('mark').count(),2)
+await search.fill('[hello]')
+assert.equal(await scriptTab.locator('mark').count(),1)
+await page.getByRole('tab',{name:'素材库'}).click()
+await row.hover()
+const thumbnails=row.locator('.shot-previews .canvas-face')
+assert.equal(await thumbnails.count(),2)
+const mic=row.locator('.shot-previews .canvas-voice')
+assert.ok(await mic.isVisible())
+const micSize=await mic.boundingBox()
+assert.equal(micSize.width,micSize.height)
+await row.locator('[aria-label=关闭音色]').click()
+assert.equal(await mic.count(),0)
+await row.locator('[aria-label=开启音色]').click()
+assert.ok(await mic.isVisible())
+await thumbnails.first().click()
+await page.locator('.el-dropdown-menu:visible').getByText(/客厅/).first().waitFor()
+await page.mouse.click(5,5)
+await thumbnails.nth(1).hover()
+await page.locator('.canvas-pop .picture-actions:visible').first().waitFor()
+await thumbnails.nth(1).click()
+const outfitMenu=page.locator('.el-dropdown-menu:visible').filter({hasText:'西装'})
+await outfitMenu.waitFor()
+await page.waitForTimeout(350)
+const tile=await thumbnails.nth(1).boundingBox(),menu=await outfitMenu.boundingBox()
+console.log('Menu',menu,'anchor',tile)
+assert.ok(Math.abs(tile.x+tile.width/2-menu.x-menu.width/2)<3)
+assert.ok(menu.y-tile.y-tile.height<32)
+assert.equal(await outfitMenu.locator('img[alt=跟随单元]').count(),1)
+await outfitMenu.getByText('原始').first().hover()
+await page.waitForTimeout(600)
+assert.equal(await page.locator('.canvas-pop .picture-actions:visible').count(),0)
+const optionImage=outfitMenu.locator('.option-image img').first()
+await optionImage.hover()
+assert.equal((await optionImage.boundingBox()).width,36)
+const optionPreview=page.locator('.canvas-pop:visible').filter({has:page.locator('.picture-actions')}).first()
+await optionPreview.waitFor()
+await page.waitForTimeout(350)
+const previewBounds=await optionPreview.boundingBox()
+assert.ok(previewBounds.x+previewBounds.width<menu.x)
+await page.mouse.click(5,5)
+await page.waitForTimeout(65)
+const closing=await outfitMenu.boundingBox({timeout:250}).catch(()=>null)
+if(closing) assert.ok(Math.abs(closing.y-menu.y)<20)
+await outfitMenu.waitFor({state:'hidden'})
+const outfitButton=row.locator('[aria-label=小明服装]')
+await outfitButton.click()
+await outfitMenu.waitFor()
+await page.waitForTimeout(300)
+assert.ok((await outfitMenu.boundingBox()).y>(await outfitButton.boundingBox()).y)
+await page.mouse.click(5,5)
+const params=row.locator('[aria-label=生成参数]')
+await row.hover()
+await params.click()
+const picker=page.locator('.generation-settings:visible')
+await picker.getByText('自动',{exact:true}).waitFor()
+assert.equal(await picker.locator('img[alt=跟随项目]').count(),2)
+await picker.getByText('1080P',{exact:true}).click()
+await picker.getByText('16:9',{exact:true}).click()
+await picker.locator('[role=slider]').press('Home')
+for(let i=0;i<4;i++) await picker.locator('[role=slider]').press('ArrowRight')
+await picker.getByText('8 s',{exact:true}).waitFor()
+await params.click()
+assert.match(await params.innerText(),/8s/)
+await btn.click()
+
+const ok=page.locator('.el-popconfirm:visible').getByText('确认',{exact:true})
+await ok.waitFor()
+const stage=await row.locator('.stage').boundingBox()
+assert.ok(Math.abs(stage.x-(await row.locator('.character-heading-title').boundingBox()).x)<1)
+assert.equal(await page.evaluate(()=>window.videoParams.resolution),'1080p')
+await page.mouse.click(5,5);await page.waitForTimeout(400)
+assert.equal(await page.evaluate(()=>window.submits),0)
+await btn.click()
+await ok.click()
+await row.locator('video').waitFor()
+await page.waitForFunction(()=>document.querySelector('.shot-row video')?.videoHeight===320)
+await height()
+await btn.click()
+await ok.click()
+await row.locator('.rail button').nth(1).waitFor()
+await page.waitForTimeout(800)
+await height()
+assert.equal(await row.locator('video').evaluate(v=>v.videoWidth),320)
+const screen=await row.locator('.screen').boundingBox()
+console.log('Screen',screen.width,screen.height)
+assert.ok(Math.abs(screen.width/screen.height-1)<0.005)
+const output=await row.locator('.preview-cell').boundingBox()
+assert.ok(Math.abs(screen.width-output.width)<1)
+assert.ok((await row.locator('.generation').boundingBox()).y>=output.y+output.height-1)
+const rail=await row.locator('.rail').boundingBox()
+assert.ok(rail.y>=screen.y+screen.height && Math.abs(rail.height-52)<0.1)
+assert.equal(await row.locator('.rail img').count(),2)
+const manager=page.locator('.manager')
+const toggleManager=page.getByRole('button',{name:'视频管理',exact:true})
+const closeManager=manager.getByRole('button',{name:'关闭视频管理'})
+await toggleManager.click()
+await manager.getByText('邻集',{exact:true}).waitFor()
+await manager.getByText('所有版本',{exact:true}).waitFor()
+await manager.getByText('下载所选 4',{exact:true}).waitFor()
+const hidden=manager.locator('.line').filter({hasText:'1-4-1B'})
+assert.equal(await hidden.locator('.thumb').count(),1)
+await manager.getByText('所有版本',{exact:true}).click()
+await page.getByRole('option',{name:'当前版本'}).click()
+await manager.getByText('下载所选 3',{exact:true}).waitFor()
+await manager.locator('.line').nth(2).locator('.el-checkbox').first().click()
+await manager.getByText('下载所选 2',{exact:true}).click()
+await manager.getByText('重试失败项').waitFor()
+await manager.getByText('生成状态',{exact:true}).first().click()
+await page.getByRole('option',{name:'已完成'}).click()
+await manager.getByText('下载状态',{exact:true}).first().click()
+await page.getByRole('option',{name:'下载失败'}).click()
+await manager.getByText('下载所选 1',{exact:true}).waitFor()
+assert.equal(await manager.locator('.thumb').count(),1)
+await page.mouse.click(5,5)
+await page.keyboard.press('Escape')
+await toggleManager.click()
+await page.waitForTimeout(350)
+assert.ok(await manager.isVisible())
+await closeManager.click()
+await manager.waitFor({state:'hidden'})
+await toggleManager.click()
+await manager.getByText('下载所选 3',{exact:true}).waitFor()
+await manager.getByText('重试失败项').click()
+await manager.getByText('下载所选 2',{exact:true}).waitFor()
+assert.deepEqual(await page.evaluate(()=>window.downloads),['r1','r2','r2'])
+await closeManager.click()
+await manager.waitFor({state:'hidden'})
+await page.evaluate(()=>window.broken=true)
+await row.locator('.rail button').first().click()
+await row.getByText('重新加载').waitFor()
+await height()
+await page.evaluate(()=>window.broken=false)
+await row.getByText('重新加载').click()
+await row.locator('video').waitFor()
+await row.locator('.screen').hover()
+for(const name of ['下载视频','丢弃视频']){
+  const action=row.getByRole('button',{name})
+  await action.hover()
+  await page.waitForTimeout(350)
+  assert.equal(await action.evaluate(b=>getComputedStyle(b).color),'rgb(255, 255, 255)')
+  assert.equal(await action.evaluate(b=>getComputedStyle(b).backgroundColor),'rgba(64, 64, 64, 0.85)')
+}
+await row.locator('[aria-label=丢弃视频]').click()
+await row.locator('.screen').hover();await row.locator('[aria-label=丢弃视频]').click()
+await height()
+assert.match(await btn.innerText(),/重抽/)
+await page.locator('.el-notification').last().getByText('撤销').click()
+await row.locator('video').waitFor()
+await height()
+await row.hover()
+await params.click()
+await picker.getByText('自动',{exact:true}).click()
+await params.click()
+assert.equal(await row.getByText('快照').count(),0)
+await row.locator('[aria-label=关闭音色]').click()
+await row.locator('.screen').hover()
+await row.getByText('快照').click()
+await row.locator('[aria-label=关闭音色]').waitFor()
+assert.equal(await row.getByText('快照').count(),0)
+assert.match(await params.innerText(),/8s/)
+await page.locator('.el-notification').filter({hasText:'已还原视频快照'}).getByText('撤销').click()
+await row.getByText('快照').waitFor({state:'attached'})
+await row.locator('[aria-label=开启音色]').click()
+await height()
+await page.getByText('撤销',{exact:true}).last().waitFor({state:'hidden',timeout:11000})
+assert.equal(await row.locator('.rail button').count(),1)
+const editor=row.locator('.cm-content')
+await editor.click()
+await page.keyboard.press('Control+End')
+await page.keyboard.insertText('1111')
+assert.ok((await editor.innerText()).includes('1111'))
+await row.locator('.screen').hover()
+await row.getByText('快照').click()
+await page.waitForFunction(()=>!document.querySelector('.shot-row .cm-content').innerText.includes('1111'))
+await toggleManager.click()
+await manager.getByText('下载所选 2',{exact:true}).waitFor()
+assert.equal(await manager.locator('.line').nth(1).locator('.thumb').count(),1)
+await manager.locator('.thumb').first().click()
+await page.waitForTimeout(350)
+assert.ok(await manager.isVisible())
+await closeManager.click()
+await manager.waitFor({state:'hidden'})
+await row.locator('.video-switch').click()
+await row.locator('.preview-cell pre').waitFor()
+assert.equal(await row.getByText('完整',{exact:true}).count(),0)
+await row.locator('.video-switch').click()
+await row.locator('video').waitFor()
+assert.equal(await row.locator('.video-switch svg').count(),1)
+await row.locator('.character-line').first().hover()
+await row.locator('.character-line .config-edit-button').first().click()
+const dialog=page.locator('.material-dialog:visible')
+await dialog.waitFor()
+await page.waitForTimeout(500)
+const box=await dialog.locator('.el-dialog__body').evaluate(b=>[b.clientHeight,b.scrollHeight,b.querySelector('.character-outfit-details').clientWidth,b.querySelector('.character-outfit-assignment').clientWidth,b.querySelector('.character-assignment-grid').clientHeight])
+console.log('Character layout',box)
+assert.equal(box[0],box[1])
+assert.equal(box[2],box[3])
+assert.ok(box[4]<=56)
+await page.keyboard.press('Escape')
+const completion=row.locator('.shot-completion-button')
+assert.equal(await completion.locator('.i-icon-square').count(),1)
+await completion.click()
+assert.equal(await completion.innerText(),'')
+assert.equal(await completion.locator('.i-icon-check-correct').count(),1)
+assert.equal(await row.locator('.shot-completion-button').getAttribute('aria-pressed'),'true')
+await row.locator('.shot-completion-button').click()
+const number=await row.locator('.shot-number').innerText()
+await row.locator('[aria-label=添加版本]').click()
+assert.deepEqual(await row.locator('.shot-number').allInnerTexts(),[number+'A','B'])
+await row.locator('.shot-number').first().click()
+await row.locator('.shot-delete-trigger').click()
+const deletion=page.locator('.el-dropdown-menu:visible').filter({hasText:'整体'})
+await deletion.waitFor()
+assert.deepEqual(await deletion.getByRole('menuitem').allInnerTexts(),['整体','A','B'])
+await page.mouse.click(5,5)
+for(const name of ['场景','角色']){
+  await page.locator('.material-library-section-title').getByRole('button',{name:'添加'+name}).click()
+  const form=page.locator('.material-form:visible')
+  await form.waitFor()
+  await page.keyboard.press('Escape')
+  await form.waitFor({state:'hidden'})
+}
+assert.deepEqual(errors,[])
+console.log('Video UI OK')
+}catch(e){console.error(e.stack);process.exitCode=1}finally{await browser.close();await vite.close()}

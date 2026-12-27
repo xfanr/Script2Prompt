@@ -240,9 +240,7 @@
               <div v-show="batch.materialView === 'shots'" ref="shotPane" role="region" aria-label="分镜处理" tabindex="-1" class="preparation-shot-pane">
                 <aside class="preparation-shot-preview">
                   <div class="preparation-section-heading preparation-heading-actions"><h2>分镜列表</h2>
-                    <el-popconfirm title="清除分镜分隔，将当前单元合并为一条分镜？" confirm-button-text="重置" @confirm="resetSplitDraft">
-                      <template #reference><el-link type="danger" underline="never" href="#" @click.prevent>重置</el-link></template>
-                    </el-popconfirm>
+                    <el-link type="danger" underline="never" href="#" @click.prevent="resetSplitDraft">重置</el-link>
                   </div>
                   <div class="preparation-shot-preview-list" aria-label="分镜列表">
                     <article v-for="item in shotPreviews" :key="item.shot.id" class="material-card preparation-role-row preparation-shot-preview-card" :class="{ selected: selectedShot?.id === item.shot.id }">
@@ -288,7 +286,7 @@
                       <el-select :model-value="selectedShotSceneKey || current.unit.defaultSceneKey" :clearable="!currentDefaultScene"
                         placeholder="跟随单元" aria-label="准备分镜场景" @update:model-value="setShotScene">
                         <el-option v-for="[key, scene] in shotSceneOptions" :key="key" :value="key" :label="sceneLabel(scene)">
-                          {{ sceneLabel(scene) }}{{ key === current.unit.defaultSceneKey ? ' · 跟随单元' : '' }}
+                          {{ sceneLabel(scene) }}<UiEmoji v-if="key === current.unit.defaultSceneKey" class="follow-unit" emoji="💡" label="跟随单元" />
                         </el-option>
                       </el-select>
                     </article>
@@ -303,7 +301,7 @@
                       <div class="preparation-shot-outfit" :class="{ 'el-input el-input-group el-input-group--append': !asset.isEnsemble }">
                         <el-select :disabled="usage.voiceOnly && !asset.isEnsemble" :model-value="selection.value" :empty-values="[null, undefined]" :aria-label="`${asset.name}分镜服装`" @change="id => setShotOutfit(usage.characterId, id)">
                           <template #label>{{ selection.label }}</template>
-                          <el-option v-for="outfit in selection.options" :key="outfit.value" :value="outfit.value" :label="outfit.label">{{ outfit.label }}{{ outfit.value === '' ? ' · 跟随单元' : '' }}</el-option>
+                          <el-option v-for="outfit in selection.options" :key="outfit.value" :value="outfit.value" :label="outfit.label">{{ outfit.label }}<UiEmoji v-if="outfit.value === ''" class="follow-unit" emoji="💡" label="跟随单元" /></el-option>
                         </el-select>
                         <div v-if="!asset.isEnsemble" class="el-input-group__append" :class="{ 'is-voice-only': usage.voiceOnly }" title="作用于整个单元">
                           <el-button class="preparation-shot-voice-toggle" :aria-label="`${asset.name}在本单元仅音色`" :aria-pressed="usage.voiceOnly"
@@ -407,7 +405,7 @@ import { preparedSceneAssets } from '../sceneAssets'
 import { characterTypeEmoji, characterUnits as formalCharacterUnits, shotOutfitSelection } from '../sharedCharacters'
 import UiEmoji from './UiEmoji.vue'
 import { activeEnsembleAppearanceTemplate } from '../config'
-import { notify } from '../notification'
+import { notify, useDraftUndo } from '../notification'
 import type { AppState, CharacterAsset, Episode, PreparedEpisode, PreparedUnit, SceneAsset, ScriptPreparation, Shot } from '../types'
 
 const { feedback, flash, copyIcon, copyWithFeedback } = useActionFeedback()
@@ -939,10 +937,23 @@ function updateSplitShots(text: string) {
   setPreparedUnitScript(unit, text, splitShotPool)
   if (!unit.shots.some(shot => shot.id === selectedShotId.value)) selectedShotId.value = unit.shots[0]?.id ?? null
 }
+const undoSplit = useDraftUndo()
 function resetSplitDraft() {
   const unit = current.value!.unit
+  const { scriptText, shots } = unit
+  const selected = selectedShotId.value
+  const pool = splitShotPool
+  splitShotPool = JSON.parse(JSON.stringify(pool))
   unit.scriptText = unit.scriptText.replace(/---(?:[ \t]*#[^#\r\n]*#)?/g, '').trim()
   updateSplitShots(unit.scriptText)
+  undoSplit('已重置分镜', () => {
+    unit.scriptText = scriptText
+    unit.shots = shots
+    if (current.value?.unit === unit) {
+      splitShotPool = pool
+      selectedShotId.value = selected
+    }
+  })
 }
 function followUnit() {
   const shot = selectedShot.value!

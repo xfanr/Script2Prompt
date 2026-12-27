@@ -138,7 +138,7 @@
         <div class="global-config-scroll-pane">
           <el-form class="global-config-form scrollable-rules-form" label-position="top">
             <el-form-item>
-              <ReplacementRules v-model="draft.dialogueExtraction.replacementRules" title="台词替换规则" />
+              <ReplacementRules v-model="draft.dialogueExtraction.replacementRules" title="台词替换规则" placeholder="多个原词用顿号分隔" />
             </el-form-item>
           </el-form>
         </div>
@@ -166,7 +166,7 @@ import { VueDraggable } from 'vue-draggable-plus'
 import { ElMessageBox } from 'element-plus'
 import { Delete, Plus, Sort } from '../icons'
 import ReplacementRules from './ReplacementRules.vue'
-import { replacementRuleError } from '../dialogue'
+import { expandDialogueRules, replacementRuleError } from '../dialogue'
 import SchemeSelect from './SchemeSelect.vue'
 import ShotAppearanceSettings from './ShotAppearanceSettings.vue'
 import ShotTextEditor from './ShotTextEditor.vue'
@@ -175,7 +175,7 @@ import { createContactPersonOption, createId, createReviewNotePrefixOption } fro
 import { outputShotTiming } from '../precisionTiming'
 import { shotText, type ShotDocument } from '../shotDocument'
 import { SHOT_CAMERA_GROUPS, type GlobalConfig } from '../types'
-import { notify } from '../notification'
+import { notify, notifyUndo } from '../notification'
 
 type GlobalConfigTab = 'prompt' | 'presets' | 'data' | 'dialogue' | 'appearance'
 type SchemeKind = 'prompt' | 'ensemble'
@@ -216,25 +216,21 @@ const shotPresetEditor = computed(() => {
 })
 const selectedCameraPreset = computed(() => draft.value.shotCameraPresets.find(preset => preset.id === selectedCameraPresetId.value))
 const isDirty = computed(() => JSON.stringify(draft.value) !== initialSignature.value)
+let closeResetUndo: (() => void) | undefined
 watch(() => props.modelValue, (visible) => {
-  if (visible) initializeDraft(props.config)
+  if (visible) {
+    initializeDraft(props.config)
+    activeTab.value = 'prompt'
+  } else closeResetUndo?.()
 })
+watch(() => props.config, config => initializeDraft(config))
 
-watch(() => props.config, (config) => {
+function initializeDraft(config: GlobalConfig, saved = true) {
   draft.value = cloneGlobalConfig(config)
   selectedProfileId.value = config.prompt.activeProfileId
   selectedShotPresetId.value = config.shotPresets[0]?.id ?? ''
   selectedCameraPresetId.value = config.shotCameraPresets[0]?.id ?? ''
-  initialSignature.value = JSON.stringify(draft.value)
-})
-
-function initializeDraft(config: GlobalConfig) {
-  draft.value = cloneGlobalConfig(config)
-  selectedProfileId.value = config.prompt.activeProfileId
-  selectedShotPresetId.value = config.shotPresets[0]?.id ?? ''
-  selectedCameraPresetId.value = config.shotCameraPresets[0]?.id ?? ''
-  activeTab.value = 'prompt'
-  initialSignature.value = JSON.stringify(draft.value)
+  if (saved) initialSignature.value = JSON.stringify(draft.value)
 }
 
 function addManagedScheme(kind: SchemeKind, name: string) {
@@ -345,7 +341,7 @@ function validateDraft() {
     rule.forbidden = rule.forbidden.trim()
   })
 
-  const ruleError = replacementRuleError(rules)
+  const ruleError = replacementRuleError(expandDialogueRules(rules))
   if (ruleError) {
     notify.warning(ruleError)
     activeTab.value = 'dialogue'
@@ -389,26 +385,26 @@ function validateDraft() {
 }
 
 async function resetFromServer() {
-  try {
-    await ElMessageBox.confirm('将重新读取服务器初始配置并替换当前草稿；点击“保存”后生效。', '重置全局配置', {
-      type: 'warning',
-      confirmButtonText: '重置',
-      showCancelButton: false,
-    })
-  } catch {
-    return
-  }
-
   isResetting.value = true
 
   try {
     const config = await loadRuntimeDefaultConfig({ fresh: true })
-    draft.value = cloneGlobalConfig(config)
-    selectedProfileId.value = config.prompt.activeProfileId
-    selectedShotPresetId.value = config.shotPresets[0]?.id ?? ''
-    selectedCameraPresetId.value = config.shotCameraPresets[0]?.id ?? ''
+    if (!props.modelValue) return
+    closeResetUndo?.()
+    const before = draft.value
+    const profile = selectedProfileId.value
+    const shot = selectedShotPresetId.value
+    const camera = selectedCameraPresetId.value
+    const tab = activeTab.value
+    initializeDraft(config, false)
     activeTab.value = 'prompt'
-    notify.success('已恢复初始配置，保存后生效')
+    closeResetUndo = notifyUndo('已恢复初始配置', () => {
+      draft.value = before
+      selectedProfileId.value = profile
+      selectedShotPresetId.value = shot
+      selectedCameraPresetId.value = camera
+      activeTab.value = tab
+    }, () => { closeResetUndo = undefined })
   } catch {
     notify.error('初始配置读取失败，已保留当前设置')
   } finally {

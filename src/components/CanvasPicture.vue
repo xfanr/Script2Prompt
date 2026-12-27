@@ -35,18 +35,4 @@ defineEmits(['replace', 'remove', 'preview'])
   height: 100%;
   cursor: zoom-in;
 }
-.picture-actions {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  display: flex;
-  gap: 6px;
-}
-.picture-actions .el-button {
-  margin: 0;
-  border: 0;
-  background: rgb(0 0 0 / 42%);
-  color: white;
-}
-.picture-actions .el-button:is(:hover, :focus-visible) { background: rgb(0 0 0 / 60%); }
 </style>

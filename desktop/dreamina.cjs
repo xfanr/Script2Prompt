@@ -24,6 +24,7 @@ function run(args) {
         let result
         try { result = JSON.parse(line) } catch { return reject(Error('即梦 CLI 未返回有效数据')) }
         if (result.deletionConfirmation) return resolve(result.deletionConfirmation)
+        if (!result.ok && args[1]==='run' && result.partialData?.items?.[0]?.state==='rejected') return resolve(result.partialData)
         if (!result.ok) return reject(Error(result.error?.diagnostics?.[0]?.detail || result.error?.message || '即梦请求失败'))
         resolve(result.data)
       })
@@ -64,6 +65,8 @@ async function pick(type) {
   const file = filePaths[0]
   if (!file) return
   if (type) return register(file)
+  await fs.mkdir(path.join(file, '素材'), {recursive:true})
+  await fs.mkdir(path.join(file, '视频'), {recursive:true})
   const id = randomUUID()
   folders[id] = file
   await fs.writeFile(settingsPath, JSON.stringify(folders))
@@ -128,7 +131,7 @@ async function command(op, x) {
       const folder = folders[x.folder]
       const manual = []
       for (const id of x.ids) if (folders[id] && existsSync(folders[id])) manual.push(register(folders[id]))
-      return { path: folder, manual, files: await scan(folder) }
+      return { path: folder, manual, files: folder ? await scan(path.join(folder,'素材')) : [] }
     }
     case 'hash': {
       const hash = createHash('sha256')
@@ -162,6 +165,57 @@ async function command(op, x) {
         '--ratio='+ratio,'--resolution='+resolution,'--duration='+durationSeconds,'--prompt='+prompt,'--count='+outputCount]
       if (x.nodeId) args.push(n)
       return (await run(args)).node
+    }
+    case 'quote': {
+      const quote = await run(['node','quote',p,n])
+      const item = quote.items[0]
+      if (item.error || !quote.confirmable || !Number.isInteger(quote.totalMaxCredits))
+        throw Error(item.error?.message || '当前节点无法报价')
+      return {credits:quote.totalMaxCredits, draft:quote.draftVersion, subject:quote.consumptionSubject}
+    }
+    case 'generate': {
+      const {credits,draft,subject} = x.quote
+      let auth
+      try {
+        const fresh = await command('quote',x)
+        if (fresh.credits > credits || fresh.draft !== draft || JSON.stringify(fresh.subject)!==JSON.stringify(subject))
+          return {state:'rejected',message:'报价或画布已变更，请重新确认'}
+        auth = await run(['node','confirm',p,n,'--credit-ceiling='+credits,'--yes'])
+      } catch (error) {
+        return {state:'rejected',message:error.message}
+      }
+      const result = await run(['node','run',p,n,'--submit-id='+x.submitId,'--credit-token='+auth.creditConfirmationToken])
+      const item = result.items[0]
+      return {state:item.state,message:item.error?.message}
+    }
+    case 'status': return run(['operation','status',p,'--',x.submitId])
+    case 'videoUrl': return (await run(['resource','download','--url-only',p,'--',x.resourceId])).downloadUrl
+    case 'openVideos':
+    case 'downloadVideo': {
+      const root = folders[x.folder]
+      if (!root) throw Error('请先选择项目目录')
+      const dir = path.join(root,'视频')
+      await fs.mkdir(dir,{recursive:true})
+      if (op === 'openVideos') {
+        const error = await shell.openPath(dir)
+        if (error) throw Error(error)
+        return
+      }
+      if (!/^[0-9A-Za-z_-]+$/.test(x.title)) throw Error('分镜编号无效')
+      const tmp = path.join(dir,randomUUID()+'.mp4')
+      try {
+        await run(['resource','download',p,'--output='+tmp,'--',x.resourceId])
+        let name = x.title
+        for (;;) {
+          try {
+            await fs.copyFile(tmp,path.join(dir,name+'.mp4'),fs.constants.COPYFILE_EXCL)
+            return name+'.mp4'
+          } catch (e) {
+            if (e.code !== 'EEXIST') throw e
+            name += '+'
+          }
+        }
+      } finally { await fs.rm(tmp,{force:true}) }
     }
     case 'removeUnused': {
       const info = await run(['node','delete',p,n])

@@ -162,11 +162,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { ArrowDown, Delete, UndoIcon } from '../icons'
-import { rowDuration, segmentTenths, shotCameraParts, type ShotTimingRow } from '../precisionTiming'
+import { actionPresets, speechRateOptions, rowDuration, segmentTenths, shotCameraParts, type ShotTimingRow } from '../precisionTiming'
 import { resolveDialogueVoice, type ResolvedTimingSegment } from '../timing'
 import type { ShotTextCharacter } from '../shotTextTokens'
 import {
-  DIALOGUE_SPEECH_RATE_LABELS, DIALOGUE_TONE_GROUPS, SHOT_CAMERA_GROUPS,
+  DIALOGUE_TONE_GROUPS, SHOT_CAMERA_GROUPS,
   type CharacterAsset, type DialogueSpeechRate, type ShotCameraPreset, type ShotCameraSettings, type ShotTimingSegment,
 } from '../types'
 import ShotBlockActions from './ShotBlockActions.vue'
@@ -203,9 +203,7 @@ watch(() => props.row, row => {
   extras.value = row.extras.map(extra => ({ ...extra }))
 }, { immediate: true })
 const requestedTenths = computed(() => rowDuration(segments.value, extras.value))
-const actionPresets = [0, 1, 1.5, 2, 2.5, 3, 4].map(value => ({ value, label: String(value) }))
-const speechRateOptions = (Object.keys(DIALOGUE_SPEECH_RATE_LABELS) as DialogueSpeechRate[])
-  .map(value => ({ value, label: DIALOGUE_SPEECH_RATE_LABELS[value] }))
+
 const voiceGroups = computed(() => [
   { label: '主角', emoji: '😎' as const, options: props.voices.filter(voice => voice.isMain) },
   { label: '配角', emoji: '🙂' as const, options: props.voices.filter(voice => !voice.isMain) },

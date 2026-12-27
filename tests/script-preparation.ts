@@ -18,7 +18,7 @@ import {
 } from '../src/defaults'
 import { analyzeScript, createPreparation, initialUnitScene, normalizeEpisodeUnits, normalizePreparation, parseCharacterBiographies, preparationPending, preparationState, preparationUnsplitShots, scriptTime, setPreparedUnitScript, stripScriptMetadata } from '../src/scriptPreparation'
 import { organizeScriptText } from '../src/episodeScript'
-import { extractDialogueText } from '../src/dialogue'
+import { expandDialogueRules, extractDialogueText, replacementRuleError, createOutputReplacer } from '../src/dialogue'
 import { normalizeAppState } from '../src/stateNormalization'
 import { buildDataFiles, assembleDataFiles, parseDataFile } from '../src/dataFiles'
 import { composePrompt } from '../src/prompt'
@@ -33,6 +33,10 @@ function assert(condition: unknown, message: string): asserts condition {
 }
 
 export async function runScriptPreparationTests() {
+  const terms = [{ id: 'terms', forbidden: '贱人、 畜生', replacement: '可爱' }]
+  assert(extractDialogueText('小明：贱人，畜生！', terms) === '可爱\n可爱', 'dialogue alternatives must share a replacement')
+  assert(replacementRuleError(expandDialogueRules([...terms, { ...terms[0], forbidden: '畜生' }])) === '原词不能重复', 'duplicate alternatives')
+  assert(createOutputReplacer(terms)!('贱人') === '贱人', 'output rules must retain literal punctuation')
   const config = normalizeGlobalConfig(await (await fetch('/config/default-config.json')).json())!
   const results: { name: string; passed: boolean; error?: string }[] = []
   async function test(name: string, action: () => unknown | Promise<unknown>) {

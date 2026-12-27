@@ -1,7 +1,7 @@
 <template>
   <div class="media-source">
     <el-icon title="本地"><LocalFileIcon /></el-icon>
-    <el-text size="small">{{ file(item)?.name || '未关联' }} {{ item.uses ? '· 引用 '+item.uses+' 次' : '' }}</el-text>
+    <el-text size="small">{{ file(item)?.name || '未关联' }}</el-text>
   </div>
   <div class="media-source">
     <el-icon title="即梦"><JimengIcon /></el-icon>

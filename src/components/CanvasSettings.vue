@@ -11,8 +11,8 @@
     </div>
     <el-text v-if="draft.projectId && account && draft.spaceId!==account.spaceId" type="warning">请切换回绑定画布的即梦空间</el-text>
   </el-form-item>
-  <el-form-item label="素材目录">
-    <el-input readonly :model-value="folder.path" placeholder="选择本机素材目录" @click="choose">
+  <el-form-item label="项目目录">
+    <el-input readonly :model-value="folder.path" placeholder="自动创建「素材」和「视频」文件夹" @click="choose">
       <template #append><el-button :icon="FolderConversion" aria-label="选择目录" @click.stop="choose" /></template>
     </el-input>
   </el-form-item>
@@ -21,21 +21,15 @@
       <el-option v-for="model in models.filter(m=>specFor(m))" :key="model.model" :value="model.model" :label="model.displayName" />
     </el-select>
   </el-form-item>
-  <el-form-item label="画面比例"><el-segmented v-model="draft.ratio" :options="ratios" block class="canvas-ratio">
-    <template #default="{ item }">
-      <span class="ratio-option">
-        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-          <rect v-bind="ratioBox(String(item))" rx="2" fill="none" stroke="currentColor" stroke-width="1.4" />
-        </svg>
-        {{ item }}
-      </span>
-    </template>
+  <el-form-item label="画面比例"><CanvasRatio v-model="draft.ratio" :ratios="ratios" /></el-form-item>
+  <el-form-item label="分辨率"><el-segmented v-model="draft.resolution" :options="resolutions" block style="width: 100%">
+    <template #default="{item}">{{ String(item).toUpperCase() }}</template>
   </el-segmented></el-form-item>
-  <el-form-item label="分辨率"><el-segmented v-model="draft.resolution" :options="resolutions" block style="width: 100%" /></el-form-item>
 </template>
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue'
 import { Plus, DocumentCopy, FolderConversion } from '../icons'
+import CanvasRatio from './CanvasRatio.vue'
 import { useCanvas, invoke, report, specFor, choices, emptyCanvas, type CanvasProject } from '../canvas'
 import { notify } from '../notification'
 const props=defineProps<{ project:{id:string;title:string;dreamina?:CanvasProject} }>()
@@ -49,11 +43,6 @@ const loading=ref(false)
 const spec=computed(()=>specFor(models.value.find(m=>m.model===draft.value.model)))
 const ratios=computed(()=>choices(spec.value,'--ratio'))
 const resolutions=computed(()=>choices(spec.value,'--resolution'))
-function ratioBox(ratio: string) {
-  const [w, h] = ratio.split(':').map(Number)
-  const scale = 20 / Math.max(w, h)
-  return { x: 12-w*scale/2, y: 12-h*scale/2, width: w*scale, height: h*scale }
-}
 function adapt(){
   if(!ratios.value.includes(draft.value.ratio)) draft.value.ratio=ratios.value[0]
   if(!resolutions.value.includes(draft.value.resolution)) draft.value.resolution=resolutions.value[0]
@@ -93,6 +82,7 @@ defineExpose({save(){
   if(draft.value.projectId!==props.project.dreamina?.projectId) {
     draft.value.materials={}
     draft.value.nodes={}
+    draft.value.videos={}
   }
   return draft.value.projectId ? draft.value : undefined
 }})
@@ -100,7 +90,5 @@ const {activeId}=useCanvas()
 </script>
 
 <style scoped>
-.canvas-ratio { width: 100%; height: 60px; }
-.ratio-option { display: grid; justify-items: center; gap: 3px; line-height: 18px; }
 .add-canvas { width: 100%; justify-content: flex-start; height: 34px; }
 </style>

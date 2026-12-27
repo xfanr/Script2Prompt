@@ -122,7 +122,7 @@ import { AddIcon, ArrowDown, ArrowUp, Search } from '../icons'
 import { editContent, fromRows, rowsOf, selectedContent, setDialogueNotes } from '../shotEditing'
 import { notify } from '../notification'
 import { createId as newLineId } from '../defaults'
-import { dialogueNodes, projectDocument, type ShotDocument, type ShotNode, type TimedNode } from '../shotDocument'
+import { dialogueNodes, projectDocument, type ShotDocument, type TimedNode } from '../shotDocument'
 import { readShotClipboard } from '../shotClipboard'
 import ShotBlockActions from './ShotBlockActions.vue'
 import { firstFrameBodyStart, hasFirstFrame, parseShotComments } from '../firstFrame'
@@ -674,18 +674,9 @@ function saveShotCamera(camera?: ShotCameraSettings) {
   commitContent(fromRows(rows))
 }
 
-function hasCameraNote(node: ShotDocument[number]): node is ShotNode {
-  return typeof node !== 'string' && node.type === 'shot' && !node.hidden && Boolean(node.camera?.text?.trim())
-}
-const hasCameraNotes = computed(() => props.modelValue.some(hasCameraNote))
-
-function clearCameraNotes() {
-  commitContent(props.modelValue.map(node => {
-    if (!hasCameraNote(node)) return node
-    const { text, ...camera } = node.camera!
-    return { ...node, camera: Object.keys(camera).length ? camera : undefined }
-  }))
-  nextTick(() => editor?.focus())
+function applyAdjustment(content:ShotDocument) {
+  commitContent(content)
+  nextTick(()=>editor?.focus())
 }
 
 function removeTimeBlock(lineStart: number) {
@@ -842,7 +833,7 @@ function revealReference(from: number, to: number) {
   editor.focus()
 }
 
-defineExpose({ hasSelection, hasCameraNotes, clearCameraNotes, copySource, revealReference })
+defineExpose({ hasSelection, applyAdjustment, copySource, revealReference })
 
 function pasteShotContent(view: EditorView, content: ShotDocument) {
   const { state } = view

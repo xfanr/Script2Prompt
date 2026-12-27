@@ -225,35 +225,14 @@
           <el-tabs v-model="workspaceSidebarTab" class="panel episode-panel material-library-panel workspace-sidebar-tabs" aria-label="工作区侧栏">
             <el-tab-pane label="素材库" name="materials">
               <div class="material-library-search-row">
-                <el-input v-model="materialLibrarySearch" :prefix-icon="Search" clearable placeholder="搜索素材" aria-label="搜索素材库">
-                  <template #suffix>
-                    <el-dropdown :persistent="false" trigger="click" @command="openMaterialAddDialog($event, materialLibraryEpisode ?? activeEpisode)">
-                      <el-button :icon="AddIcon" link aria-label="新增素材" />
-                      <template #dropdown><el-dropdown-menu @click.stop>
-                        <el-dropdown-item command="scenes">添加场景</el-dropdown-item>
-                        <el-dropdown-item command="characters">添加角色</el-dropdown-item>
-                      </el-dropdown-menu></template>
-                    </el-dropdown>
-                  </template>
-                </el-input>
+                <el-input v-model="materialLibrarySearch" :prefix-icon="Search" clearable placeholder="搜索素材" aria-label="搜索素材库" />
                 <template v-if="desktop">
                   <el-button :icon="RefreshOneIcon" circle text title="刷新目录和画布" :loading="canvasOperation?.mode === 'refresh'" :disabled="canvasBusy" @click="canvas.refresh().catch(canvasError)" />
                   <el-button :icon="Upload" circle text title="同步筛选范围内的素材" :loading="canvasOperation?.mode === 'upload'" :disabled="canvasBusy" @click="syncVisibleMaterials" />
                 </template>
               </div>
               <div class="material-library-filters" role="group" aria-label="素材筛选">
-                <el-dropdown :persistent="false" trigger="click" placement="bottom-start" :max-height="320" @command="materialLibraryEpisodeId = $event">
-                  <el-button text class="material-library-filter material-episode-filter" :aria-label="`筛选分集：${materialLibraryEpisode?.title ?? '全集'}`">
-                    <span class="material-episode-filter-label">{{ materialLibraryEpisode ? formatEpisodeSummaryNumber(materialLibraryEpisode) : '全集' }}</span><el-icon><ArrowDown /></el-icon>
-                  </el-button>
-                  <template #dropdown>
-                    <el-dropdown-menu>
-                      <el-dropdown-item command="" :aria-current="!materialLibraryEpisode">全集</el-dropdown-item>
-                      <el-dropdown-item v-for="episode in activeGroupEpisodes" :key="episode.id"
-                        :command="episode.id" :aria-current="materialLibraryEpisode?.id === episode.id">{{ episode.title }}</el-dropdown-item>
-                    </el-dropdown-menu>
-                  </template>
-                </el-dropdown>
+                <SidebarEpisodeFilter v-model="materialLibraryEpisodeId" :episodes="activeGroupEpisodes" />
                 <el-dropdown v-if="desktop" trigger="click" placement="bottom-start" @command="materialLibraryType = $event">
                   <el-button text class="material-library-filter" aria-label="筛选素材类型">
                     {{ materialLibraryTypeOptions.find(o => o.value === materialLibraryType)?.label }}<el-icon><ArrowDown /></el-icon>
@@ -271,9 +250,14 @@
                 </el-segmented>
                 <el-segmented v-else v-model="materialLibraryType" :options="materialLibraryTypeOptions" block aria-label="筛选素材类型" />
               </div>
-              <el-scrollbar :key="`${materialLibraryEpisode?.id ?? activeEpisode?.groupId}:${materialLibraryType}`" class="material-management-scrollbar">
+              <el-scrollbar :key="`${materialLibraryEpisodeId || activeEpisode?.groupId}:${materialLibraryType}`" class="material-management-scrollbar">
                 <section v-for="section in materialLibrarySections" :key="section.id" class="material-library-section" :aria-label="section.title">
-                  <h3 v-if="materialLibrarySections.length > 1" class="material-library-section-title"><UiEmoji :emoji="section.emoji" />{{ section.title }}</h3>
+                  <h3 class="material-library-section-title">
+                    <UiEmoji :emoji="section.emoji" />{{ section.title }}
+                    <el-button v-if="section.id !== 'props'" :icon="AddIcon" link type="primary"
+                      :title="'添加' + section.title" :aria-label="'添加' + section.title"
+                      @click="openMaterialAddDialog(section.id, materialLibraryEpisode ?? activeEpisode)" />
+                  </h3>
                   <div v-if="desktop && canvasGrid" class="canvas-grid" :class="{ 'character-grid': section.id === 'characters' }">
                     <CanvasThumb v-for="item in canvasCards[section.id]" :key="mediaKey(item)" :item="item"
                       :label="section.id === 'characters' ? '服装图片' : section.title + '图片'" />
@@ -316,8 +300,22 @@
               </el-scrollbar>
             </el-tab-pane>
             <el-tab-pane label="剧本原文" name="original-script" lazy>
-              <textarea :key="activeEpisode?.id" :value="activeEpisode?.scriptText ?? ''" class="workspace-original-script"
-                aria-label="剧本原文" placeholder="本集暂无剧本原文" readonly />
+              <div class="material-library-search-row">
+                <el-input v-model="scriptSearch" :prefix-icon="Search" clearable placeholder="搜索原文" aria-label="搜索剧本原文" />
+              </div>
+              <div class="material-library-filters">
+                <SidebarEpisodeFilter v-model="scriptScope" :episodes="activeGroupEpisodes" />
+              </div>
+              <div ref="scriptPanel" class="workspace-original-script selectable-text" aria-label="剧本原文">
+                <section v-for="entry in scriptEntries" :key="entry.id">
+                  <component v-for="(parts, line) in entry.lines" :key="line" :is="line ? 'p' : 'strong'">
+                    <template v-for="(part, i) in parts" :key="i">
+                      <mark v-if="i % 2">{{ part }}</mark><template v-else>{{ part }}</template>
+                    </template>
+                  </component>
+                  <span v-if="entry.empty" class="empty-note">本集暂无剧本原文</span>
+                </section>
+              </div>
             </el-tab-pane>
           </el-tabs>
         </aside>
@@ -331,6 +329,7 @@
               :data-shot-id="shot.id"
               class="shot-row"
               :class="{
+                'desktop-shot': !!desktop,
                 'is-complete': shot.status === 'complete',
                 'is-collapsed': isShotCollapsed(shot),
                 'is-viewport-placeholder': !isShotMounted(shot.id),
@@ -344,51 +343,48 @@
               <div class="shot-meta">
                 <div class="shot-index-area">
                   <span class="shot-order">{{ order }}</span>
-                  <span class="shot-number" :class="{ 'action-success': feedback === 'number:' + shot.id }" @dblclick.stop.prevent="copyWithFeedback(shotCopyLabel(shot), 'number:' + shot.id)">{{ formatShotNumber(episode, index) }}{{ shotDetailSuffix(shot) }}{{ linkedCurrentShotIds.has(shot.id) ? '（衔接中）' : '' }}</span>
-                  <div v-if="isShotMounted(shot.id)" class="shot-version-bar" role="group" aria-label="分镜版本与操作"
-                    :class="{ 'is-deleting': pendingShotDeletion?.shotId === shot.id }" @dblclick.stop>
-                    <el-segmented v-if="!isShotCollapsed(shot) && shot.detailVersions.length > 1"
-                      class="segmented-compact shot-version-switch" size="small" aria-label="切换分镜版本"
-                      :model-value="activeShotVersion(shot).id"
-                      :options="shot.detailVersions.map((version, versionIndex) => ({ value: version.id, label: shotVersionLetter(versionIndex) }))"
-                      @change="switchShotVersion(shot, shot.detailVersions.find(version => version.id === $event)!)" />
-                    <div class="shot-version-actions">
-                      <el-button class="shot-completion-button" :icon="CheckCorrectIcon" type="primary" size="small" text :bg="shot.status === 'complete'"
-                        :aria-pressed="shot.status === 'complete'"
-                        :title="shot.status === 'complete' ? '标记为未完成' : '标记为完成'"
-                        :aria-label="shot.status === 'complete' ? '标记为未完成' : '标记为完成'"
-                        @click="shot.status = shot.status === 'complete' ? 'incomplete' : 'complete'" />
-                      <el-button v-if="!isShotCollapsed(shot)" :icon="AddIcon" type="primary" size="small" text
+                  <span v-if="isShotCollapsed(shot)" class="shot-number" @dblclick.stop.prevent="copyWithFeedback(shotCopyLabel(shot), 'number:' + shot.id)">{{ shotCopyLabel(shot) }}（衔接中）</span>
+                  <div v-else-if="isShotMounted(shot.id)" class="shot-version-bar" role="group" aria-label="分镜版本与操作" @dblclick.stop>
+                      <el-button :icon="AddIcon" text
                         title="复制当前分镜详情和素材为新版本" aria-label="添加版本" @click="addShotVersion(shot, $event)" />
-                      <el-dropdown v-if="!isShotCollapsed(shot) && shot.detailVersions.length > 1" trigger="click" placement="bottom-start"
+                    <el-segmented class="segmented-compact shot-version-switch" size="small" aria-label="切换分镜版本"
+                      :model-value="activeShotVersion(shot).id"
+                      :options="shot.detailVersions.map((version, i) => ({value:version.id, label:(i === 0 ? formatShotNumber(episode,index) : '') + (shot.detailVersions.length > 1 ? shotVersionLetter(i) : '')}))"
+                      @change="switchShotVersion(shot, shot.detailVersions.find(version => version.id === $event)!)"
+                      @dblclick.stop.prevent="copyWithFeedback(shotCopyLabel(shot), 'number:' + shot.id)">
+                      <template #default="{item}">
+                        <span class="shot-number" :class="{ 'action-success': feedback === 'number:' + shot.id && item.value === activeShotVersion(shot).id }">{{ item.label }}</span>
+                      </template>
+                    </el-segmented>
+                      <el-dropdown v-if="shot.detailVersions.length > 1" trigger="click" placement="bottom-start"
                         :persistent="false" max-height="320px" @command="requestShotDeletion(shot, $event)">
-                        <el-button class="shot-delete-trigger" :icon="Delete" type="primary" size="small" text
+                        <el-button class="shot-delete-trigger" :icon="Delete" text
                           :bg="pendingShotDeletion?.shotId === shot.id" title="删除选项" aria-label="删除选项" />
                         <template #dropdown>
                           <el-dropdown-menu>
-                            <el-dropdown-item command="">删除整条分镜</el-dropdown-item>
+                            <el-dropdown-item command="">整体</el-dropdown-item>
                             <el-dropdown-item v-for="(version, versionIndex) in shot.detailVersions" :key="version.id" :command="version.id" :divided="versionIndex === 0">
-                              删除版本 {{ shotVersionLetter(versionIndex) }}
+                              {{ shotVersionLetter(versionIndex) }}
                             </el-dropdown-item>
                           </el-dropdown-menu>
                         </template>
                       </el-dropdown>
-                      <el-button v-else class="shot-delete-trigger" :icon="Delete" type="primary" size="small" text
+                      <el-button v-else class="shot-delete-trigger" :icon="Delete" text
                         :bg="pendingShotDeletion?.shotId === shot.id"
                         title="删除分镜" aria-label="删除分镜" @click="requestShotDeletion(shot)" />
-                    </div>
                     <el-popconfirm v-if="pendingShotDeletion?.shotId === shot.id" virtual-triggering
                       :reference-el="pendingShotDeletion.anchor" :trigger="[]" :visible="true"
-                      :title="pendingShotDeletion.title" placement="bottom-start"
+                      title="确认删除这条分镜？" placement="bottom-start"
                       confirm-button-text="删除"
                       @update:visible="(visible: boolean) => { if (!visible) pendingShotDeletion = null }"
-                      @confirm="confirmShotDeletion(shot)" />
+                      @confirm="pendingShotDeletion = null; deleteShot(shot.id)" />
                   </div>
                 </div>
-                <el-button-group v-if="desktop && isShotMounted(shot.id)" class="canvas-action" type="default" size="default" @dblclick.stop>
-                  <el-button :icon="AddIcon" :loading="canvasOperation?.mode === 'create' && canvasOperation.shotId === shot.id" :disabled="canvasBusy || canvas.hasNode(shot)" @click="canvas.execute(shot, 'create', $event.currentTarget as HTMLButtonElement)">创建</el-button>
-                  <el-button :icon="ReplaceFileIcon" :loading="canvasOperation?.mode === 'update' && canvasOperation.shotId === shot.id" :disabled="canvasBusy || !canvas.hasNode(shot)" @click="canvas.execute(shot, 'update', $event.currentTarget as HTMLButtonElement)">更新</el-button>
-                </el-button-group>
+                <el-button v-if="!desktop || isShotCollapsed(shot)" class="shot-completion-button" :icon="CheckCorrectIcon" :type="shot.status === 'complete' ? 'success' : 'default'" circle
+                        :aria-pressed="shot.status === 'complete'"
+                        :title="shot.status === 'complete' ? '标记为未完成' : '标记为完成'"
+                        :aria-label="shot.status === 'complete' ? '标记为未完成' : '标记为完成'"
+                        @click="shot.status = shot.status === 'complete' ? 'incomplete' : 'complete'" />
               </div>
 
               <div v-if="isShotMounted(shot.id) && !isShotCollapsed(shot)" class="shot-grid">
@@ -413,8 +409,7 @@
                           </el-scrollbar>
                         </el-popover>
                         <el-button class="title-copy-button" :icon="Search" text type="primary" title="识别角色" aria-label="识别角色" @click="detectShotCharacters(shot)" />
-                        <el-button v-if="shotEditorRefs.get(shot.id)?.hasCameraNotes" class="title-copy-button" :icon="ClearFormatIcon" text type="primary"
-                          title="清除全部镜头说明" aria-label="清除全部镜头说明" @click="shotEditorRefs.get(shot.id)?.clearCameraNotes()" />
+                        <ShotAdjustments :shot="shot" @apply="shotEditorRefs.get(shot.id)?.applyAdjustment($event)" />
                       </div>
                     </div>
                     <div class="script-title-stats" role="group" aria-label="分镜时长">
@@ -489,6 +484,10 @@
                         </el-dropdown>
                       </div>
                     </div>
+                    <el-scrollbar v-if="desktop && shotDisplay(shot).previews.value.length" class="shot-preview-scroll" view-class="canvas-grid shot-previews">
+                      <CanvasThumb v-for="entry in shotDisplay(shot).previews.value" :key="entry.id"
+                        :item="entry.item" :label="entry.label" :class="{ 'outfit-preview':entry.label==='服装图片' }" compact />
+                    </el-scrollbar>
                     <div v-for="scene in shot.scenes" :key="scene.id" class="config-line scene-line">
                       <div class="shot-material-control scene-selection-controls scene-reference-controls">
                         <span class="shot-reference-name scene-name-control" :title="scene.name || '选择场景'" @dblclick.stop.prevent="(scene.name || shot.usePositionReference) && copySceneReference(shot, scene)">
@@ -511,17 +510,20 @@
                                 </div>
                               </li>
                               <el-dropdown-item v-for="option in shotDisplay(shot).references.value.options" :key="option.id" :divided="option.divided" :aria-current="option.selected" @click="selectShotReference(shot, option.id)">
-                                <CanvasHover :item="canvasImage(option.name)"><span class="canvas-option">{{ option.label }}<span v-if="option.id === shot.id && !option.selected" class="current-shot-arrow">⬅️</span></span></CanvasHover>
+                                <CanvasOptionImage :item="canvasImage(option.name)" />
+                                <span>{{ option.name }}<span v-if="option.id === shot.id && !option.selected" class="current-shot-arrow">⬅️</span></span>
                               </el-dropdown-item>
                             </el-dropdown-menu>
                           </template>
                         </el-dropdown>
-                        <el-dropdown :persistent="false" class="scene-asset-dropdown" trigger="click" @command="selectShotSceneAsset(episode, scene, $event)">
-                          <el-button :icon="Switch" aria-label="选择场景" title="选择场景" />
+                        <el-dropdown :ref="el=>setPreviewMenu(scene,el)" :popper-options="previewOptions(scene)"
+                          :persistent="false" class="scene-asset-dropdown" trigger="click" @command="selectShotSceneAsset(episode, scene, $event)">
+                          <el-button :icon="Switch" aria-label="选择场景" @click.capture="previewAnchors.delete(scene)" @keydown.capture="previewAnchors.delete(scene)" title="选择场景" />
                           <template #dropdown>
                             <el-dropdown-menu>
                               <el-dropdown-item v-for="item in shotSceneAssetOptions(episode, shot)" :key="sceneAssetKey(item)" :command="item" :aria-current="sceneAssetKey(item) === sceneAssetKey(scene)">
-                                <CanvasHover :item="canvasImage(sceneReferenceName(item))"><span class="canvas-option">{{ sceneAssetLabel(item) }}</span></CanvasHover>
+                                <CanvasOptionImage :item="canvasImage(sceneReferenceName(item))" />
+                                <span>{{ sceneAssetLabel(item) }}</span>
                               </el-dropdown-item>
                             </el-dropdown-menu>
                           </template>
@@ -545,6 +547,7 @@
                         @click="openMaterialEditDialog('scenes', sceneAssetKey(scene), episode)"
                       />
                     </div>
+                    <el-scrollbar class="character-config-scroll">
                     <VueDraggable
                       v-model="shot.characters"
                       class="character-config-list"
@@ -569,12 +572,14 @@
                             <span class="shot-reference-emoji"><UiEmoji :emoji="appearance.emoji" /></span>
                             <span class="shot-reference-name-label" :class="{ 'action-success': feedback === 'role:' + shot.id + character.id }">{{ character.name }}</span>
                           </span>
-                          <el-dropdown :persistent="false" v-if="appearance.outfits.length > 1 && (!character.voiceOnly || appearance.ensemble)" class="material-choice" trigger="click" @command="character.outfitId = $event || null">
-                            <button class="material-choice-label" type="button" :title="appearance.outfitName" :aria-label="`${character.name}服装`">{{ appearance.outfitName || '待分配' }}</button>
+                          <el-dropdown :ref="el=>setPreviewMenu(character,el)" :popper-options="previewOptions(character)"
+                            :persistent="false" v-if="appearance.outfits.length > 1 && (!character.voiceOnly || appearance.ensemble)" class="material-choice" trigger="click" @command="character.outfitId = $event || null">
+                            <button class="material-choice-label" type="button" @click.capture="previewAnchors.delete(character)" @keydown.capture="previewAnchors.delete(character)" :title="appearance.outfitName" :aria-label="`${character.name}服装`">{{ appearance.outfitName || '待分配' }}</button>
                             <template #dropdown>
                               <el-dropdown-menu>
                                 <el-dropdown-item v-for="outfit in shotOutfitSelection(appearance.outfits, appearance.unitOutfitId, character.outfitId).options" :key="outfit.value" :command="outfit.value" :aria-current="outfit.selected">
-                                  <CanvasHover :item="outfit.label === '待分配' ? undefined : canvasImage(canvasOutfit(character.name, outfit.label))"><span class="canvas-option">{{ outfit.label }}{{ outfit.value === '' ? ' · 跟随单元' : '' }}</span></CanvasHover>
+                                  <CanvasOptionImage :item="outfit.label === '待分配' ? undefined : canvasImage(canvasOutfit(character.name, outfit.label))" />
+                                  <span>{{ outfit.label }}<UiEmoji v-if="outfit.value === ''" class="follow-unit" emoji="💡" label="跟随单元" /></span>
                                 </el-dropdown-item>
                               </el-dropdown-menu>
                             </template>
@@ -629,6 +634,7 @@
                       />
                       </div>
                     </VueDraggable>
+                    </el-scrollbar>
                     <ShotPropList v-if="shotDisplay(shot).propReferences.value.length" :key="activeShotVersion(shot).id"
                       :references="shotDisplay(shot).propReferences.value"
                       @reveal="(from, to) => shotEditorRefs.get(shot.id)?.revealReference(from, to)" />
@@ -636,46 +642,50 @@
                 </section>
 
                 <section class="shot-cell preview-cell">
-                  <div class="cell-title preview-title">
-                    <span class="preview-title-label">
-                      <el-tooltip :content="promptPreviewStatus(shot).htmlMessage" placement="top" raw-content>
-                        <el-icon
-                          class="prompt-preview-status"
-                          :class="promptPreviewStatus(shot).type"
-                          :aria-label="promptPreviewStatus(shot).message"
-                        >
-                          <WarningFilled v-if="promptPreviewStatus(shot).type === 'warning'" />
-                          <CircleCheckFilled v-else />
-                        </el-icon>
-                      </el-tooltip>
-                      分镜输出
-                      <el-button
-                        class="title-copy-button"
-                        v-bind="copyIcon('prompt:' + shot.id)"
-                        text
-                        type="primary"
-                        title="复制完整提示词"
-                        aria-label="复制完整提示词"
-                        @click="copyPrompt(shot)"
-                      />
-                      <el-button type="primary" text :bg="shot.showOutputSeconds !== false"
-                        :aria-pressed="shot.showOutputSeconds !== false"
-                        :title="shot.showOutputSeconds === false ? '显示输出秒数' : '隐藏输出秒数'"
-                        @click="shot.showOutputSeconds = shot.showOutputSeconds === false">秒数</el-button>
-                    </span>
-                    <el-button
-                      type="primary"
-                      text
-                      :bg="fullPromptShotIds.has(shot.id)"
-                      :aria-pressed="fullPromptShotIds.has(shot.id)"
-                      :title="fullPromptShotIds.has(shot.id) ? '仅显示分镜详情' : '显示完整提示词'"
-                      :aria-label="fullPromptShotIds.has(shot.id) ? '仅显示分镜详情' : '显示完整提示词'"
-                      @click="fullPromptShotIds.has(shot.id) ? fullPromptShotIds.delete(shot.id) : fullPromptShotIds.add(shot.id)"
-                    >完整</el-button>
-                  </div>
-                  <pre class="selectable-text">{{ promptFor(shot, !fullPromptShotIds.has(shot.id)) }}</pre>
+                  <VideoHistory v-if="desktop && videoVisible(shot)" :key="activeShotVersion(shot).id"
+                    :id="activeShotVersion(shot).id" :shot="shot" />
+                  <template v-else>
+                    <div class="cell-title preview-title">
+                      <span class="preview-title-label">
+                        <el-tooltip :content="promptPreviewStatus(shot).htmlMessage" placement="top" raw-content>
+                          <el-icon
+                            class="prompt-preview-status"
+                            :class="promptPreviewStatus(shot).type"
+                            :aria-label="promptPreviewStatus(shot).message"
+                          >
+                            <WarningFilled v-if="promptPreviewStatus(shot).type === 'warning'" />
+                            <CircleCheckFilled v-else />
+                          </el-icon>
+                        </el-tooltip>
+                        分镜输出
+                        <el-button
+                          class="title-copy-button"
+                          v-bind="copyIcon('prompt:' + shot.id)"
+                          text
+                          type="primary"
+                          title="复制完整提示词"
+                          aria-label="复制完整提示词"
+                          @click="copyPrompt(shot)"
+                        />
+                        <el-button type="primary" text :bg="shot.showOutputSeconds !== false"
+                          :aria-pressed="shot.showOutputSeconds !== false"
+                          :title="shot.showOutputSeconds === false ? '显示输出秒数' : '隐藏输出秒数'"
+                          @click="shot.showOutputSeconds = shot.showOutputSeconds === false">秒数</el-button>
+                      </span>
+                    </div>
+                    <pre class="selectable-text">{{ promptFor(shot) }}</pre>
+                  </template>
+                  <VideoSwitch v-if="desktop" :id="activeShotVersion(shot).id" />
                 </section>
               </div>
+              <GenerateShot :ref="el=>setGenerator(shot.id,el)" v-if="desktop && isShotMounted(shot.id) && !isShotCollapsed(shot)" :key="activeShotVersion(shot).id"
+                :shot="shot" :id="activeShotVersion(shot).id">
+                <el-button class="shot-completion-button" circle :icon="shot.status === 'complete' ? CheckCorrectIcon : SquareIcon"
+                  :aria-pressed="shot.status === 'complete'"
+                  :title="shot.status === 'complete' ? '标记为未完成' : '标记为完成'"
+                  :aria-label="shot.status === 'complete' ? '标记为未完成' : '标记为完成'"
+                  @click="shot.status = shot.status === 'complete' ? 'incomplete' : 'complete'" />
+              </GenerateShot>
             </ShotRow>
             <div ref="neighborScrollSpacerRef" class="neighbor-scroll-spacer" style="flex: 0 0 0px" aria-hidden="true"></div>
           </section>
@@ -690,6 +700,8 @@
               />
               <el-button text circle :icon="NextEpisodeUnit" :bg="activeEpisode.showNextEpisodeUnit" :disabled="Boolean(nextEpisodeUnit.reason)" :title="nextEpisodeUnit.reason || '衔接下集单元'" aria-label="衔接下集单元" :aria-pressed="activeEpisode.showNextEpisodeUnit" @click="toggleNeighborUnit(1)" />
             </div>
+            <VideoManager v-if="desktop && activeEpisode && canvas.config.value" :key="activeGroupId ?? undefined"
+              :episode="activeEpisode" :episodes="activeGroupEpisodes" @locate="locateVideo" />
           </nav>
         </main>
         </div>
@@ -1166,10 +1178,10 @@ import EpisodeSplitNumberCell from './components/EpisodeSplitNumberCell.vue'
 import { activePromptProfile, cloneGlobalConfig, mergeGlobalConfigs, normalizeGlobalConfigSnapshot } from './config'
 import { resolveShotColors, shotKeywordPattern } from './shotAppearance'
 import { ElMessageBox, ElRadioGroup, ElRadioButton, type CascaderValue, type DropdownInstance } from 'element-plus'
-import { AddIcon, ArrowDown, Check, CheckCorrectIcon, CircleCheckFilled, CloseBold, Coin, DataAnalysis, SettingComputerIcon, DataLine, Delete, DialogueTabIcon, Download, Grape, Location, MainCharacter, ScriptAnalysisIcon, Microphone, Moon, MoreFilled, Mute, Notebook, NextEpisodeUnit, OverwriteIcon, Position, PositionReference, PreviousEpisodeUnit, Search, Setting, Sort, Sunny, Switch, Upload, User, WarningFilled, WriteIcon } from './icons'
+import { AddIcon, ArrowDown, Check, SquareIcon, CheckCorrectIcon, CircleCheckFilled, CloseBold, Coin, DataAnalysis, SettingComputerIcon, DataLine, Delete, DialogueTabIcon, Download, Grape, Location, MainCharacter, ScriptAnalysisIcon, Microphone, Moon, MoreFilled, Mute, Notebook, NextEpisodeUnit, OverwriteIcon, Position, PositionReference, PreviousEpisodeUnit, Search, Setting, Sort, Sunny, Switch, Upload, User, WarningFilled, WriteIcon } from './icons'
 import { englishLines } from './englishTiming'
 import { initializeEnglish, languageOptions, spokenLines } from './translations'
-import { applyDialogueReplacementRules, createOutputReplacer, extractDialogueText, replaceDialogueText, replacementRuleError } from './dialogue'
+import { expandDialogueRules, applyDialogueReplacementRules, createOutputReplacer, extractDialogueText, replaceDialogueText, replacementRuleError } from './dialogue'
 import { clearInteriorEpisodeContacts, contactEditableEpisodeIds, renameEpisodeContacts } from './episodeContacts'
 import { clearInteriorSplitEpisodeNumbers, consecutiveEpisodeGroups, episodePreviewRanges } from './episodeSplits'
 import { effectiveProductionData, formatPoints, invoiceUsedPoints, mergePointInvoices, remapPointInvoices } from './pointLedger'
@@ -1192,7 +1204,6 @@ import {
   buildDetectedCharacters,
   composeCharacterSettings,
   composePrompt,
-  composeShotDetail,
   detectCharacters,
   firstFrameSceneReference,
   formatPromptReferenceName,
@@ -1210,7 +1221,7 @@ import { characterAssetsFor as assetsFor, initializeSharedCharacters, characterA
 import { compareCharacterAssets, episodeCharacterUnits, extendCharacterScopes, mapCharacterUnitReferences, pruneCharacterScopes, referencedCharacterNames } from './characterScopes'
 import { formatPromptReferences } from './prompt'
 import { firstFrameBodyStart, hasFirstFrame, parseShotComments } from './firstFrame'
-import { ClearFormatIcon, DeleteCharacterIcon, HomeBackIcon, GoStart, GoEnd, OutfitDescriptionIcon, PointBalanceIcon, ProjectCardSettingIcon, ProjectSettingIcon } from './icons'
+import { DeleteCharacterIcon, HomeBackIcon, GoStart, GoEnd, OutfitDescriptionIcon, PointBalanceIcon, ProjectCardSettingIcon, ProjectSettingIcon } from './icons'
 import { ProjectFolder, ProjectFolderFilled, ArchiveFolder, HistoryFolder, HistoryFolderFilled, MoreOneIcon } from './icons'
 import { normalizeAppState, normalizePromptReview } from './stateNormalization'
 import { reconcileProjects, type ProjectChoice, type ProjectCopy } from './projectMerge'
@@ -1222,13 +1233,21 @@ import ShotDurationLimitMenu from './components/ShotDurationLimitMenu.vue'
 import ShotTextEditor from './components/ShotTextEditor.vue'
 import ShotCompletionPrism from './components/ShotCompletionPrism.vue'
 import ShotPropList from './components/ShotPropList.vue'
-import { MaterialListIcon, MaterialGridIcon, RefreshOneIcon, ReplaceFileIcon } from './icons'
+import { MaterialListIcon, MaterialGridIcon, RefreshOneIcon } from './icons'
 import { provideCanvas, desktop, image as canvasImage, audio as canvasAudio, key as mediaKey, basename, outfit as canvasOutfit, report as canvasError, type Material as CanvasMaterial } from './canvas'
 import CanvasAccount from './components/CanvasAccount.vue'
 import CanvasSettings from './components/CanvasSettings.vue'
+import GenerateShot from './components/GenerateShot.vue'
+import VideoHistory from './components/VideoHistory.vue'
+import VideoSwitch from './components/VideoSwitch.vue'
+import VideoManager from './components/VideoManager.vue'
+import ShotAdjustments from './components/ShotAdjustments.vue'
+import { provideGeneration } from './videoGeneration'
 import CanvasPicker from './components/CanvasPicker.vue'
 import CanvasFile from './components/CanvasFile.vue'
 import type { FileChoice } from './canvas'
+import SidebarEpisodeFilter from './components/SidebarEpisodeFilter.vue'
+import CanvasOptionImage from './components/CanvasOptionImage.vue'
 import CanvasHover from './components/CanvasHover.vue'
 import CanvasThumb from './components/CanvasThumb.vue'
 import UiEmoji from './components/UiEmoji.vue'
@@ -1244,7 +1263,7 @@ import { dialogueNodes, documentSegments, projectDocument, shotText, type ShotDo
 import { resolveDialogueVoice } from './timing'
 import { buildDataFiles, canonicalJson, groupFilePath, mergeDownloadedFiles } from './dataFiles'
 import { acceptDownloadedFiles, downloadDataFiles, uploadDataFiles, type TransferItem, type TransferResult } from './webdavSync'
-import { notify } from './notification'
+import { notify, notifyUndo } from './notification'
 import { useActionFeedback } from './useActionFeedback'
 import { copyText } from './clipboard'
 import {
@@ -1322,7 +1341,6 @@ const materialLibraryTypeOptions = [
   ...materialLibraryTypes.map(({ id, title }) => ({ value: id, label: title })),
 ]
 const materialLibrarySearch = ref('')
-const fullPromptShotIds = ref(new Set<string>())
 const expandedReferenceShotIds = ref(new Set<string>())
 const shotReferenceUseCounts = computed(() => {
   const counts = new Map<string, number>()
@@ -1556,7 +1574,7 @@ const shotListRef = ref<HTMLElement | null>(null)
 const visibleShotIds = shallowRef(new Set<string>())
 const focusedShotId = ref('')
 const shotDisplays = new WeakMap<Shot, ReturnType<typeof createShotDisplay>>()
-const pendingShotDeletion = shallowRef<{ shotId: string; versionId: string; title: string; anchor: HTMLElement } | null>(null)
+const pendingShotDeletion = shallowRef<{ shotId: string; anchor: HTMLElement } | null>(null)
 const dataDialogVisible = ref(false)
 const reviewDialogVisible = ref(false)
 const dialogueDialogVisible = ref(false)
@@ -1754,12 +1772,12 @@ const projectTab = ref('基础设置')
 const canvasTabOpened = ref(false)
 watch(projectTab, tab => { if (tab === '即梦画布') canvasTabOpened.value = true })
 const canvasSettings = ref<InstanceType<typeof CanvasSettings>>()
-const canvas = provideCanvas(activeProject, shot => {
+const canvas = provideCanvas(activeProject, (shot, seconds) => {
   const timing = shotDisplay(shot).timing.value
   return {
     title: formatShotNumber(episodeForShot(shot), shotIndex(shot)) + shotDetailSuffix(shot),
-    prompt: buildShotPrompt(shot, false, timing, true),
-    duration: Math.max(4, Math.ceil(timing.totalTenths / 10)),
+    prompt: buildShotPrompt(shot, seconds ? {...timing,outputSeconds:seconds} : timing, true),
+    duration: seconds ?? Math.ceil(timing.totalTenths / 10),
     missing: missingEnglish(shot),
   }
 }, () => {
@@ -1767,6 +1785,11 @@ const canvas = provideCanvas(activeProject, shot => {
   projectTab.value = '即梦画布'
   canvasTabOpened.value = true
 }, saveNow)
+const generation = provideGeneration(canvas, () => state.episodeGroups, saveNow)
+function videoVisible(shot:Shot) {
+  const id = activeShotVersion(shot).id
+  return generation.playing[id] !== false && !!canvas.config.value?.videos?.[id]?.history?.length
+}
 const { grid: canvasGrid, busy: canvasBusy, operation: canvasOperation } = canvas
 const projectDraft = ref<Pick<EpisodeGroup, 'id' | 'title' | 'fullName' | 'promptProfileId' | 'referenceMode' | 'dialogueLanguage' | 'outputReplacementRules' | 'dreamina'>>()
 
@@ -1826,7 +1849,33 @@ const episodeShotCounts = computed(() => {
   return counts
 })
 const currentEpisodeUnfinishedCount = computed(() => episodeShotCounts.value.get(activeEpisode.value?.id ?? '')?.unfinished ?? 0)
-const materialLibraryEpisode = computed(() => activeGroupEpisodes.value.find(episode => episode.id === materialLibraryEpisodeId.value))
+const scriptScope = ref('nearby')
+const scriptSearch = ref('')
+const scriptPanel = ref<HTMLElement>()
+const nearbyEpisodes = computed(() => activeEpisode.value ? continuousEpisodes(activeGroupEpisodes.value, activeEpisode.value) : [])
+function sidebarEpisodes(scope: string) {
+  if (scope === 'nearby') return nearbyEpisodes.value
+  const selected = activeGroupEpisodes.value.find(ep => ep.id === scope)
+  return selected ? [selected] : activeGroupEpisodes.value
+}
+const scriptEntries = computed(() => {
+  const query = scriptSearch.value.trim()
+  const pattern = query && new RegExp(`(${escapeRegExp(query)})`, 'gi')
+  return sidebarEpisodes(scriptScope.value).map(({ id, title, scriptText }) => {
+    const heading = scriptText.match(/^第\s*[\d０-９一二三四五六七八九十百零〇两]+\s*集[^\n]*/)?.[0]
+    const body = heading ? scriptText.slice(heading.length).replace(/^\r?\n/, '') : scriptText
+    const lines = [heading || title, body].map(text => pattern ? text.split(pattern) : [text])
+    return { id, lines, empty: !body }
+  })
+})
+watch([scriptSearch, scriptScope, activeEpisode], () => {
+  const panel = scriptPanel.value
+  if (!panel) return
+  const match = panel.querySelector('mark')
+  panel.scrollTop = match ? match.offsetTop - 32 : 0
+}, { flush: 'post' })
+const materialEpisodes = computed(() => sidebarEpisodes(materialLibraryEpisodeId.value))
+const materialLibraryEpisode = computed(() => materialEpisodes.value.find(ep => ep.id === materialLibraryEpisodeId.value))
 const relativeEpisodes = computed(() => {
   const episodes = activeGroupEpisodes.value
   const index = episodes.findIndex(episode => episode.id === activeEpisode.value?.id)
@@ -1864,10 +1913,8 @@ type EpisodeMaterials = ReturnType<typeof collectEpisodeMaterials>
 const episodeMaterials = new WeakMap<Episode, { all: ComputedRef<EpisodeMaterials>; used: ComputedRef<EpisodeMaterials> }>()
 
 const materialLibraryCardsInScope = computed(() => {
-  const selectedEpisode = materialLibraryEpisode.value
-  const showUnused = !selectedEpisode
-  const episodes = selectedEpisode ? [selectedEpisode] : activeGroupEpisodes.value
-  const episodeCards = episodes.map(episode => {
+  const showUnused = !materialLibraryEpisodeId.value
+  const episodeCards = materialEpisodes.value.map(episode => {
     let collection = episodeMaterials.get(episode)
     if (!collection) {
       collection = {
@@ -1923,11 +1970,12 @@ const materialLibraryCards = computed(() => {
   }
 })
 const materialLibrarySections = computed(() => materialLibraryTypes.filter(type =>
-  (materialLibraryType.value === 'all' || type.id === materialLibraryType.value) && materialLibraryCards.value[type.id].length))
+  (materialLibraryType.value === 'all' || type.id === materialLibraryType.value) &&
+  (materialLibraryCards.value[type.id].length || (type.id !== 'props' && !materialLibrarySearch.value.trim()))))
 const canvasCards = computed(() => {
   const cards = materialLibraryCards.value
   const positions = new Map<string, Map<string, CanvasMaterial>>()
-  for (const ep of materialLibraryEpisode.value ? [materialLibraryEpisode.value] : activeGroupEpisodes.value) {
+  for (const ep of materialEpisodes.value) {
     ep.shots.forEach((shot, index) => {
       for (const detail of shotDetails(shot)) {
         if (!detail.usePositionReference) continue
@@ -1937,7 +1985,7 @@ const canvasCards = computed(() => {
           if (!positions.has(k)) positions.set(k,new Map())
           const group = positions.get(k)!
           group.set(name,{
-            ...canvasImage(name), uses:(group.get(name)?.uses ?? 0)+1,
+            ...canvasImage(name),
             edit: () => openMaterialEditDialog('scenes', k, ep, undefined, name),
           })
         }
@@ -2006,9 +2054,8 @@ const dialogueOutputDraft = computed({
 })
 const dialogueReplacementPattern = computed(() => {
   const replacementTerms = dialogueView.value === 'original'
-    ? Array.from(new Set(state.globalConfig.dialogueExtraction.replacementRules
+    ? Array.from(new Set(expandDialogueRules(state.globalConfig.dialogueExtraction.replacementRules)
       .map((rule) => rule.forbidden)
-      .map((term) => term.trim())
       .filter(Boolean)))
       .sort((a, b) => b.length - a.length)
     : []
@@ -2766,8 +2813,14 @@ watch(
     if (episode.groupId !== previousEpisode?.groupId) {
       materialLibraryType.value = 'all'
       materialLibrarySearch.value = ''
+      scriptSearch.value = ''
+      scriptScope.value = 'nearby'
+      materialLibraryEpisodeId.value = ''
+    } else if (previousEpisode && episode.id !== previousEpisode.id) {
+      for (const scope of [materialLibraryEpisodeId, scriptScope]) {
+        if (scope.value && scope.value !== 'nearby') scope.value = episode.id
+      }
     }
-    if (previousEpisode && episode.id !== previousEpisode.id) materialLibraryEpisodeId.value = episode.id
     initializeSharedCharacters(state, episode)
     if (episode.groupId) lastGroupEpisodes.set(episode.groupId, episode.id)
   },
@@ -3625,8 +3678,7 @@ function shotReferenceOptions(shot: Shot) {
     }
     const divided = previousSourceIndex !== -1 && previousSourceIndex !== sourceIndex
     previousSourceIndex = sourceIndex
-    return [{ id: item.id, name: formatShotNumber(source, index), divided, selected: shot.usePositionReference && source.id === referenceEpisodeId && index === referenceIndex,
-      label: `${formatShotNumber(source, index)}${uses ? ` · ${uses} 次` : ''}` }]
+    return [{ id: item.id, name: formatShotNumber(source, index), divided, selected: shot.usePositionReference && source.id === referenceEpisodeId && index === referenceIndex }]
   }))
   return { options, canToggle }
 }
@@ -3736,6 +3788,35 @@ function hasConfiguredScenes(shot: Pick<ShotMaterials, 'scenes'>) {
   return shot.scenes.some((scene) => scene.name.trim() || scene.statusText?.trim())
 }
 
+const previewAnchors = new WeakMap<SceneConfig | CharacterConfig,HTMLElement>()
+function previewOptions(target:SceneConfig | CharacterConfig): Partial<import('@popperjs/core').Options> {
+  return { modifiers:[{
+    name:'materialThumbnail', enabled:true, phase:'beforeRead',
+    fn({state}) {
+      const tile = previewAnchors.get(target)
+      if (!tile) return
+      const origin = state.elements.reference.getBoundingClientRect()
+      const box = tile.getBoundingClientRect()
+      const rect = state.rects.reference
+      rect.x += box.x - origin.x
+      rect.y += box.y - origin.y
+      rect.width = box.width
+      rect.height = box.height
+    },
+  }] }
+}
+function openPreviewMenu(target:SceneConfig | CharacterConfig, anchor:HTMLElement) {
+  const menu = previewMenus.get(target)
+  if (!menu) return
+  previewAnchors.set(target,anchor)
+  menu.handleOpen()
+}
+const previewMenus = new WeakMap<SceneConfig | CharacterConfig, DropdownInstance>()
+function setPreviewMenu(target: SceneConfig | CharacterConfig, menu: unknown) {
+  if (menu) previewMenus.set(target, menu as DropdownInstance)
+  else previewMenus.delete(target)
+}
+
 function createShotDisplay(shot: Shot) {
   const timingNames = computed(() => {
     const episode = shotOwners.value.get(shot.id)
@@ -3744,33 +3825,54 @@ function createShotDisplay(shot: Shot) {
   })
   const view = computed(() => projectDocument(shot.content))
   const timing = computed(() => outputShotTiming(shot, view.value, translations.value))
+  const characterRows = computed(() => shot.characters.map(character => ({ character, appearance: characterAppearanceInfo(character, shot) })))
+  const propReferences = computed(() => {
+    const { text, inlineBlocks } = view.value
+    const { ranges } = parseShotComments(text)
+    const names = new Set<string>()
+    return shotReferenceRanges(text, inlineBlocks).filter(({ from, to, label }) => {
+      if (ranges.some(({ start, end }) => from < end && to > start)) return false
+      const name = formatPromptReferenceName(prepareManualReferenceName(label, text.slice(0, from)))
+      if (names.has(name)) return false
+      names.add(name)
+      return true
+    })
+  })
   return {
     timingNames,
     view,
     availableCharacters: computed(() => availableCharacterAssets(shot)),
     references: computed(() => shotReferenceOptions(shot)),
-    characterRows: computed(() => shot.characters.map(character => ({ character, appearance: characterAppearanceInfo(character, shot) }))),
-    characters: computed(() => shotTextCharacters(shot, episodeForShot(shot))),
-    propReferences: computed(() => {
-      const { text, inlineBlocks } = view.value
-      const { ranges } = parseShotComments(text)
-      const names = new Set<string>()
-      return shotReferenceRanges(text, inlineBlocks).filter(({ from, to, label }) => {
-        if (ranges.some(({ start, end }) => from < end && to > start)) return false
-        const name = formatPromptReferenceName(prepareManualReferenceName(label, text.slice(0, from)))
-        if (names.has(name)) return false
-        names.add(name)
-        return true
-      })
+    characterRows,
+    propReferences,
+    previews: computed(() => {
+      const ep = episodeForShot(shot)
+      const items: {id:string;label:string;item:CanvasMaterial}[] = []
+      for (const scene of shot.scenes) {
+        const name = shot.usePositionReference ? formatShotReference(ep,shotIndex(shot),state.episodes) : sceneReferenceName(scene)
+        if (name) items.push({id:scene.id,label:'场景图片',item:{...canvasImage(name),edit:anchor=>openPreviewMenu(scene,anchor)}})
+      }
+      for (const {character,appearance} of characterRows.value) {
+        if (character.voiceOnly && !appearance.ensemble) continue
+        const item = canvasImage(appearance.referenceName || character.name)
+        if (character.includeVoice && !appearance.ensemble) item.voice = character.name
+        item.edit = anchor => openPreviewMenu(character,anchor)
+        items.push({id:character.id,label:'服装图片',item})
+      }
+      for (const ref of propReferences.value) {
+        const name = formatPromptReferenceName(prepareManualReferenceName(ref.label,view.value.text.slice(0,ref.from)))
+        if (/\.(png|jpe?g)$/i.test(name)) items.push({id:'prop:'+name,label:'道具图片',item:canvasImage(basename(name))})
+      }
+      return items
     }),
+    characters: computed(() => shotTextCharacters(shot, episodeForShot(shot))),
     voices: computed(() => assetsFor(state, episodeForShot(shot)).filter(asset => !asset.isEnsemble).sort((a, b) => compareCharacterAssets(a, b))),
     timing,
     unmarkedDialogue: computed(() => translations.value ? timing.value.rows.filter(row => row.hidden)
       .flatMap(row => row.segments.flatMap(({ config }) => config.kind === 'dialogue' && config.translationId
         ? [{ id: config.translationId, text: config.sourceText }] : [])) : []),
     previewStatus: computed(() => buildShotPreviewStatus(shot)),
-    detail: computed(() => buildShotPrompt(shot, true, timing.value)),
-    full: computed(() => buildShotPrompt(shot, false, timing.value)),
+    full: computed(() => buildShotPrompt(shot, timing.value)),
     referenceChoices: () => shotReferenceChoices(episodeForShot(shot)),
   }
 }
@@ -3791,6 +3893,22 @@ function timingCharacterNames(shot: Shot) {
 function shotDetailSuffix(shot: Shot) {
   if (shot.detailVersions.length === 1) return ''
   return shotVersionLetter(shot.detailVersions.indexOf(activeShotVersion(shot)))
+}
+
+const generators=new Map<string,InstanceType<typeof GenerateShot>>()
+function setGenerator(id:string,el:unknown) {
+  if(el) generators.set(id,el as InstanceType<typeof GenerateShot>)
+  else generators.delete(id)
+}
+async function locateVideo(episode:Episode,shot:Shot,version:ShotDetailVersion,retry:boolean){
+  const host=activeGroupEpisodes.value.find(ep=>linkedShotsByEpisode.value.get(ep.id)?.includes(shot))
+  selectEpisode(host??episode)
+  switchShotVersion(shot,version)
+  await nextTick()
+  focusedShotId.value=shot.id
+  state.singleExpandedShotId=shot.id
+  await scrollShotListTo(shot.id,'instant')
+  if(retry) generators.get(shot.id)?.generate()
 }
 
 function switchShotVersion(shot: Shot, version: ShotDetailVersion) {
@@ -3816,33 +3934,21 @@ async function addShotVersion(shot: Shot, event: MouseEvent) {
 }
 
 function requestShotDeletion(shot: Shot, versionId = '') {
-  let title = '确认删除这条分镜？'
-  if (versionId) {
-    const index = shot.detailVersions.findIndex(version => version.id === versionId)
-    const detail = shot.detailVersions[index].detail ?? shot
-    if (!shotText(detail).trim()) {
-      pendingShotDeletion.value = null
-      deleteShotVersion(shot, versionId)
-      return
-    }
-    title = `确认删除版本 ${shotVersionLetter(index)}？`
+  if (!versionId) {
+    const anchor = document.getElementById(shotRowElementId(shot.id))!.querySelector<HTMLElement>('.shot-delete-trigger')!
+    pendingShotDeletion.value = { shotId: shot.id, anchor }
+    return
   }
-  const anchor = document.getElementById(shotRowElementId(shot.id))!.querySelector<HTMLElement>('.shot-delete-trigger')!
-  pendingShotDeletion.value = { shotId: shot.id, versionId, title, anchor }
-}
-
-function confirmShotDeletion(shot: Shot) {
-  const { versionId } = pendingShotDeletion.value!
   pendingShotDeletion.value = null
-  if (versionId) deleteShotVersion(shot, versionId)
-  else deleteShot(shot.id)
-}
-
-function deleteShotVersion(shot: Shot, versionId: string) {
-  const index = shot.detailVersions.findIndex(version => version.id === versionId)
-  if (index < 0 || shot.detailVersions.length < 2) return
-  if (shot.detailVersions[index].detail === null) switchShotVersion(shot, shot.detailVersions[index + 1] ?? shot.detailVersions[index - 1])
-  shot.detailVersions.splice(index, 1)
+  const versions = shot.detailVersions
+  const index = versions.findIndex(version => version.id === versionId)
+  const active = versions[index].detail === null
+  if (active) switchShotVersion(shot, versions[index + 1] ?? versions[index - 1])
+  const [removed] = versions.splice(index, 1)
+  notifyUndo('已删除分镜版本', () => {
+    versions.splice(index, 0, removed)
+    if (active) switchShotVersion(shot, removed)
+  })
 }
 
 function updateShotContent(shot: Shot, document: ShotDocument) {
@@ -4384,13 +4490,15 @@ async function copyExtractedDialogue() {
   }
 }
 
-function promptFor(shot: Shot, detailOnly = false) {
-  const display = shotDisplay(shot)
-  return (detailOnly ? display.detail : display.full).value
+function promptFor(shot: Shot) {
+  return shotDisplay(shot).full.value
 }
 
-function buildShotPrompt(shot: Shot, detailOnly: boolean, timing: ShotTiming, canvasMode = false) {
+function buildShotPrompt(shot: Shot, timing: ShotTiming, canvasMode = false) {
   const group = state.episodeGroups.find((item) => item.id === episodeForShot(shot).groupId)
+  const outputSeconds = group?.dreamina?.videos?.[activeShotVersion(shot).id]?.duration
+    ?? (!canvasMode && desktop && canvas.connected.value ? canvas.plan(shot).duration : undefined)
+  if (outputSeconds) timing = {...timing,outputSeconds}
   const profileId = group?.promptProfileId ?? state.globalConfig.prompt.activeProfileId
   const args = [
     state.globalConfig,
@@ -4402,9 +4510,7 @@ function buildShotPrompt(shot: Shot, detailOnly: boolean, timing: ShotTiming, ca
   const referenceName = formatShotReference(episodeForShot(shot), shotIndex(shot), state.episodes)
   const referenceMode = canvasMode ? 'detailed' : group?.referenceMode ?? state.globalConfig.prompt.referenceMode
   const appearanceReferencePrefix = `${parseEpisodeNumber(episodeForShot(shot).title)}-${normalizeShotUnitNumber(shot.unitNumber)}`
-  const text = detailOnly
-    ? composeShotDetail(...args, characters, referenceName, referenceMode, timing)
-    : composePrompt(...args, characters, referenceName, referenceMode, appearanceReferencePrefix, episodeForShot(shot).id, unitCharactersFor(episodeForShot(shot), shot), timing, canvasMode)
+  const text = composePrompt(...args, characters, referenceName, referenceMode, appearanceReferencePrefix, episodeForShot(shot).id, unitCharactersFor(episodeForShot(shot), shot), timing, canvasMode)
   return outputReplacer.value?.(text) ?? text
 }
 

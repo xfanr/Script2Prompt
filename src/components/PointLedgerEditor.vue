@@ -74,9 +74,7 @@
         </el-table-column>
         <el-table-column label="删除" width="56" align="center" class-name="point-usage-actions">
           <template #default="{ row: usage }">
-            <el-popconfirm title="确认删除这条使用记录？关联单集的成本与日期将重新计算。" confirm-button-text="删除" @confirm="removeUsage(invoice, usage as PointUsageRecord)">
-              <template #reference><el-button :icon="Delete" text type="primary" size="small" aria-label="删除使用记录" /></template>
-            </el-popconfirm>
+            <el-button :icon="Delete" text type="primary" size="small" aria-label="删除使用记录" @click="removeUsage(invoice, usage as PointUsageRecord)" />
           </template>
         </el-table-column>
       </el-table>
@@ -91,7 +89,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import type { CascaderInstance } from 'element-plus'
 import { Delete, DocumentCopy, Plus, Share, Tickets } from '../icons'
 import { canSelectPointEpisode, createPointUsage, formatPointInvoiceExport, invoicePointPrice, invoiceUsedPoints, resolvePointEpisode } from '../pointLedger'
-import { notify } from '../notification'
+import { notify, useDraftUndo } from '../notification'
 import type { Episode, EpisodeGroup, PointInvoice, PointUsageRecord } from '../types'
 
 const props = defineProps<{ modelValue: PointInvoice[]; episodes: Episode[]; groups: EpisodeGroup[] }>()
@@ -226,7 +224,10 @@ function removeInvoice(invoice: PointInvoice) {
   emit('update:modelValue', props.modelValue.filter((item) => item.id !== invoice.id))
 }
 
+const undoUsage = useDraftUndo()
 function removeUsage(invoice: PointInvoice, usage: PointUsageRecord) {
-  invoice.usages = invoice.usages.filter((item) => item.id !== usage.id)
+  const index = invoice.usages.findIndex(item => item.id === usage.id)
+  const [removed] = invoice.usages.splice(index, 1)
+  undoUsage('已删除使用记录', () => invoice.usages.splice(index, 0, removed))
 }
 </script>

@@ -18,9 +18,7 @@
           <span v-else class="character-outfit-card-title" :title="outfitLabel(outfit)">{{ outfitLabel(outfit) }}</span>
           <div class="character-outfit-card-actions" role="group" aria-label="服装操作">
             <el-button :icon="WriteIcon" text type="primary" size="small" title="修改服装名称" aria-label="修改服装名称" @click="startRename(outfit)" />
-            <el-popconfirm :title="`确认删除“${outfitLabel(outfit)}”？`" :disabled="outfitCards.length === 1 || hasExternalUnits(outfit)" confirm-button-text="删除" @confirm="remove(outfit.id)">
-              <template #reference><el-button :icon="Delete" text type="primary" size="small" :disabled="outfitCards.length === 1 || hasExternalUnits(outfit)" :title="outfitCards.length === 1 ? '至少保留一套服装' : hasExternalUnits(outfit) ? '此服装仍用于本次范围外的单元' : '删除服装'" aria-label="删除服装" /></template>
-            </el-popconfirm>
+            <el-button :icon="Delete" text type="primary" size="small" :disabled="outfitCards.length === 1 || hasExternalUnits(outfit)" :title="outfitCards.length === 1 ? '至少保留一套服装' : hasExternalUnits(outfit) ? '此服装仍用于本次范围外的单元' : '删除服装'" aria-label="删除服装" @click="remove(outfit.id)" />
           </div>
         </header>
         <p v-if="!$slots.details" class="character-assignment-caption outfit-assignment-summary">{{ units.filter(unit => outfit.units.some(item => sameUnit(item, unit))).map(unit => unit.label).join(' · ') || '本次未分配单元' }}</p>
@@ -50,6 +48,7 @@
 import { computed, nextTick, reactive, ref } from 'vue'
 import type { InputInstance } from 'element-plus'
 import { createId, DEFAULT_OUTFIT_NAME } from '../defaults'
+import { useDraftUndo } from '../notification'
 import { Delete, WriteIcon } from '../icons'
 import AddOutfitButton from './AddOutfitButton.vue'
 import CharacterOutfitPicker from './CharacterOutfitPicker.vue'
@@ -123,7 +122,10 @@ function addOutfit(name: string) {
   activeOutfitId.value = added.id
 }
 
+const undoOutfit = useDraftUndo()
 function remove(id: string) {
+  const before = outfits.value.map(card => ({ ...card, units: [...card.units] }))
+  const single = { ...singleOutfit }
   const index = outfits.value.findIndex(outfit => outfit.id === id)
   const remaining = outfits.value.filter(outfit => outfit.id !== id)
   if (remaining.length === 1) {
@@ -133,7 +135,12 @@ function remove(id: string) {
     singleUnits.value = [...remaining[0].units.filter(unit => !props.units.some(item => sameUnit(item, unit))), ...props.units.filter(unit => !unit.voiceOnly).map(({ episodeId, unitNumber }) => ({ episodeId, unitNumber }))]
   }
   outfits.value = remaining.length === 1 ? [] : remaining
-  if (activeOutfitId.value === id) activeOutfitId.value = remaining[Math.min(index, remaining.length - 1)].id
+  activeOutfitId.value = remaining[Math.min(index, remaining.length - 1)].id
+  undoOutfit(`已删除服装「${outfitLabel(before[index])}」`, () => {
+    Object.assign(singleOutfit, single)
+    outfits.value = before
+    activeOutfitId.value = id
+  })
 }
 
 function assign(ids: string[]) {

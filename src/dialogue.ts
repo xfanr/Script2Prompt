@@ -28,6 +28,10 @@ export function normalizeDialogueReplacementRules(rules: unknown): DialogueRepla
   return Array.from(byForbidden.values())
 }
 
+export function expandDialogueRules(rules: DialogueReplacementRule[]) {
+  return rules.flatMap(rule => rule.forbidden.split('、').map(term => ({ ...rule, forbidden: term.trim() })))
+}
+
 export function replacementRuleError(rules: DialogueReplacementRule[]) {
   const terms = rules.map(rule => rule.forbidden.trim())
   if (terms.includes('')) return '请填写原词'
@@ -50,7 +54,7 @@ function createTextReplacer(rules: DialogueReplacementRule[]) {
 }
 
 export function applyDialogueReplacementRules(text: string, rules: DialogueReplacementRule[]) {
-  return createTextReplacer(rules)?.(text) ?? text
+  return createTextReplacer(expandDialogueRules(rules))?.(text) ?? text
 }
 
 export function createOutputReplacer(rules: DialogueReplacementRule[]) {
