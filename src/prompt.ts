@@ -64,18 +64,6 @@ function voiceInstructions(marker: string, name: string | undefined, note: strin
   return [...new Set([`使用${reference}的音色`, marker === 'OS' ? '嘴巴紧闭' : '', ...tones].filter(Boolean))].join('，')
 }
 
-export function countNonPunctuationCharacters(text: string) {
-  return Array.from(text.replace(/[\p{P}\p{S}\s]/gu, '')).length
-}
-
-export function recommendedSeconds(text: string) {
-  return countNonPunctuationCharacters(text) / 6
-}
-
-export function formatSeconds(seconds: number) {
-  return `${seconds.toFixed(1).replace(/\.0$/, '')} 秒`
-}
-
 export function normalizeCharacterNameForMatch(name: string) {
   return name.replace(/[（(][^（）()]*[）)]/g, '').trim()
 }

@@ -20,7 +20,7 @@
           <el-option v-for="team in teams" :key="team.teamId" :label="team.name || team.teamName" :value="team.teamId" />
         </el-select>
         <span>会员</span><span>{{ account.vip || '普通用户' }}</span>
-        <span>可用积分</span><span>{{ account.credits }}</span>
+        <span>可用积分</span><span>{{ account.credits }} 积分</span>
       </template>
       <span>CLI {{ version }}</span>
       <el-button link type="primary" :disabled="busy || loading" @click="act(version ? 'update' : 'install')">{{ version ? '检查并更新' : '安装指南' }}</el-button>

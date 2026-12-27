@@ -2,7 +2,7 @@ import { documentSegments, projectDocument } from './shotDocument'
 import { FIRST_FRAME_SECONDS, firstFrameBodyStart, hasFirstFrame } from './firstFrame'
 import { englishTiming } from './englishTiming'
 import { analyzeDialogueTiming, dialogueCueNotes, type DialogueVoiceCue, type ResolvedTimingSegment } from './timing'
-import { DIALOGUE_SPEECH_RATE_LABELS, type DialogueSpeechRate, SHOT_CAMERA_GROUPS, SHOT_DURATION_LIMITS } from './types'
+import { DIALOGUE_SPEECH_RATE_LABELS, type DialogueSpeechRate, SHOT_CAMERA_GROUPS } from './types'
 import type { ShotCameraSettings, ShotDetail, ShotDurationLimit, ShotTimingSegment } from './types'
 
 export const actionPresets = [0, 1, 1.5, 2, 2.5, 3, 4].map(value => ({ value, label: String(value) }))
@@ -259,8 +259,4 @@ export function annotateShotTiming(
     }
   }
   return { text: parts.join('') + text.slice(start), labels }
-}
-
-export function isShotDurationLimit(value: unknown): value is ShotDurationLimit {
-  return SHOT_DURATION_LIMITS.some(limit => limit === value)
 }

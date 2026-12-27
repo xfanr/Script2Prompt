@@ -40,8 +40,9 @@
           size="small" class="shot-camera-description" @change="value => setCameraField('text', value)" />
       </div>
       <div class="shot-camera-shortcuts" role="group" aria-label="镜头快捷组合">
-        <el-button size="small" text bg :icon="Delete" :disabled="!row.camera && !cameraDraft.text"
-          @click="emit('camera-change')">清空</el-button>
+        <el-button size="small" text bg :icon="Delete" :disabled="!cameraDraft.text"
+          @click="cameraDraft.text = ''; setCameraField('text', '')">清空镜头说明</el-button>
+        <el-button v-if="cameraPrefix" size="small" text bg @click="emit('camera-change')">清空全部镜头设置</el-button>
         <el-button v-for="preset in cameraPresets" :key="preset.id" size="small" text bg
           @click="emit('camera-change', Object.keys(preset.camera).length ? { ...preset.camera } : undefined)">{{ preset.name }}</el-button>
       </div>

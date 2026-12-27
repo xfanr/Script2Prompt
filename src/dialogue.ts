@@ -1,3 +1,4 @@
+import { escapeRegExp } from './escapeRegExp'
 import { createDialogueReplacementRule } from './defaults'
 import type { DialogueReplacementRule } from './types'
 
@@ -63,10 +64,6 @@ export function createOutputReplacer(rules: DialogueReplacementRule[]) {
   // Keep bracketed material names intact, even when a rule includes punctuation.
   return (text: string) => text.split(/(\[[^\[\]\r\n]+\])/g)
     .map((part, index) => index % 2 ? part : replace(part)).join('')
-}
-
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 export function extractDialogueText(script: string, rules: DialogueReplacementRule[] = []) {

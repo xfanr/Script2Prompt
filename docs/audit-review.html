@@ -1,0 +1,782 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>改进清单 · Script2Prompt</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#19283e;font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif}main{max-width:1110px;margin:auto;padding:32px 20px}
+header,nav,.bar,label,.row,.export{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.bar{justify-content:space-between}h1{font-size:26px;letter-spacing:.5px;margin:0}small,.muted,output{color:#63728a;font-size:13px}
+button,input,select{font:inherit;color:inherit;border:1px solid #d8dfea;border-radius:8px;background:white;padding:7px 11px;min-width:0}button,select,label,input[type=checkbox]{cursor:pointer}input[type=checkbox]{width:17px;height:17px;margin:0;accent-color:#285ed7}button:hover{background:#edf2fe}button:disabled{opacity:.5;cursor:default}#save{background:#275dd4;color:white;border-color:transparent;padding-inline:20px}#save:hover{background:#1649b9}
+input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #76a5ff;outline-offset:1px}
+#general{margin:18px 0 8px}.note{flex:1}aside{position:sticky;top:0;background:#f4f6fa;padding:10px 0;z-index:1}
+nav button{border-color:transparent;background:transparent;font-weight:600;color:#596980}nav .active{background:#e0eaff;color:#174ebe}#query{margin-left:auto;width:245px}.bar{padding:12px 16px 3px}.bar span{margin-right:auto}#count{color:#174ebe;font-weight:600}
+article{background:white;border:1px solid #e0e5ef;border-radius:12px;padding:16px;margin:0 0 12px}article:has(:checked){border-color:#8bafff;box-shadow:inset 3px 0 #4175ea}
+.row{font-weight:600;overflow-wrap:anywhere;flex-wrap:nowrap;align-items:flex-start}.row input{flex:none;margin-top:3px}code,b{background:#eff3f8;color:#526782;border-radius:5px;padding:1px 7px;font:600 13px/21px system-ui;white-space:nowrap}b{margin-left:auto;font-weight:400}.high{background:#fff1e6;color:#ae4a11}
+.detail{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:12px 0 12px 27px;overflow-wrap:anywhere}.detail small{display:block;margin-bottom:4px}.detail div+div small{color:#166c61}.line{margin-left:27px;color:#63728a}.line input{background:#f8fafc;color:#19283e;padding:5px 10px}.line input:focus{background:white}
+@media(max-width:760px){main{padding:16px 10px}aside{position:static}.detail{grid-template-columns:1fr;gap:8px}.row{flex-wrap:wrap}#query{width:100%}nav,header,.export{gap:5px}button,select{padding:6px}.line,.detail{margin-left:0}article{padding:12px}}
+</style>
+<main>
+<header><div><small>Script2Prompt　/　项目评审</small><h1>改进清单</h1></div>
+<div class="export"><select id="scope" aria-label="导出范围"><option value="all">全部结果</option><option value="checked">仅已选项</option></select>
+<select id="format" aria-label="导出格式"><option value="md">Markdown</option><option value="csv">CSV · Excel</option></select><button id="save">导出</button></div></header>
+<label id="general">整体备注<input class="note" id="memo" placeholder="输入本次评审的整体要求或取舍"></label>
+<output id="status">勾选和备注自动保存在当前浏览器。导出范围跨分组，不受筛选影响。</output>
+<aside><nav id="tabs"><input type="search" id="query" placeholder="搜索编号、位置、建议或备注" aria-label="搜索"></nav>
+<div class="bar"><label><input id="batch" type="checkbox">全选当前列表</label><span class="muted" id="visible"></span><label><input id="only" type="checkbox">仅看已选</label><strong id="count"></strong></div></aside>
+<section id="items"></section>
+</main>
+<script>
+const data=[
+ [
+  "V01",
+  "高优先级",
+  "App 顶部集号角标、集数菜单角标、ShotViewSelector",
+  "都显示未完成状态，顶部只可全部完成，菜单还能全部取消，底部只作用于单条",
+  "角标仅展示数量，批量操作在菜单明示范围和动作，保留单条快捷入口"
+ ],
+ [
+  "V02",
+  "高优先级",
+  "App 分镜版本删除菜单",
+  "「整体」和版本字母均是同级选项，整体有确认，版本立即删除",
+  "明示删除对象，整体放到分隔线下并使用危险色"
+ ],
+ [
+  "V03",
+  "高优先级",
+  "App 备份导入、项目冲突选择",
+  "「新旧合并」占用弹框取消位置，两个选择都会写入；冲突选择又有三个并列保留按钮",
+  "两个导入方式并列，关闭独立退出，覆盖动作标明范围"
+ ],
+ [
+  "V04",
+  "高优先级",
+  "GlobalConfigDialog、WebDavSettingsDialog、PointLedgerDialog、App 项目设置及角色编辑",
+  "关闭草稿有放弃确认、保存询问和直接关闭三种行为；角色编辑还区分遮罩和 Esc",
+  "统一脏数据检查和关闭语义，已明确的撤销流程保留"
+ ],
+ [
+  "V05",
+  "高优先级",
+  "CanvasPicker、CanvasSources、CanvasThumb",
+  "同一文件在缺少素材弹窗可显示「已关联」，预览却显示「待上传」；状态文字也是可点按钮",
+  "本地选择与画布状态分列，状态和动作分开"
+ ],
+ [
+  "V06",
+  "高优先级",
+  "VideoManager、GenerateShot",
+  "筛选用粗粒度状态，行内直接显示阶段或异常，底部又把所有阶段叫生成中",
+  "总数标明作用域，行内显示阶段，异常区分提交前和提交后"
+ ],
+ [
+  "V07",
+  "高优先级",
+  "VideoManager、VideoHistory",
+  "无结果、丢弃全部、读取失败时都可能没有缩略图，生成列却会显示未生成",
+  "明确显示无保留结果、未生成、读取失败，读取失败时保留重试"
+ ],
+ [
+  "V08",
+  "高优先级",
+  "App 素材库、分镜素材、ScriptPreparationWorkspace",
+  "删除角色分别作用于项目、分镜和草稿，图标及短标题相近",
+  "分镜用移除，项目用删除，草稿标明本次导入"
+ ],
+ [
+  "V09",
+  "中优先级",
+  "App 展开/收起分镜、GenerateShot",
+  "桌面展开用空框和勾选框，Web 和收起状态始终显示勾选图标，靠颜色区分",
+  "复用相同状态图形，保留桌面按钮组和 Web 单按钮布局"
+ ],
+ [
+  "V10",
+  "中优先级",
+  "CanvasThumb、CanvasOptionImage、CharacterAddMenu",
+  "素材卡片约 280 ms 触发，切换列表约 450 ms 且仅缩略图触发，添加角色在文字上触发",
+  "统一延迟和命中区域说明；保留切换列表向左展开"
+ ],
+ [
+  "V11",
+  "中优先级",
+  "App 场景号、服装列表、角色添加菜单",
+  "前两者有小图，后者多列文字也能预览，缺少入口提示",
+  "添加角色菜单用轻量预览标记，避免整行无提示触发"
+ ],
+ [
+  "V12",
+  "中优先级",
+  "App 素材库图片格、分镜预览格",
+  "外观相似，前者打开编辑，后者切换服装或场景，单套服装点击无动作",
+  "仅可切换项显示切换提示，单套不显示可点击指针"
+ ],
+ [
+  "V13",
+  "中优先级",
+  "CanvasThumb 两种麦克风",
+  "素材库表示文件是否可用，分镜格表示是否启用声音；红色、隐藏和普通图标语义不同",
+  "文件缺失加提示，分镜继续只显示已启用的麦克风"
+ ],
+ [
+  "V14",
+  "中优先级",
+  "CanvasSettings、SchemeSelect",
+  "都是可新增的选择器，画布使用 Select 底部直接创建，方案使用弹层内输入确认",
+  "统一新增行高度、图标和间距，画布保留按项目名创建"
+ ],
+ [
+  "V15",
+  "中优先级",
+  "CanvasSettings 打开画布",
+  "图标为 DocumentCopy，其他页面同类图标执行复制",
+  "改成外部打开图标，保留标题"
+ ],
+ [
+  "V16",
+  "中优先级",
+  "App 集号、SchemeSelect、CharacterOutfitEditor",
+  "集号与方案行内编辑有确认取消组，服装名称失焦即写回草稿",
+  "统一回车确认与 Esc 取消，服装编辑提示失焦行为"
+ ],
+ [
+  "V17",
+  "中优先级",
+  "App 新建项目、AddOutfitButton、ScriptPreparationWorkspace 新建单元",
+  "都是名称输入，提交入口分别为勾号、确认和新建",
+  "狭窄位置保留图标，其他使用添加或新建加对象名，统一键盘操作"
+ ],
+ [
+  "V18",
+  "中优先级",
+  "App 集数和台词、SidebarEpisodeFilter、VideoManager",
+  "集数选择分别用带角标菜单、分组多列、短数字菜单、范围选择加多选",
+  "统一集号格式、当前集标记与断集分组，区分导航和筛选"
+ ],
+ [
+  "V19",
+  "中优先级",
+  "App 剧本原文、素材库、CanvasPicker",
+  "原文高亮且定位，素材库过滤，关联素材仅过滤画布节点，本地候选仍显示",
+  "保留不同搜索逻辑，注明搜索范围、无结果和匹配数"
+ ],
+ [
+  "V20",
+  "中优先级",
+  "App 剧本原文、素材库、分镜素材",
+  "原文仍用原生 overflow，后两处使用悬停显隐的 ElScrollbar",
+  "原文改用同样的滚动容器并保留定位、选中文本"
+ ],
+ [
+  "V21",
+  "中优先级",
+  "ShotOverwriteMenu、App 场景号、CharacterAddMenu",
+  "邻集复选框布局近似，复用菜单用级联面板，场景号用下拉，添加角色按组开关",
+  "统一标题行内边距、禁用条件和范围提示；保留多选与单选差异"
+ ],
+ [
+  "V22",
+  "中优先级",
+  "ShotOverwriteMenu 复用入口",
+  "全部素材用按钮，状态输入框后缀使用 el-icon，后者缺少原生按钮键盘行为",
+  "后缀改为同尺寸的可聚焦按钮"
+ ],
+ [
+  "V23",
+  "中优先级",
+  "App 分镜编号、角色名、CanvasThumb、剧本处理",
+  "双击名称、显式复制按钮、按钮变色和成功通知混用",
+  "同对象提供相同复制提示，保留已指定的完整提示词通知"
+ ],
+ [
+  "V24",
+  "中优先级",
+  "App 台词结果、分镜输出",
+  "同样的复制动作，前者还会保存内容并关闭弹窗，后者只写剪贴板",
+  "复合动作明示「保存并复制」"
+ ],
+ [
+  "V25",
+  "中优先级",
+  "App 角色识别冲突",
+  "识别结果与替换后都渲染 replaceNames，内容及配色重复",
+  "合并成一行并标注替换范围，保留合并后差异"
+ ],
+ [
+  "V26",
+  "中优先级",
+  "App 角色识别、分镜数据抽屉",
+  "同为 380px 无遮罩抽屉，角色冲突从左侧、分镜数据从右侧展开，均隐藏默认关闭按钮",
+  "不同方向可保留，统一提供明确的关闭入口"
+ ],
+ [
+  "V27",
+  "低优先级",
+  "VideoHistory、CanvasPicture",
+  "都用半透明操作，视频在顶端，图片在底端；移除和丢弃图标不同",
+  "保留避开原生播放条的布局，统一按钮高度、间距和悬停色"
+ ],
+ [
+  "V28",
+  "低优先级",
+  "GenerateShot、CanvasSettings",
+  "相同比例控件共用，分辨率分段选项各自渲染，项目与分镜标题不一致",
+  "共用格式化和标题，灯泡只在可继承项目设置时出现"
+ ],
+ [
+  "V29",
+  "低优先级",
+  "App 项目数据、积分记录、生成报价",
+  "数字有缩写、整数、不同单位间距；部分只有悬停才见精确值",
+  "紧凑处缩写，确认、合计和明细用精确值并统一单位"
+ ],
+ [
+  "V30",
+  "低优先级",
+  "ScriptPreparationWorkspace、GlobalConfigDialog、PointLedgerDialog",
+  "同是主操作，部分用 round，部分用默认圆角",
+  "对话框主按钮统一，独立工具栏按场景保留紧凑尺寸"
+ ],
+ [
+  "V31",
+  "低优先级",
+  "App 服装分配、CharacterUnitAssignment、CharacterAddMenu",
+  "角色分类、待分配和已选使用文字、表情、背景色三套编码",
+  "统一待分配和已选择的提示，角色分类继续用已有 Twemoji"
+ ],
+ [
+  "V32",
+  "低优先级",
+  "VideoManager、ShotAdjustments、CanvasAccount",
+  "同为 Popover，分别是固定面板、嵌套菜单、点外关闭",
+  "视频管理保留仅 × 关闭，固定面板与临时菜单通过标题、边界和关闭提示区分"
+ ],
+ [
+  "T01",
+  "误操作与误判",
+  "App 台词弹窗左栏",
+  "只读框提示「粘贴或输入包含角色名称及冒号的剧本文字」",
+  "「本集暂无剧本正文，请先在剧本处理中导入」"
+ ],
+ [
+  "T02",
+  "误操作与误判",
+  "App 台词弹窗底部",
+  "「复制」会同时保存并关闭",
+  "「保存并复制」，成功时按内容区分「已保存并复制台词／译文」"
+ ],
+ [
+  "T03",
+  "误操作与误判",
+  "App 台词弹窗",
+  "「原文」也用于返回未替换的英文译文",
+  "「替换前／替换后」，或「查看替换结果／返回编辑」"
+ ],
+ [
+  "T04",
+  "误操作与误判",
+  "App 台词弹窗",
+  "「重置」会重新提取或从译文源恢复",
+  "中文「重新提取」，英文「还原译文」"
+ ],
+ [
+  "T05",
+  "误操作与误判",
+  "EnglishDialoguePane",
+  "「批量识别」从剪贴板读取并整批填充，容易误以为自动翻译",
+  "保留按钮，提示「从剪贴板按行覆盖本批译文」"
+ ],
+ [
+  "T06",
+  "误操作与误判",
+  "EnglishDialoguePane",
+  "「无对应原文」可能只是中间多了一行导致末行错位",
+  "「超出原文行数，请检查上方对齐」"
+ ],
+ [
+  "T07",
+  "误操作与误判",
+  "App 备份导入",
+  "「当前项目」易理解成当前打开的一部剧，实际覆盖整个工作区",
+  "「全部替换会覆盖本机所有项目、全局设置和积分记录」"
+ ],
+ [
+  "T08",
+  "误操作与误判",
+  "App 备份导入",
+  "「新旧合并」对不同内容的同名项目需要选择保留项",
+  "「合并导入」，说明「遇到冲突时选择保留哪一份」"
+ ],
+ [
+  "T09",
+  "误操作与误判",
+  "App 项目去重",
+  "「已合并 X 个重复项目」可能仅移除副本",
+  "「已去除 X 个重复项目」，避免暗示合并了两份分镜"
+ ],
+ [
+  "T10",
+  "误操作与误判",
+  "App 顶部集数角标",
+  "「标记本集全部分镜为已完成」使用含衔接、去重后的计数范围",
+  "「将此处统计的 X 条分镜标记为已完成」，有衔接时注明"
+ ],
+ [
+  "T11",
+  "误操作与误判",
+  "App 分镜删除",
+  "「整体／A／B」缺乏作用范围",
+  "保持短标签，给提示和无障碍名称加「删除整条分镜／删除版本 A」"
+ ],
+ [
+  "T12",
+  "误操作与误判",
+  "App 数据面板",
+  "「抽卡成功率」实际为分镜数 ÷ 手填抽卡总次数，和即梦任务成功率不同",
+  "「分镜产出率」，提示计算公式及手填来源"
+ ],
+ [
+  "T13",
+  "误操作与误判",
+  "VideoManager 页脚",
+  "「X 条生成中」统计整个传入范围内所有阶段，包括待确认",
+  "「项目进行中 X 项（含待确认）」，或按当前筛选统计"
+ ],
+ [
+  "T14",
+  "误操作与误判",
+  "VideoManager 生成状态",
+  "没有保留历史时「未生成」可能代表全部丢弃",
+  "有丢弃记录时「已全部丢弃」，首次使用才显示「未生成」"
+ ],
+ [
+  "T15",
+  "误操作与误判",
+  "VideoManager 历史加载",
+  "读取异常时左栏「读取失败」，状态列可能同时写「未生成」",
+  "无可信本地记录时显示「状态未知」，重试后再判断"
+ ],
+ [
+  "T16",
+  "误操作与误判",
+  "VideoManager、videoDownloads.ts",
+  "「已下载」依据本机下载记录，移动文件或切换目录后仍可能显示",
+  "保留短标签，加提示「本机曾下载，未检查文件是否仍在目录中」"
+ ],
+ [
+  "T17",
+  "误操作与误判",
+  "VideoManager",
+  "「停止下载」不会中断正在写入的当前文件",
+  "「停止后续下载」，停止中提示「当前文件完成后停止」"
+ ],
+ [
+  "T18",
+  "误操作与误判",
+  "VideoHistory",
+  "「快照」实际会把分镜还原到生成时内容",
+  "保留短标签，提示「还原生成时的分镜内容，可撤销」"
+ ],
+ [
+  "T19",
+  "误操作与误判",
+  "VideoHistory",
+  "「丢弃」未说明即梦画布仍保留",
+  "「从本应用隐藏，保留画布视频」；撤销通知附分镜号与历史序号"
+ ],
+ [
+  "T20",
+  "误操作与误判",
+  "CanvasPicker",
+  "缺少素材弹窗中「已关联」也用于本地待上传文件",
+  "显示真实状态「已选本地文件／待上传／已关联画布」"
+ ],
+ [
+  "T21",
+  "误操作与误判",
+  "CanvasPicker、canvas.ts",
+  "用户主动「跳过」触发「已保留云端修改」错误路径",
+  "以信息提示「已跳过覆盖，保留画布修改」，中断原因另列"
+ ],
+ [
+  "T22",
+  "误操作与误判",
+  "App 复用素材",
+  "「复用全部素材」允许关闭「包含场景」，且保留目标音色开关",
+  "提示本次范围「复用角色与场景／仅复用角色，保留目标音色开关」"
+ ],
+ [
+  "T23",
+  "误操作与误判",
+  "ScriptPreparationWorkspace",
+  "「仅音色」按钮位于单条分镜内，实际影响整个单元",
+  "提示「本单元仅使用该角色音色」并保留按下状态"
+ ],
+ [
+  "T24",
+  "误操作与误判",
+  "GlobalConfigDialog",
+  "「已恢复初始配置」只更新草稿",
+  "保留撤销通知原文，在设置底部提示「保存后生效」"
+ ],
+ [
+  "T25",
+  "误操作与误判",
+  "ShotAdjustments",
+  "「批量调整」「重置全部时长」未明确仅作用于当前版本",
+  "提示「批量调整当前版本的所有镜头」，重置项注明恢复自动估算的范围"
+ ],
+ [
+  "T26",
+  "误操作与误判",
+  "App 添加版本",
+  "「复制当前分镜详情和素材为新版本」未说明视频历史独立",
+  "补充「新版本不复制视频历史」"
+ ],
+ [
+  "T27",
+  "用词与格式",
+  "App 项目首页",
+  "项目、剧本管理、新建剧集、确认新建剧集",
+  "项目管理、新建项目、确认新建项目；单集专指一集"
+ ],
+ [
+  "T28",
+  "用词与格式",
+  "App 项目卡片",
+  "归档、历史",
+  "保留两者，在「历史」加说明「已归档、播放与提成为零，且距最近制作日超过 60 天」"
+ ],
+ [
+  "T29",
+  "用词与格式",
+  "App 顶部、GlobalConfigDialog",
+  "全局配置、全局设置",
+  "入口和标题都用「全局设置」"
+ ],
+ [
+  "T30",
+  "用词与格式",
+  "App 顶栏",
+  "设置、剧本、数据，与弹窗标题不同",
+  "短标签保留，悬停提示分别用项目设置、剧本处理、全剧数据"
+ ],
+ [
+  "T31",
+  "用词与格式",
+  "translations.ts",
+  "台词语言「中文／海外」，后者实际对应 en",
+  "若仅支持英文，改为「中文／英文」；若支持多语种，需先明确处理范围"
+ ],
+ [
+  "T32",
+  "用词与格式",
+  "App、CanvasSettings",
+  "剧名简称、简称、全称、请先填写剧名简称",
+  "设置内用「剧名简称／剧名全称」，与提示一致"
+ ],
+ [
+  "T33",
+  "用词与格式",
+  "App、SchemeSelect",
+  "对已有条目执行「命名」",
+  "已有条目用「重命名」，新条目用「添加」"
+ ],
+ [
+  "T34",
+  "用词与格式",
+  "App、WebDavSettingsDialog",
+  "导入单文件、导出单文件、导出备份",
+  "「导入备份／导出备份」，补充 JSON 格式"
+ ],
+ [
+  "T35",
+  "用词与格式",
+  "App WebDAV",
+  "确认删除云端分组、删除云端文件、保留云端文件",
+  "根据实际删除对象统一为「删除所列云端文件」并保留项目名"
+ ],
+ [
+  "T36",
+  "用词与格式",
+  "App、CanvasSettings",
+  "上传到云端、从云端下载、云端修改",
+  "明示「WebDAV」或「即梦画布」，避免两种远端混淆"
+ ],
+ [
+  "T37",
+  "用词与格式",
+  "App、ScriptPreparationWorkspace",
+  "已有同名角色、本剧已有同名角色、角色名称不能重复",
+  "同一范围用「本项目已有同名角色」，草稿内用「本次导入已有同名角色」"
+ ],
+ [
+  "T38",
+  "用词与格式",
+  "App、CharacterAddMenu",
+  "全集、全剧、邻集",
+  "集数范围统一用「全集／邻集」，角色可用范围用「全剧角色」并说明是否包含未引用项"
+ ],
+ [
+  "T39",
+  "用词与格式",
+  "SidebarEpisodeFilter、VideoManager",
+  "邻集",
+  "统一增加解释「当前集及前后连续集，遇到缺集停止」"
+ ],
+ [
+  "T40",
+  "用词与格式",
+  "App、ScriptPreparationWorkspace",
+  "单元号、单元编号、集号-单元号",
+  "完整组合叫「单元编号」，后半段单独叫「单元号」"
+ ],
+ [
+  "T41",
+  "用词与格式",
+  "App 场景下拉",
+  "标题「场景号」，无障碍名「分镜 X 引用序号」",
+  "「分镜 X 场景号」"
+ ],
+ [
+  "T42",
+  "用词与格式",
+  "App、ScriptPreparationWorkspace",
+  "复用全部素材、复用场景状态、全部跟随",
+  "区分复制一次和持续跟随；「全部跟随」补充「跟随单元」"
+ ],
+ [
+  "T43",
+  "用词与格式",
+  "CharacterOutfitEditor、CharacterUnitAssignment、AddOutfitButton",
+  "服装分配、分配服装、新增服装、添加角色",
+  "区域标题用「服装分配」，动作用「分配服装／添加服装」"
+ ],
+ [
+  "T44",
+  "用词与格式",
+  "ScriptPreparationWorkspace",
+  "导入角色、已添加 X 个主角",
+  "入口说明「导入为主角」，避免误以为可识别各角色类型"
+ ],
+ [
+  "T45",
+  "用词与格式",
+  "PreparationShotExchange",
+  "第一版、版本 A",
+  "多版本说明用「首个版本（A）」，单版本用「当前唯一版本」"
+ ],
+ [
+  "T46",
+  "用词与格式",
+  "PreparationShotExchange",
+  "X 条应用原文",
+  "「X 条使用原文」，已匹配与未匹配分开显示"
+ ],
+ [
+  "T47",
+  "用词与格式",
+  "CanvasSettings、GenerateShot",
+  "分辨率、视频清晰度",
+  "两处均用「分辨率」，保留 720P 等统一格式"
+ ],
+ [
+  "T48",
+  "用词与格式",
+  "CanvasSettings、CanvasSources",
+  "绑定画布、关联画布、关联素材",
+  "画布用「关联画布」，文件用「关联素材」，本地路径用「选择目录」"
+ ],
+ [
+  "T49",
+  "用词与格式",
+  "CanvasPicker",
+  "本地文件、使用本地文件、关联",
+  "「选择本地文件／使用此文件／关联画布素材」"
+ ],
+ [
+  "T50",
+  "用词与格式",
+  "CanvasThumb、desktop/dreamina.cjs",
+  "请刷新本地素材、刷新目录和画布",
+  "「请点击素材库的『刷新目录和画布』」，与可执行入口一致"
+ ],
+ [
+  "T51",
+  "用词与格式",
+  "VideoManager",
+  "读取历史中、重试 X 个读取失败项、重试失败项",
+  "「正在读取视频历史／重试读取（X）／重试下载（X）」"
+ ],
+ [
+  "T52",
+  "用词与格式",
+  "GenerateShot、VideoManager",
+  "状态待查询、查询、进行中、失败",
+  "「待查询生成结果／查询结果」与「生成失败／重新生成」分开"
+ ],
+ [
+  "T53",
+  "用词与格式",
+  "VideoManager",
+  "打开目录、下载所选 X",
+  "「打开视频目录／下载所选（X）」"
+ ],
+ [
+  "T54",
+  "用词与格式",
+  "ShotAdjustments、ShotLineTimingFields",
+  "清除镜头说明、清空、清除镜头说明已应用",
+  "同一对象用「清空镜头说明」，反馈「已清空镜头说明」"
+ ],
+ [
+  "T55",
+  "用词与格式",
+  "App、PointLedgerEditor",
+  "领取积分、使用积分、消耗积分",
+  "入账保留「领取积分」，支出统一为「消耗积分」"
+ ],
+ [
+  "T56",
+  "用词与格式",
+  "App 数据、PointLedgerEditor",
+  "分镜/抽卡、总抽卡数、抽卡次数、合计：X集",
+  "「分镜数 / 抽卡次数」「总抽卡次数」「合计 X 集」"
+ ],
+ [
+  "T57",
+  "用词与格式",
+  "GenerateShot、ShotDurationLimitMenu、数据面板",
+  "4s、4 s、4 秒，X次、X 次",
+  "紧凑参数用 4s，中文界面用 4 秒、X 次；输出提示词格式不随界面改"
+ ],
+ [
+  "T58",
+  "用词与格式",
+  "App 删除弹框、SchemeSelect、ScriptPreparationWorkspace",
+  "名称有 “…” 和「…」两种引号",
+  "中文 UI 中实体名统一用「…」，不修改用户输入"
+ ],
+ [
+  "T59",
+  "用词与格式",
+  "App 台词、EnglishDialoguePane",
+  "多出 X 行译文、还有 X 条译文、已识别 X 条",
+  "对齐检查用「行」，已保存的台词记录用「条」"
+ ],
+ [
+  "T60",
+  "用词与格式",
+  "App、CanvasThumb",
+  "已复制素材名、复制角色名、复制全称",
+  "精确到「复制素材名称／角色名称／剧名全称」，成功提示沿用对应对象"
+ ],
+ [
+  "C01",
+  "候选建议",
+  "SchemeSelect · 新建与重命名",
+  "名称输入框、确认和取消按钮组在两处重复。",
+  "共用行内编辑区，保留各自的位置、焦点和键盘操作。"
+ ],
+ [
+  "C02",
+  "候选建议",
+  "App · 角色识别冲突",
+  "识别结果和最终名单重复渲染角色标签及音色提示。",
+  "共用标签渲染规则，保留两个区域的文案和显示条件。"
+ ],
+ [
+  "C03",
+  "候选建议",
+  "App · 分镜完成按钮",
+  "折叠行、Web 与桌面展开行分别声明完成按钮。",
+  "合并重复的状态判断和点击逻辑，保留不同位置的图标与外观。"
+ ],
+ [
+  "C04",
+  "候选建议",
+  "CanvasSettings、GenerateShot · 清晰度",
+  "项目设置、分镜参数和摘要分别将清晰度转成大写。",
+  "在生成显示选项时统一提供大写标签，保留提交给 CLI 的原始值。"
+ ]
+]
+const $=id=>document.getElementById(id)
+const key='s2p.review.v1'
+let draft={memo:'',rows:{}}
+try{draft=JSON.parse(localStorage.getItem(key))||draft}catch{$('status').textContent='无法读取本地草稿，请及时导出。'}
+$('memo').value=draft.memo
+const groups={V:'视觉与交互',T:'文案',C:'代码精简'}
+let group='',shown=[]
+const checked=id=>!!draft.rows[id]?.selected
+const note=id=>draft.rows[id]?.note||''
+function summary(){
+ const n=data.filter(([id])=>checked(id)).length
+ const m=shown.filter(([id])=>checked(id)).length
+ $('batch').disabled=!shown.length
+ $('batch').checked=m>0&&m===shown.length
+ $('batch').indeterminate=m>0&&m<shown.length
+ $('visible').textContent='当前 '+shown.length+' 项'
+ $('count').textContent='已选 '+n+' / '+data.length
+ $('save').textContent='导出 '+($('scope').value==='all'?data.length:n)+' 项'
+ $('save').disabled=$('scope').value==='checked'&&!n
+}
+function persist(){
+ try{localStorage.setItem(key,JSON.stringify(draft))}catch{$('status').textContent='当前浏览器无法保存草稿，请在关闭前导出。'}
+}
+for(const [k,name] of Object.entries({'':'全部',...groups})){
+ const tab=document.createElement('button')
+ tab.textContent=name+' '+data.filter(([id])=>id.startsWith(k)).length
+ tab.onclick=()=>{group=k;render()}
+ tab.dataset.group=k
+ $('tabs').insertBefore(tab,$('query'))
+}
+function render(){
+ for(const tab of document.querySelectorAll('nav button')){
+  tab.classList.toggle('active',tab.dataset.group===group)
+  tab.setAttribute('aria-pressed',tab.dataset.group===group)
+ }
+ const q=$('query').value.trim().toLowerCase()
+ shown=data.filter(row=>row[0].startsWith(group)&&(!$('only').checked||checked(row[0]))&&[...row,note(row)].join(' ').toLowerCase().includes(q))
+ $('items').textContent=shown.length?'':'没有匹配项，请调整筛选条件。'
+ for(const [id,tag,place,current,proposal] of shown){
+  const card=document.createElement('article')
+  card.innerHTML='<label class="row"><input type="checkbox"><code></code><span></span><b></b></label><div class="detail"><div><small>现状</small><span></span></div><div><small>建议</small><span></span></div></div><label class="line">备注<input class="note" placeholder="输入修改意见或补充要求"></label>'
+  const [box,field]=card.querySelectorAll('input')
+  card.querySelector('code').textContent=id
+  const badge=card.querySelector('b')
+  badge.textContent=tag
+  badge.classList.toggle('high',tag==='高优先级')
+  card.querySelectorAll('span').forEach((el,i)=>el.textContent=[place,current,proposal][i])
+  box.checked=checked(id)
+  field.value=note(id)
+  field.setAttribute('aria-label',id+' 备注')
+  field.oninput=()=>{draft.rows[id]={selected:box.checked,note:field.value};persist()}
+  box.onchange=()=>{field.oninput();if($('only').checked)render();else summary()}
+  $('items').append(card)
+ }
+ summary()
+}
+$('query').oninput=render
+$('only').onchange=render
+$('scope').onchange=summary
+$('memo').oninput=()=>{draft.memo=$('memo').value;persist()}
+$('batch').onchange=()=>{
+ for(const [id] of shown)draft.rows[id]={selected:$('batch').checked,note:note(id)}
+ persist();render()
+}
+$('save').onclick=()=>{
+ const rows=data.filter(([id])=>$('scope').value==='all'||checked(id))
+ const format=$('format').value
+ let body
+ if(format==='csv'){
+  const quote=s=>'"'+(/^\s*[=+@-]/.test(s)?"'":'')+s.replaceAll('"','""')+'"'
+  body='\uFEFF'+[['编号','分类','标签','位置','现状','建议','选择','备注','整体备注'],...rows.map(([id,...rest])=>[id,groups[id[0]],...rest,checked(id)?'已选':'未选',note(id),draft.memo])].map(row=>row.map(quote).join(',')).join('\r\n')
+ }else{
+  body='# Script2Prompt 改进清单\n\n共 '+rows.length+' 项，已选 '+rows.filter(([id])=>checked(id)).length+' 项\n\n整体备注　'+draft.memo+'\n\n'+rows.map(([id,tag,place,current,proposal])=>'- ['+(checked(id)?'x':' ')+'] **'+id+' · '+groups[id[0]]+' · '+tag+'**　'+place+'\n  - 现状　'+current+'\n  - 建议　'+proposal+'\n  - 备注　'+note(id)).join('\n\n')
+ }
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([body],{type:format==='csv'?'text/csv;charset=utf-8':'text/markdown;charset=utf-8'}))
+ a.download='Script2Prompt-改进清单-'+$('scope').selectedOptions[0].text+'.'+format
+ a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+render()
+</script></html>

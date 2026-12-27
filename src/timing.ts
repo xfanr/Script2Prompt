@@ -1,3 +1,4 @@
+import { escapeRegExp } from './escapeRegExp'
 import { parseShotComments } from './firstFrame'
 import { englishTiming } from './englishTiming'
 import { DIALOGUE_SPEECH_RATES } from './types'
@@ -43,10 +44,6 @@ export interface TimingAnalysis {
   punctuationSeconds: number
   actionSeconds: number
   totalSeconds: number
-}
-
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 function trimRange(text: string, start: number, end: number) {

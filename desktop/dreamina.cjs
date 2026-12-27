@@ -154,7 +154,7 @@ async function command(op, x) {
     case 'preview': return cloudFile(x.projectId,x.resourceId,x.type)
     case 'upload': {
       const file = files.get(x.id)
-      if (!file) throw Error('请刷新本地素材')
+      if (!file) throw Error('请点击素材库的「刷新目录和画布」')
       const resource = await run(['resource','upload',p,'--file='+file,'--name='+x.title])
       const {node} = await run(['node','create',resource.mediaType,p,title,'--import-kind=local_upload','--resource-id='+resource.resourceId])
       return { nodeId: node.nodeId, resourceId: resource.resourceId }

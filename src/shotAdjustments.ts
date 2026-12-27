@@ -3,15 +3,15 @@ import { fromRows,rowsOf } from './shotEditing'
 import { outputShotTiming,segmentTenths } from './precisionTiming'
 import type { ShotDetail,DIALOGUE_SPEECH_RATES } from './types'
 
-export type Adjustment='清除镜头说明'|'清除镜头预设'|'台词语速'|'演出时长'|'重置全部时长'
+export type Adjustment='清空镜头说明'|'清除镜头预设'|'台词语速'|'演出时长'|'重置全部时长'
 
 export function adjustShot(shot:ShotDetail,action:Adjustment,value=0){
   const copy:ShotDetail['content']=JSON.parse(JSON.stringify(shot.content))
-  if(action==='清除镜头说明'||action==='清除镜头预设'){
+  if(action==='清空镜头说明'||action==='清除镜头预设'){
     for(const header of copy){
       if(typeof header==='string'||header.type!=='shot'||header.hidden||!header.camera)continue
       const {text,...fields}=header.camera
-      header.camera=action==='清除镜头说明'
+      header.camera=action==='清空镜头说明'
         ? Object.keys(fields).length?fields:undefined
         : text?{text}:undefined
     }

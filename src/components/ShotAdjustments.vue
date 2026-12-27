@@ -4,7 +4,7 @@
       <el-button class="title-copy-button" :icon="AdjustmentIcon" text type="primary" title="批量调整" aria-label="批量调整"/>
     </template>
     <div class="adjust-menu">
-      <el-button text @click="apply('清除镜头说明')">清除镜头说明</el-button>
+      <el-button text @click="apply('清空镜头说明')">清空镜头说明</el-button>
       <el-button text @click="apply('清除镜头预设')">清除镜头预设</el-button>
       <el-divider/>
       <el-popover placement="right-start" :show-after="80" :width="120" :popper-style="{padding:'6px'}" :teleported="false">
@@ -48,7 +48,7 @@ function apply(action:Adjustment,value=0){
   const after=adjustShot(shot,action,value)
   if(JSON.stringify(before)===JSON.stringify(after)){notify.info('没有需要调整的镜头');return}
   emit('apply',after)
-  notifyUndo(action+'已应用',()=>{(version.detail??shot).content=before})
+  notifyUndo(action==='清空镜头说明'?'已'+action:action+'已应用',()=>{(version.detail??shot).content=before})
 }
 </script>
 <style scoped>

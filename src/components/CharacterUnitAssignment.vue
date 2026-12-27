@@ -1,9 +1,9 @@
 <template>
   <el-form-item class="character-unit-assignment" for="">
     <template v-if="!hideControls" #label>
-      <slot name="assignment-label"><span class="character-editor-section-title">分配服装</span></slot>
+      <slot name="assignment-label"><span class="character-editor-section-title">服装分配</span></slot>
       <el-link type="primary" underline="never" href="#" :disabled="!pendingIds.length"
-        @click.prevent="emit('assign-units', pendingIds)">全选待配</el-link>
+        @click.prevent="emit('assign-units', pendingIds)">全选待分配</el-link>
     </template>
     <div class="character-assignment-content">
       <slot name="picker" />
@@ -15,11 +15,11 @@
       </div>
       <div class="character-assignment-grid">
         <button v-for="unit in units" :key="unit.id" type="button" :aria-label="`选择分配单元${unit.label}`"
-          :title="`${unit.label} · ${unit.note}`"
-          :aria-pressed="unit.outfitId === activeOutfitId" :disabled="unit.disabled"
-          :class="{ selected: unit.outfitId === activeOutfitId, pending: unit.pending }"
+          :title="`${unit.label} · ${unit.pending ? '待分配' : unit.note}${!unit.pending && unit.outfitId === activeOutfitId ? '（已选择）' : ''}`"
+          :aria-pressed="!unit.pending && unit.outfitId === activeOutfitId" :disabled="unit.disabled"
+          :class="{ selected: !unit.pending && unit.outfitId === activeOutfitId, pending: unit.pending }"
           @click="emit('assign-units', [unit.id])">
-          <span>{{ unit.label }}</span><small>{{ unit.note }}</small>
+          <span>{{ unit.label }}<el-icon v-if="!unit.pending && unit.outfitId === activeOutfitId" aria-label="已选择"><Check /></el-icon></span><small>{{ unit.note }}</small>
         </button>
         <p v-if="!units.length" class="empty-note">暂无使用单元</p>
       </div>
@@ -29,6 +29,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { Check } from '../icons'
 
 const props = defineProps<{
   units: { id: string; label: string; note: string; pending: boolean; disabled?: boolean; outfitId?: string }[]

@@ -57,7 +57,7 @@ async page => {
   check(await apply.isDisabled(), '正文不匹配未阻止')
   await button('移除粘贴内容 3').click()
   const summary = await page.locator('.exchange-summary').innerText()
-  check(summary.includes('匹配 3 条分镜 · 4 个镜头 · 2 条应用原文'), summary)
+  check(summary.includes('已匹配 3 条分镜 · 4 个镜头 · 未匹配 2 条使用原文'), summary)
   await apply.click()
   await page.locator('.shot-row').first().waitFor()
   const stored = await page.evaluate(async () => {

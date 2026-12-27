@@ -1,3 +1,5 @@
+import { computed, isReactive, type ComputedRef } from 'vue'
+import { consecutiveEpisodeGroups } from './episodeSplits'
 import type { Episode, ShotMaterials } from './types'
 import { episodeNumber } from './episodeContacts'
 import { shotDetails } from './shotVersions'
@@ -31,13 +33,23 @@ export function normalizeReferenceShotNumber(value: unknown, shotCount: number) 
 }
 
 export function reconcileShotReferences(episodes: Episode[]) {
-  for (const episode of episodes) {
-    const sources = continuousEpisodes(episodes, episode)
-    for (const shot of episode.shots) for (const detail of shotDetails(shot)) {
-      const source = detail.referenceEpisodeId ? sources.find(item => item.id === detail.referenceEpisodeId) : episode
-      const number = normalizeReferenceShotNumber(detail.referenceShotNumber, source?.shots.length ?? 0)
-      detail.referenceShotNumber = number
-      detail.referenceEpisodeId = number !== null && source && source.id !== episode.id ? source.id : null
+  const projects = new Map<Episode['groupId'], Episode[]>()
+  for (const ep of episodes) {
+    const group = projects.get(ep.groupId) ?? []
+    group.push(ep)
+    projects.set(ep.groupId, group)
+  }
+  for (const group of projects.values()) {
+    group.sort((a, b) => episodeNumber(a.title) - episodeNumber(b.title))
+    for (const range of consecutiveEpisodeGroups(group)) {
+      const sources = new Map(range.map(ep => [ep.id, ep]))
+      for (const episode of range) for (const shot of episode.shots) for (const detail of shotDetails(shot)) {
+        const source = detail.referenceEpisodeId ? sources.get(detail.referenceEpisodeId) : episode
+        const number = normalizeReferenceShotNumber(detail.referenceShotNumber, source?.shots.length ?? 0)
+        const id = number !== null && source && source !== episode ? source.id : null
+        if (detail.referenceShotNumber !== number) detail.referenceShotNumber = number
+        if (detail.referenceEpisodeId !== id) detail.referenceEpisodeId = id
+      }
     }
   }
 }
@@ -64,20 +76,31 @@ export function compactShotUnitNumbers(shots: Array<{ unitNumber?: unknown }>) {
   return unitMap
 }
 
+// The editor requests the same numbers across the list, menus and video history.
+const shotNumbers = new WeakMap<Episode, ComputedRef<string[]>>()
+
 export function formatShotNumber(episode: Episode, shotIndex: number) {
-  const episodeMatch = episode.title.match(/\d+/)
-  const episodeNumber = episodeMatch ? Number(episodeMatch[0]) : 0
-  const shot = episode.shots[shotIndex]
-
-  if (!shot) {
-    return ''
+  if (!isReactive(episode)) {
+    const shot = episode.shots[shotIndex]
+    if (!shot) return ''
+    const unit = normalizeShotUnitNumber(shot.unitNumber)
+    let n = 0
+    for (let i = 0; i <= shotIndex; i++) if (normalizeShotUnitNumber(episode.shots[i].unitNumber) === unit) n++
+    return `${episodeNumber(episode.title)}-${unit}-${n}`
   }
-
-  const unitNumber = normalizeShotUnitNumber(shot.unitNumber)
-  const shotNumber = episode.shots
-    .slice(0, shotIndex + 1)
-    .filter((item) => normalizeShotUnitNumber(item.unitNumber) === unitNumber)
-    .length
-
-  return `${episodeNumber}-${unitNumber}-${shotNumber}`
+  let labels = shotNumbers.get(episode)
+  if (!labels) {
+    labels = computed(() => {
+      const prefix = episodeNumber(episode.title)
+      const counts = new Map<number, number>()
+      return episode.shots.map(shot => {
+        const unit = normalizeShotUnitNumber(shot.unitNumber)
+        const next = (counts.get(unit) ?? 0) + 1
+        counts.set(unit, next)
+        return `${prefix}-${unit}-${next}`
+      })
+    })
+    shotNumbers.set(episode, labels)
+  }
+  return labels.value[shotIndex] ?? ''
 }

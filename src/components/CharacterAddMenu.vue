@@ -10,8 +10,8 @@
             <div class="material-menu-scopes">
               <el-checkbox :model-value="scopes[group.value] === 'nearby'" size="small" :aria-label="`${group.label}邻集`"
                 @update:model-value="scopes[group.value] = $event ? 'nearby' : 'unit'" @click.stop>邻集</el-checkbox>
-              <el-checkbox :model-value="scopes[group.value] === 'drama'" size="small" :aria-label="`${group.label}全剧`"
-                @update:model-value="scopes[group.value] = $event ? 'drama' : 'unit'" @click.stop>全剧</el-checkbox>
+              <el-checkbox :model-value="scopes[group.value] === 'drama'" size="small" :aria-label="`${group.label}全剧角色`" title="包含尚未引用的角色，已添加的角色除外"
+                @update:model-value="scopes[group.value] = $event ? 'drama' : 'unit'" @click.stop>全剧角色</el-checkbox>
             </div>
           </li>
           <el-dropdown-item v-for="item in group.items" :key="item.id" :command="item.name">

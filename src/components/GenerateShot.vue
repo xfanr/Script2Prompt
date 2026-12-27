@@ -2,7 +2,7 @@
   <div class="generation" @dblclick.stop>
     <span v-if="job?.stage" class="stage">{{ '(' + job.stage + '/5) ' + stages[job.stage] }}{{ elapsed }}</span>
     <el-tooltip v-else-if="job?.error" :content="job.error" placement="top">
-      <span class="stage error">{{ record?.task ? '状态待查询' : job.error }}</span>
+      <span class="stage error">{{ job.failure==='提交前中断' ? job.error : job.failure }}</span>
     </el-tooltip>
     <span v-if="config && connected" class="parameters" :inert="!!job?.stage">
       <el-dropdown trigger="click" :max-height="300" @command="value=>change('model',value)">
@@ -22,7 +22,7 @@
         <template #reference>
           <button class="param settings" aria-label="生成参数">
             <span>{{ configured.durationSeconds }}s</span>
-            <span>{{ configured.resolution.toUpperCase() }}</span>
+            <span>{{ resolutions.find(o=>o.value===configured.resolution)?.label ?? configured.resolution.toUpperCase() }}</span>
             <span>
               <svg width="18" height="18" viewBox="0 0 24 24"><rect v-bind="ratioBox(configured.ratio)" fill="none" stroke="currentColor" stroke-width="1.6" rx="2"/></svg>
               {{ configured.ratio }}
@@ -38,13 +38,13 @@
           <div v-if="durations.length" class="duration-picker">
             <el-slider :disabled="durations.length===1" :model-value="index" :max="Math.max(1,durations.length-1)"
               :format-tooltip="i=>durations[i]+' 秒'" @update:model-value="i=>change('duration',durations[Number(i)])"/>
-            <output :class="{'duration-warning':!durations.includes(configured.durationSeconds)}">{{ configured.durationSeconds }} s</output>
+            <output :class="{'duration-warning':!durations.includes(configured.durationSeconds)}">{{ configured.durationSeconds }} 秒</output>
           </div>
           <span v-else>当前模型未提供可用时长</span>
-          <span>视频清晰度</span>
-          <el-segmented block :model-value="configured.resolution" :options="choices(spec,'--resolution')" @change="v=>change('resolution',v)">
+          <span>分辨率</span>
+          <el-segmented block :model-value="configured.resolution" :options="resolutions" @change="v=>change('resolution',v)">
             <template #default="{item}">
-              {{ String(item).toUpperCase() }}<UiEmoji v-if="config.resolution===item" emoji="💡" label="跟随项目" />
+              {{ item.label }}<UiEmoji v-if="config.resolution===item.value" emoji="💡" label="跟随项目" />
             </template>
           </el-segmented>
           <span>画面比例</span>
@@ -57,7 +57,7 @@
       <el-button ref="button" class="canvas-action" round
       :disabled="!!job?.stage || (busy && !record?.task)" :loading="!!job?.stage && job.stage!==3"
       :icon="job?.error ? ReplaceFileIcon : JimengIcon" @click="generate">
-      {{ job?.error ? (record?.task?'查询':'重试') : drawn?'重抽':'生成' }}
+      {{ record?.task && !job?.stage ? '查询结果' : job?.error ? (job.failure==='生成失败'?'重新生成':'重试') : drawn?'重抽':'生成' }}
       </el-button>
     </el-button-group>
     <el-popconfirm v-if="approval" virtual-triggering :reference-el="button?.$el" :trigger="[]" :visible="true"
@@ -71,7 +71,7 @@
 import CanvasRatio from './CanvasRatio.vue'
 import UiEmoji from './UiEmoji.vue'
 import { computed, shallowRef, ref, watch, onBeforeUnmount } from 'vue'
-import { choices, durationValues, specFor, useCanvas, references, ratioBox, report } from '../canvas'
+import { choices, resolutionOptions, durationValues, specFor, useCanvas, references, ratioBox, report } from '../canvas'
 import { useGeneration,videoRecord,stages } from '../videoGeneration'
 import { JimengIcon, ReplaceFileIcon } from '../icons'
 import type { Shot } from '../types'
@@ -108,6 +108,7 @@ const mode=computed(()=>references(plan.value.prompt).length?'m2v':'t2v')
 const available=computed(()=>models.value.filter(m=>specFor(m,mode.value)))
 const configured=computed(()=>canvas.currentSettings(config.value!,props.shot))
 const modelLabel=computed(()=>available.value.find(m=>m.model===configured.value.model)?.displayName.replace('即梦 Seedance','SD') ?? configured.value.model)
+const resolutions=computed(()=>resolutionOptions(spec.value))
 const spec=computed(()=>specFor(available.value.find(m=>m.model===configured.value.model),mode.value))
 const durations=computed(()=>durationValues(spec.value))
 const index=computed(()=>{

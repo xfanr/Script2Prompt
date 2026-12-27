@@ -14,7 +14,7 @@
           <el-tooltip content="完整导出" placement="top">
             <el-button v-bind="copyIcon('full:' + invoice.id, Share)" text type="primary" aria-label="完整导出" @click="exportInvoice(invoice, 'full')" />
           </el-tooltip>
-          <el-popconfirm :title="`确认删除发票“${invoice.number}”及全部使用记录？关联单集的成本与日期将重新计算。`" confirm-button-text="删除" @confirm="removeInvoice(invoice)">
+          <el-popconfirm :title="`确认删除发票「${invoice.number}」及全部使用记录？关联单集的成本与日期将重新计算。`" confirm-button-text="删除" @confirm="removeInvoice(invoice)">
             <template #reference><el-button :icon="Delete" text type="primary" aria-label="删除发票" /></template>
           </el-popconfirm>
         </div>
@@ -27,10 +27,10 @@
         <el-form-item label="工具类型"><el-input v-model="invoice.toolType" /></el-form-item>
       </div>
       <div class="point-invoice-values">
-        <el-form-item label="金额"><el-input-number v-model="invoice.amount" :min="0" :precision="2" :step="1" :value-on-clear="0" :controls="false" align="left" /></el-form-item>
+        <el-form-item label="金额（元）"><el-input-number v-model="invoice.amount" :min="0" :precision="2" :step="1" :value-on-clear="0" :controls="false" align="left" /></el-form-item>
         <el-form-item label="首充积分"><el-input-number v-model="invoice.initialPoints" :min="0" :precision="0" :value-on-clear="0" :controls="false" align="left" /></el-form-item>
         <el-form-item label="领取积分"><el-input-number v-model="invoice.receivedPoints" :min="0" :precision="0" :value-on-clear="0" :controls="false" align="left" /></el-form-item>
-        <el-form-item label="积分单价"><el-input :model-value="formatPrice(invoice)" readonly /></el-form-item>
+        <el-form-item label="积分单价（元）"><el-input :model-value="formatPrice(invoice)" readonly /></el-form-item>
       </div>
       <div class="point-ledger-toolbar point-usage-heading">
         <span>积分详情</span>
@@ -39,7 +39,7 @@
         </el-progress>
         <el-button :icon="Plus" text type="primary" @click="invoice.usages.unshift(createPointUsage())">添加使用记录</el-button>
       </div>
-      <el-alert v-if="invoiceUsedPoints(invoice) > invoice.initialPoints + invoice.receivedPoints" type="warning" :closable="false" show-icon title="使用积分超过充值总积分，仍可保存" />
+      <el-alert v-if="invoiceUsedPoints(invoice) > invoice.initialPoints + invoice.receivedPoints" type="warning" :closable="false" show-icon title="消耗积分超过充值总积分，仍可保存" />
       <el-table class="point-usage-table" :data="sortedUsages(invoice)" row-key="id" table-layout="fixed" show-summary :summary-method="() => usageSummary(invoice)" empty-text="暂无使用记录">
         <el-table-column label="制作剧集" min-width="240">
           <template #default="{ row: usage }">
@@ -67,7 +67,7 @@
             <el-date-picker v-model="usage.date" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" aria-label="使用日期" />
           </template>
         </el-table-column>
-        <el-table-column label="消耗积分" width="112">
+        <el-table-column label="消耗积分" width="156">
           <template #default="{ row: usage }">
             <el-input-number v-model="usage.points" :min="1" :precision="0" :controls="false" align="left" aria-label="消耗积分" />
           </template>
@@ -202,7 +202,7 @@ function usageSummary(invoice: PointInvoice) {
   const episodeCount = new Set(invoice.usages.flatMap((usage) => usage.episodes.map((reference) => reference.episodeId))).size
   const dates = new Set(invoice.usages.map((usage) => usage.date).filter((date) =>
     /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date))
-  return [`合计：${episodeCount}集`, `合计：${dates.size}天`, `合计：${invoiceUsedPoints(invoice)}`, '']
+  return [`合计：${episodeCount} 集`, `合计：${dates.size} 天`, `合计：${invoiceUsedPoints(invoice)} 积分`, '']
 }
 
 function sortedUsages(invoice: PointInvoice) {

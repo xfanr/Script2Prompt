@@ -9,7 +9,7 @@
       </el-select>
       <el-button :icon="DocumentCopy" title="打开画布" :disabled="!draft.projectId" @click="open(draft.projectId)" />
     </div>
-    <el-text v-if="draft.projectId && account && draft.spaceId!==account.spaceId" type="warning">请切换回绑定画布的即梦空间</el-text>
+    <el-text v-if="draft.projectId && account && draft.spaceId!==account.spaceId" type="warning">请切换回关联画布的即梦空间</el-text>
   </el-form-item>
   <el-form-item label="项目目录">
     <el-input readonly :model-value="folder.path" placeholder="自动创建「素材」和「视频」文件夹" @click="choose">
@@ -22,15 +22,13 @@
     </el-select>
   </el-form-item>
   <el-form-item label="画面比例"><CanvasRatio v-model="draft.ratio" :ratios="ratios" /></el-form-item>
-  <el-form-item label="分辨率"><el-segmented v-model="draft.resolution" :options="resolutions" block style="width: 100%">
-    <template #default="{item}">{{ String(item).toUpperCase() }}</template>
-  </el-segmented></el-form-item>
+  <el-form-item label="分辨率"><el-segmented v-model="draft.resolution" :options="resolutions" block style="width: 100%" /></el-form-item>
 </template>
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue'
 import { Plus, DocumentCopy, FolderConversion } from '../icons'
 import CanvasRatio from './CanvasRatio.vue'
-import { useCanvas, invoke, report, specFor, choices, emptyCanvas, type CanvasProject } from '../canvas'
+import { useCanvas, invoke, report, specFor, choices, resolutionOptions, emptyCanvas, type CanvasProject } from '../canvas'
 import { notify } from '../notification'
 const props=defineProps<{ project:{id:string;title:string;dreamina?:CanvasProject} }>()
 const { account,models,open,readLocal,storageKey,refreshLocal,prefs }=useCanvas()
@@ -42,10 +40,10 @@ const options=ref<Option[]>([])
 const loading=ref(false)
 const spec=computed(()=>specFor(models.value.find(m=>m.model===draft.value.model)))
 const ratios=computed(()=>choices(spec.value,'--ratio'))
-const resolutions=computed(()=>choices(spec.value,'--resolution'))
+const resolutions=computed(()=>resolutionOptions(spec.value))
 function adapt(){
   if(!ratios.value.includes(draft.value.ratio)) draft.value.ratio=ratios.value[0]
-  if(!resolutions.value.includes(draft.value.resolution)) draft.value.resolution=resolutions.value[0]
+  if(!resolutions.value.some(o=>o.value===draft.value.resolution)) draft.value.resolution=resolutions.value[0].value
 }
 function selectCanvas(){ draft.value.spaceId=account.value?.spaceId ?? '' }
 async function choose(){
@@ -71,7 +69,12 @@ onMounted(async()=>{
     if(account.value) options.value=await invoke<Option[]>('canvases')
   }catch(e){report(e)} finally {loading.value=false}
 })
-defineExpose({save(){
+function signature(){
+  const {projectId,spaceId,model,ratio,resolution}=draft.value
+  return JSON.stringify([projectId,spaceId,model,ratio,resolution,folder.value.id])
+}
+const initial=signature()
+defineExpose({dirty:computed(()=>signature()!==initial),save(){
   const id=props.project.id
   const value={...readLocal(id),folder:folder.value.id}
   localStorage.setItem(storageKey(id),JSON.stringify(value))

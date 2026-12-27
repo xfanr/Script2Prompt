@@ -4,7 +4,7 @@ import { shotDetails } from './shotVersions'
 import { resolveTimingSegments, spokenText } from './timing'
 import type { DialogueLink, Episode, ScriptPreparation } from './types'
 
-export const languageOptions = [{ value: 'zh', label: '中文' }, { value: 'en', label: '海外' }]
+export const languageOptions = [{ value: 'zh', label: '中文' }, { value: 'en', label: '英文' }]
 
 export function normalizeTranslations(value: unknown): Record<string, string> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}

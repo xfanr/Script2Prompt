@@ -138,7 +138,7 @@ async page => {
   await editor.focus()
   await press('Control+z')
   check(await text() === '甲：（紧张）好。', 'notes undo lost the original node')
-  const clear = button('清除镜头说明')
+  const clear = page.locator('.adjust-menu').getByRole('button', { name: '清空镜头说明', exact: true })
   check(!await clear.count(), 'clear shown without camera notes')
   await press('Control+a')
   await paste([

@@ -27,7 +27,7 @@
       <span class="exchange-summary" aria-live="polite">
         <template v-if="reading">正在读取文件…</template>
         <template v-else-if="result.invalid">请移除或修正有误的内容</template>
-        <template v-else>匹配 {{ result.documents.size }} 条分镜 · {{ result.count }} 个镜头 · {{ originals.size - result.documents.size }} 条应用原文</template>
+        <template v-else>已匹配 {{ result.documents.size }} 条分镜 · {{ result.count }} 个镜头 · 未匹配 {{ originals.size - result.documents.size }} 条使用原文</template>
       </span>
       <el-tooltip :content="`${neighbors.length} 集，${neighborShots.length} 条分镜`" placement="top">
         <el-button :disabled="!neighborShots.length" :class="{ 'action-success': feedback }" aria-label="复制分镜"

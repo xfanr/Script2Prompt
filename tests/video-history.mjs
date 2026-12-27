@@ -22,7 +22,7 @@ try{
   assert.equal(speech[2].speed,8)
   assert.equal(speech[2].duration,undefined)
   assert.equal(speech[2].translationId,'line')
-  assert.deepEqual(adjustShot(detail,'清除镜头说明')[0].camera,{scale:'特写'})
+  assert.deepEqual(adjustShot(detail,'清空镜头说明')[0].camera,{scale:'特写'})
   assert.deepEqual(adjustShot(detail,'清除镜头预设')[0].camera,{text:'看向窗外'})
   const reset=adjustShot(detail,'重置全部时长')[0].content[0].content
   assert.deepEqual(reset.map(n=>n.duration),[2,2,undefined])

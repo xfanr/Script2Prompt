@@ -21,7 +21,7 @@
           </div>
         </div>
         <div v-for="(_, i) in unit.extraTranslations" :key="i" class="pair extra">
-          <span>无对应原文</span>
+          <span>超出原文行数，请检查上方对齐</span>
           <div class="dialogue-line" :data-line="rows.length + i + 1">
             <el-input :model-value="unit.extraTranslations![i]" :id="'extra-' + unit.id + '-' + i" type="textarea" resize="none"
               autosize :aria-label="'多出的译文 ' + (i + 1)" @update:model-value="record(rows.length + i); unit.extraTranslations![i] = $event" @blur="editing = undefined"
@@ -200,8 +200,8 @@ function fill(text: string, index: number, whole: boolean) {
   }
   const blanks = targets.filter(({ line }) => !props.translations[line.id]?.trim()).length
   if (values.length > targets.length) notify.warning('多出 ' + (values.length - targets.length) + ' 行译文，已保留在末尾')
-  else if (blanks) notify.warning('还有 ' + blanks + ' 条译文未填写')
-  else notify.success('已识别 ' + values.length + ' 条译文')
+  else if (blanks) notify.warning('还有 ' + blanks + ' 行译文未填写')
+  else notify.success('已识别 ' + values.length + ' 行译文')
   if (whole) {
     emit('track', targets[0].unit.id)
     nextTick(() => document.getElementById('english-' + targets[0].line.id)?.focus())

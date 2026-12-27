@@ -35,7 +35,7 @@
     <section v-if="$slots.details" class="character-outfit-assignment">
       <header class="character-editor-section-heading">
         <h3 class="character-editor-section-title">服装分配</h3>
-        <el-link type="primary" underline="never" href="#" :disabled="!unassignedUnits.length" @click.prevent="assign(unassignedUnits.map(unitKey))">全选待配</el-link>
+        <el-link type="primary" underline="never" href="#" :disabled="!unassignedUnits.length" @click.prevent="assign(unassignedUnits.map(unitKey))">全选待分配</el-link>
       </header>
       <CharacterOutfitPicker v-model="activeOutfitId" :outfits="outfitOptions" @add="addOutfit" />
       <CharacterUnitAssignment :units="assignmentUnits" :active-outfit-id="activeOutfitId" hide-controls
@@ -87,7 +87,7 @@ const renameInput = ref<InputInstance>()
 
 const outfitOptions = computed(() => outfitCards.value.map(card => ({ id: card.id, note: outfitLabel(card) })))
 const outfitNames = computed(() => outfitOptions.value.map(option => option.note))
-defineExpose({ hasIncompleteSingle, assignedUnits: singleUnits, singleOutfitId: computed(() => singleOutfit.id) })
+defineExpose({ renameDirty: computed(() => !!editingOutfit.value && renameDraft.value !== editingOutfit.value.note), hasIncompleteSingle, assignedUnits: singleUnits, singleOutfitId: computed(() => singleOutfit.id) })
 const sameUnit = (a: Unit, b: Unit) => a.episodeId === b.episodeId && a.unitNumber === b.unitNumber
 const unitKey = (unit: Unit) => `${unit.episodeId}:${unit.unitNumber}`
 function assignedOutfit(unit: Unit) { return outfitCards.value.find(outfit => outfit.units.some(item => sameUnit(item, unit))) }

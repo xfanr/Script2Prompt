@@ -55,6 +55,9 @@ export function ratioBox(ratio: string) {
   return { x: 12-w*scale/2, y: 12-h*scale/2, width: w*scale, height: h*scale }
 }
 export function specFor(model?: Model, mode = 'm2v') { return model?.modes.find(m => m.name === mode) }
+export function resolutionOptions(spec: Spec | undefined) {
+  return choices(spec, '--resolution').map(value => ({ value, label: value.toUpperCase() }))
+}
 export function choices(spec: Spec | undefined, flag: string) { return spec?.flags.find(f => f.flag === flag)?.values ?? [] }
 
 const reference = /\[([^\[\]\r\n]+?)\.(png|jpg|jpeg|mp3|wav|m4a|aac|flac|ogg)\]/gi
@@ -161,12 +164,12 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
   function state(item: Material) {
     const k = key(item), f = file(item), l = link(item)
     if (prefs.value.bindings[k] === removed) return '缺少素材'
-    if (l) return f && hashes[f.id] && hashes[f.id] !== l.fileHash && (l.fileHash || prefs.value.bindings[k]) ? '待更新' : '已关联'
+    if (l) return f && hashes[f.id] && hashes[f.id] !== l.fileHash && (l.fileHash || prefs.value.bindings[k]) ? '待更新' : '已关联画布'
     if (!prefs.value.bindings[k] && (cloud.value.get(k)?.length ?? 0) > 1) return '请选择节点'
     if (f) return '待上传'
     return (candidates.value.get(k)?.length ?? 0) > 1 ? '请选择文件' : '缺少素材'
   }
-  const unavailable = (item:Material) => !['已关联','待上传','待更新'].includes(state(item))
+  const unavailable = (item:Material) => !['已关联画布','待上传','待更新'].includes(state(item))
   async function refreshAccount() {
     version.value = await invoke<string>('version')
     account.value = await invoke<Account|null>('account')
@@ -367,7 +370,7 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
   }
   async function submit(c: CanvasProject, shot: Shot, retry: () => Promise<void>) {
     const value=plan(shot)
-    if (value.missing) throw Error('还有 '+value.missing+' 条译文未填写')
+    if (value.missing) throw Error('还有 '+value.missing+' 行译文未填写')
     const refs=references(value.prompt)
     const absent=refs.filter(unavailable)
     if (absent.length) {
@@ -421,7 +424,7 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
         if (config.value!==c) break
         progress.value='正在处理 '+(index+1)+' / '+items.length
         try {
-          if (state(item)==='已关联') { skipped++;continue }
+          if (state(item)==='已关联画布') { skipped++;continue }
           if (unavailable(item)) throw Error(state(item))
           await upload(c,item)
           count++

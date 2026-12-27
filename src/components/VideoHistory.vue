@@ -8,13 +8,13 @@
         <video v-if="url" ref="player" :key="url" :src="url" controls playsinline preload="metadata"
           @play="pauseOthers" @error="retry" @loadedmetadata="ready=true"/>
         <div class="picture-actions">
-          <el-button v-if="changed" :icon="UndoIcon" round size="small" title="还原视频快照"
+          <el-button v-if="changed" :icon="UndoIcon" round size="small" title="还原生成时的分镜内容，可撤销"
             @click="gen.restore(shot,record,current.snapshot!)">快照</el-button>
           <el-button :icon="Download" round size="small" :loading="downloading" aria-label="下载视频" @click="gen.downloads.run([item])">下载</el-button>
           <el-button :icon="Delete" circle size="small" title="丢弃" aria-label="丢弃视频" @click="discard"/>
         </div>
         <el-icon v-if="!ready && !failed" class="video-placeholder"><ShotVideoIcon /></el-icon>
-        <el-button v-if="failed" link @click="load">重新加载</el-button>
+        <el-button v-if="failed" link @click="load">视频读取失败，点击重试</el-button>
       </div>
       <div ref="rail" class="rail">
         <button v-for="(clip,index) in clips" :key="clip.resourceId" :data-resource="clip.resourceId"

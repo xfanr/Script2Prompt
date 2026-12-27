@@ -8,7 +8,7 @@
             <el-image v-else-if="url && item.type==='image'" :src="url" fit="cover">
               <template #placeholder><el-skeleton-item variant="image" /></template>
             </el-image>
-            <el-icon v-else-if="source && !url && item.type==='image'" title="预览不可用，请刷新目录和画布"><WarningFilled /></el-icon>
+            <el-icon v-else-if="source && !url && item.type==='image'" title="预览不可用，请点击素材库的「刷新目录和画布」"><WarningFilled /></el-icon>
             <el-icon v-else><component :is="item.type==='audio' && source ? VoiceFilled : AddIcon" /></el-icon>
         </div>
       </template>
@@ -20,7 +20,7 @@
       </div>
     </el-popover>
 
-    <span v-if="!compact" class="canvas-caption" :title="item.name" @dblclick="copy">{{ item.name }}</span>
+    <span v-if="!compact" class="canvas-caption" :title="item.name + ' · 双击复制素材名称'" @dblclick="copy">{{ item.name }}</span>
     <CanvasHover v-if="voice" :item="voice" :delay="280">
       <el-button class="canvas-voice" :type="!compact && unavailable(voice) ? 'danger' : 'default'" plain :icon="VoiceFilled"
         circle size="small" :aria-label="'预览音色 '+voice.name" />
@@ -83,5 +83,5 @@ async function drop(event:DragEvent){
   if(f) await bind(props.item,f).catch(report)
   else notify.warning('不支持该文件格式')
 }
-async function copy(){await navigator.clipboard.writeText(props.item.name);notify.success('已复制素材名')}
+async function copy(){await navigator.clipboard.writeText(props.item.name);notify.success('已复制素材名称')}
 </script>

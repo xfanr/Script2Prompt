@@ -14,7 +14,7 @@ import { normalizeSplitScriptText, splitBatchShotText } from './episodeScript'
 import { episodeNumber } from './episodeContacts'
 import { detectCharacters } from './prompt'
 import { rowsOf, fromRows, recognize } from './shotEditing'
-import { dialogueNodes, documentFromText, shotText, type ShotDocument } from './shotDocument'
+import { documentFromText, shotText, type ShotDocument } from './shotDocument'
 import { initializeSharedCharacters } from './sharedCharacters'
 import { normalizeSceneAssets, preparedSceneAssets } from './sceneAssets'
 import { prepareLines, linkDocuments, missingLines } from './translations'
@@ -739,7 +739,7 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
   if (translations) {
     if (selected.some(ep => ep.units.some(unit => unit.extraTranslations?.length))) throw new Error('请先删除多出的译文或调整换行')
     const missing = missingLines(batch, translations)
-    if (missing.length) throw new Error(`还有 ${missing.length} 条译文未填写`)
+    if (missing.length) throw new Error(`还有 ${missing.length} 行译文未填写`)
   }
   const unsplit = preparationUnsplitShots(batch, translations)[0]
   if (unsplit)
@@ -911,57 +911,4 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
   }
   next.activeEpisodeId = (selected.find((ep) => ep.units.some((unit) => unit.id === batch.selectedUnitId)) ?? selected[0]).episodeId
   return next
-}
-
-export function rebindUnitCharacters(units: EpisodeUnit[], shots: Shot[], source: CharacterAsset[], target: CharacterAsset[]) {
-  const selection = (asset: CharacterAsset, id: string | null | undefined) => {
-    const next = target.find((item) => item.name === asset.name)!
-    if (!id) return null
-    if (next.outfits.length < 2) return 'original'
-    const note = id === 'original' ? asset.note || DEFAULT_OUTFIT_NAME : asset.outfits.find((outfit) => outfit.id === id)?.note
-    return next.outfits.find((outfit) => outfit.note === note)?.id ?? null
-  }
-  for (const unit of units)
-    for (const usage of unit.characters) {
-      const asset = source.find((asset) => asset.id === usage.characterId)
-      if (!asset) continue
-      usage.outfitId = selection(asset, usage.outfitId)
-      usage.characterId = target.find((item) => item.name === asset.name)!.id
-    }
-  for (const shot of shots) for (const detail of shotDetails(shot)) {
-    for (const character of detail.characters) {
-      const asset = source.find((asset) => asset.id === character.characterId || asset.name === character.name)
-      if (!asset) continue
-      if (character.outfitId) character.outfitId = selection(asset, character.outfitId)
-      character.characterId = target.find((item) => item.name === asset.name)!.id
-    }
-    for (const segment of dialogueNodes(detail.content)) {
-      if (!segment.voiceCharacterId) continue
-      const asset = source.find((item) => item.id === segment.voiceCharacterId)
-      if (asset) segment.voiceCharacterId = target.find((item) => item.name === asset.name && !item.isEnsemble)?.id
-    }
-  }
-}
-
-export function remapPreparation(batch: ScriptPreparation | null, episodeIds: Map<string, string>, episodes: Episode[]) {
-  if (!batch) return
-  for (const ep of batch.episodes) {
-    ep.episodeId = episodeIds.get(ep.episodeId) ?? ep.episodeId
-    const target = episodes.find((item) => item.id === ep.episodeId)
-    for (const unit of ep.units) {
-      const previous = unit.id
-      unit.id = target?.units.find((item) => item.unitNumber === unit.unitNumber)?.id ?? createId('unit')
-      if (batch.selectedUnitId === previous) batch.selectedUnitId = unit.id
-      unit.shots.forEach((shot) => {
-        shot.unitId = unit.id
-        if (shot.referenceEpisodeId) shot.referenceEpisodeId = episodeIds.get(shot.referenceEpisodeId) ?? null
-      })
-    }
-  }
-  for (const asset of batch.characters) {
-    if (asset.availableUnits)
-      asset.availableUnits = asset.availableUnits.map((unit) => ({ ...unit, episodeId: episodeIds.get(unit.episodeId) ?? unit.episodeId }))
-    for (const outfit of asset.outfits)
-      outfit.units = outfit.units.map((unit) => ({ ...unit, episodeId: episodeIds.get(unit.episodeId) ?? unit.episodeId }))
-  }
 }

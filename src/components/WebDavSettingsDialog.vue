@@ -31,7 +31,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ElMessageBox } from 'element-plus'
+import { closeDraft } from '../closeDraft'
 import { notify } from '../notification'
 import { normalizeWebDavSettings, type WebDavAction, type WebDavSettings } from '../webdav'
 
@@ -69,10 +69,6 @@ function submit(event?: SubmitEvent) {
 }
 
 function beforeClose(done: () => void) {
-  if (props.action) return
-  if (JSON.stringify(draft.value) === JSON.stringify(props.settings)) return done()
-  void ElMessageBox.confirm('设置中存在尚未保存的修改，确认放弃？', '放弃修改', {
-    type: 'warning', confirmButtonText: '放弃修改', cancelButtonText: '继续编辑',
-  }).then(() => done(), () => {})
+  if (!props.action) closeDraft(JSON.stringify(draft.value) !== JSON.stringify(props.settings), done)
 }
 </script>

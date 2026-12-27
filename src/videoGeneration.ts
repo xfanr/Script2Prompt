@@ -12,7 +12,7 @@ import { useVideoDownloads } from './videoDownloads'
 type Quote = {credits:number;draft:number;subject:unknown}
 type Clip = NonNullable<VersionVideo['history']>[number]
 type Job = NonNullable<VersionVideo['task']>
-type Progress = {stage:number;error?:string;started?:number}
+type Progress = {stage:number;failure?:'提交前中断'|'待查询生成结果'|'生成失败';error?:string;started?:number}
 type Result = {state:string;submissionOutcome?:string;message?:string;resources?:{state:string;resourceId:string;message?:string}[]}
 export const stages=['','同步中','报价中','待确认','提交中','生成中']
 
@@ -110,7 +110,7 @@ export function provideGeneration(canvas:ReturnType<typeof useCanvas>,groups:()=
       delete progress[id]
       notify.success(job.title+' 视频已生成')
     } else {
-      progress[id]={stage:0,error:resource?.message || result.message || '生成失败'}
+      progress[id]={stage:0,failure:'生成失败',error:resource?.message || result.message || '生成失败'}
       notify.error(job.title+' · '+progress[id].error)
     }
     delete v.task
@@ -134,7 +134,7 @@ export function provideGeneration(canvas:ReturnType<typeof useCanvas>,groups:()=
       const r=node?.resources.find(r=>r.submitId===job.submitId)
       if (r && ['success','failed','canceled'].includes(r.status))
         return finish(id,v,job,{state:r.status,resources:[{state:r.status,resourceId:r.resourceId}]})
-      progress[id]={stage:0,error:'状态待查询 · '+errorText(e)}
+      progress[id]={stage:0,failure:'待查询生成结果',error:errorText(e)}
     }
   }
 
@@ -157,7 +157,7 @@ export function provideGeneration(canvas:ReturnType<typeof useCanvas>,groups:()=
     progress[id]={stage:1}
     try {
       const saved=await canvas.syncShot(shot,anchor,async()=>{await start(shot,anchor,ask)})
-      if (!saved) {progress[id]={stage:0,error:'缺少素材'};return}
+      if (!saved) {progress[id]={stage:0,failure:'提交前中断',error:'缺少素材'};return}
       const {nodeId,signature:snapshot}=saved
       const title=canvas.plan(shot).title
       const target={nodeId,projectId:c.projectId}
@@ -176,7 +176,7 @@ export function provideGeneration(canvas:ReturnType<typeof useCanvas>,groups:()=
       await poll(c,id)
     } catch(e) {
       if(v.task) return poll(c,id)
-      progress[id]={stage:0,error:errorText(e)}
+      progress[id]={stage:0,failure:'提交前中断',error:errorText(e)}
     }
   }
   const api={progress,downloads,changed,restore,playing,covers,history,start}

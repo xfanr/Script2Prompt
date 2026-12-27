@@ -2,7 +2,7 @@
   <el-popover v-model:visible="visible" trigger="click" placement="bottom-end" :width="300" popper-class="shot-overwrite-popover" :disabled="disabled" :persistent="false">
     <template #reference>
       <el-button v-if="sceneOption" class="title-copy-button" :icon="OverwriteIcon" text type="primary" :disabled="disabled" :title="label" :aria-label="label" />
-      <el-icon v-else class="status-sync-suffix-icon" :title="label" :aria-label="label"><OverwriteIcon /></el-icon>
+      <el-button v-else class="status-sync-suffix-icon" link :icon="OverwriteIcon" :disabled="disabled" :title="label" :aria-label="label" />
     </template>
     <div class="material-menu-heading el-select-group__title">
       <UiEmoji :emoji="emoji" /><span>{{ label }}</span>

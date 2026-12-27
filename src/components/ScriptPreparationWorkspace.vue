@@ -25,8 +25,8 @@
                 @show="nextTick(() => { newUnitInput?.focus(); newUnitInput?.select() })">
                 <template #reference><el-button :icon="AddIcon" size="small" text circle aria-label="新建单元" title="新建单元" @click="prepareNewUnit" /></template>
                 <el-form class="preparation-create-unit-form" label-position="top" @submit.prevent="createUnit">
-                  <el-form-item label="单元号">
-                    <el-input ref="newUnitInput" v-model="newUnitNumber" class="joined-primary-input" placeholder="集号-单元号" aria-label="新建单元号" @keydown.enter.stop.prevent="createUnit">
+                  <el-form-item label="单元编号">
+                    <el-input ref="newUnitInput" v-model="newUnitNumber" class="joined-primary-input" placeholder="集号-单元号" aria-label="新建单元编号" @keydown.enter.stop.prevent="createUnit">
                       <template #append><el-button type="primary" @click="createUnit">新建</el-button></template>
                     </el-input>
                   </el-form-item>
@@ -113,10 +113,10 @@
               <div class="preparation-section-heading preparation-heading-actions">
                 <h2>单元编号</h2>
                 <el-link type="primary" underline="never" :disabled="unitNumberDraft === current.unit.initialNumber"
-                  aria-label="还原单元号" title="还原初始识别的单元号" @mousedown.prevent
+                  aria-label="还原单元编号" title="还原初始识别的单元编号" @mousedown.prevent
                   @click="updateUnitNumber(current.unit.initialNumber)">还原</el-link>
               </div>
-              <el-input v-model="unitNumberDraft" class="preparation-unit-controls" placeholder="26-1" aria-label="单元号"
+              <el-input v-model="unitNumberDraft" class="preparation-unit-controls" placeholder="26-1" aria-label="单元编号"
                 @blur="updateUnitNumber(unitNumberDraft)" @keydown.enter.prevent="updateUnitNumber(unitNumberDraft)">
                 <template v-for="link in unitLinks" #[link.slot]>
                   <el-button :key="link.direction" text circle size="small" :icon="link.icon" :bg="link.active"
@@ -166,11 +166,11 @@
                     <div class="preparation-material-actions">
                       <el-button :icon="WriteIcon" text circle size="small" title="修改场景" :aria-label="'修改场景' + sceneLabel(scene)"
                         @click="emit('edit-scene', scene, current.unit.id)" />
-                      <el-popconfirm :title="`删除本次剧本中的「${sceneLabel(scene)}」？使用该场景的单元将待定，相关分镜将跟随单元。`"
+                      <el-popconfirm :title="`删除本次导入中的「${sceneLabel(scene)}」？使用该场景的单元将待定，相关分镜将跟随单元。`"
                         :width="280" confirm-button-text="删除"
                         @confirm="deleteScene(sceneAssetKey(scene))">
                         <template #reference>
-                          <el-button :icon="Delete" text circle size="small" title="删除场景" :aria-label="'删除场景' + sceneLabel(scene)" />
+                          <el-button :icon="Delete" text circle size="small" title="删除本次导入的场景" :aria-label="'删除本次导入的场景' + sceneLabel(scene)" />
                         </template>
                       </el-popconfirm>
                     </div>
@@ -198,14 +198,14 @@
                       <span v-if="pendingCharacterIds.has(asset.id)" class="preparation-dot" aria-hidden="true" />
                     </el-button>
                     <div class="preparation-material-actions">
-                      <el-button v-bind="copyIcon(asset.id)" text circle size="small" title="复制角色名" :aria-label="`复制角色名${asset.name}`"
+                      <el-button v-bind="copyIcon(asset.id)" text circle size="small" :title="feedback === asset.id ? '已复制角色名称' : '复制角色名称'" :aria-label="feedback === asset.id ? '已复制角色名称' : `复制角色名称「${asset.name}」`"
                         @click="copyWithFeedback(asset.name, asset.id)" />
                       <el-button :icon="WriteIcon" text circle size="small" title="修改角色" :aria-label="`修改角色${asset.name}`"
                         @click="emit('edit-character', asset.id)" />
-                      <el-popconfirm :title="`删除「${asset.name}」在本次剧本中的角色配置？`" :width="260"
+                      <el-popconfirm :title="`删除「${asset.name}」在本次导入中的角色配置？`" :width="260"
                         confirm-button-text="删除" @confirm="deleteCharacter(asset)">
                         <template #reference>
-                          <el-button :icon="Delete" text circle size="small" title="删除角色" :aria-label="`删除角色${asset.name}`" />
+                          <el-button :icon="Delete" text circle size="small" title="删除本次导入的角色" :aria-label="`删除本次导入的角色${asset.name}`" />
                         </template>
                       </el-popconfirm>
                     </div>
@@ -218,7 +218,7 @@
                 </div>
 
                 <template v-if="selectedCharacter">
-                  <div class="preparation-section-heading"><h2>分配服装</h2></div>
+                  <div class="preparation-section-heading"><h2>服装分配</h2></div>
                   <section class="material-card preparation-person-card">
                     <el-form class="preparation-person-fields" label-position="top">
                       <CharacterUnitAssignment :units="assignmentUnits" :active-outfit-id="activeOutfitId" @assign-units="assignOutfit">
@@ -328,7 +328,7 @@
             <template v-else>
               <el-button v-if="batch.materialView === 'shots' && unsplitShots.length" type="warning" link :disabled="saving" @click="showUnsplitShot">{{ unsplitShots.length }} 条分镜待拆分</el-button>
               <el-button v-if="excess.length" type="danger" link @click="showExcess">多出 {{ excess.length }} 行译文</el-button>
-              <el-button v-if="missing.length" type="danger" link @click="showMissing">还有 {{ missing.length }} 条译文未填写</el-button>
+              <el-button v-if="missing.length" type="danger" link @click="showMissing">还有 {{ missing.length }} 行译文未填写</el-button>
               <el-button round :disabled="saving" @click="setMaterialStep(batch.materialView === 'shots' && english ? 'english' : 'character')">上一步</el-button>
               <el-button v-if="batch.materialView === 'english'" round type="primary" :disabled="!!excess.length || !!missing.length || !!pending.length" @click="setMaterialStep('shots')">下一步</el-button>
               <template v-else>
@@ -867,7 +867,7 @@ function createUnit() {
   const match = newUnitNumber.value.trim().match(/^(\d+)\s*[-－‐‑‒–—−]\s*(\d+)$/)
   const number = Number(match?.[1]), unitNumber = Number(match?.[2])
   if (!Number.isSafeInteger(number) || number < 1 || !Number.isSafeInteger(unitNumber) || unitNumber < 1) {
-    notify.warning('单元编号应为“集号-单元号”，两项均为正整数，如 24-1')
+    notify.warning('单元编号应为「集号-单元号」，两项均为正整数，如 24-1')
     return
   }
   const target = preparedEpisodeForNumber(number)
@@ -891,7 +891,7 @@ function updateUnitNumber(value: string) {
   const match = value.trim().match(/^(\d+)\s*[-－‐‑‒–—−]\s*(\d+)$/)
   const number = Number(match?.[1]), unitNumber = Number(match?.[2])
   if (!Number.isSafeInteger(number) || number < 1 || !Number.isSafeInteger(unitNumber) || unitNumber < 1) {
-    notify.warning('单元编号应为“集号-单元号”，两项均为正整数，如 24-1')
+    notify.warning('单元编号应为「集号-单元号」，两项均为正整数，如 24-1')
     unitNumberDraft.value = previous
     return
   }

@@ -12,14 +12,7 @@
     <div ref="panel" class="scheme-select-panel" role="group" :aria-label="`${label}列表`">
       <div class="scheme-select-list">
         <div v-for="(item, index) in items" :key="item.id" class="episode-manager-row">
-          <div v-if="editing?.id === item.id" class="rename-inline" @keydown.stop>
-            <el-input v-model="editing.name" size="small" :placeholder="`输入${itemLabel}名称`" :aria-label="`${itemLabel}名称`"
-              @keydown.enter.prevent="confirmName" @keydown.esc.prevent="cancelEdit" />
-            <el-button-group size="small">
-              <el-button type="primary" aria-label="确认命名" :disabled="!editing.name.trim()" @click="confirmName">确认</el-button>
-              <el-button aria-label="取消命名" @click="cancelEdit">取消</el-button>
-            </el-button-group>
-          </div>
+          <SchemeNameEditor v-if="editing?.id === item.id" v-model="editing.name" :item-label="itemLabel" @confirm="confirmName" @cancel="cancelEdit" />
           <template v-else>
             <button type="button" class="scheme-select-option stage-title-switch-option" :aria-pressed="item.id === modelValue" @click="select(item.id)">
               <span :title="item.name">{{ item.name }}</span>
@@ -40,14 +33,7 @@
       </div>
       <div class="scheme-select-footer">
         <div class="episode-manager-row">
-          <div v-if="editing && !editing.id" class="rename-inline" @keydown.stop>
-            <el-input v-model="editing.name" size="small" :placeholder="`输入${itemLabel}名称`" :aria-label="`新${itemLabel}名称`"
-              @keydown.enter.prevent="confirmName" @keydown.esc.prevent="cancelEdit" />
-            <el-button-group size="small">
-              <el-button type="primary" aria-label="确认添加" :disabled="!editing.name.trim()" @click="confirmName">确认</el-button>
-              <el-button aria-label="取消添加" @click="cancelEdit">取消</el-button>
-            </el-button-group>
-          </div>
+          <SchemeNameEditor v-if="editing && !editing.id" v-model="editing.name" adding :item-label="itemLabel" @confirm="confirmName" @cancel="cancelEdit" />
           <button v-else type="button" class="scheme-select-option stage-title-switch-option" @click="beginEdit()">
             <el-icon><Plus /></el-icon>添加配置
           </button>
@@ -61,6 +47,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { ArrowDown, ArrowUp, Delete, MoreFilled, Plus, WriteIcon } from '../icons'
+import SchemeNameEditor from './SchemeNameEditor.vue'
 import { notify } from '../notification'
 
 interface SchemeItem { id: string; name: string }
@@ -120,7 +107,7 @@ async function handleCommand(command: 'rename' | 'up' | 'down' | 'delete', item:
   } else {
     visible.value = false
     try {
-      await ElMessageBox.confirm(`确认删除“${item.name}”？`, `删除${props.itemLabel}`, {
+      await ElMessageBox.confirm(`确认删除「${item.name}」？`, `删除${props.itemLabel}`, {
         type: 'warning', confirmButtonText: '删除', showCancelButton: false,
       })
     } catch {

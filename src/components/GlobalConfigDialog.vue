@@ -155,7 +155,7 @@
 
     <template #footer>
       <el-button :loading="isResetting" @click="resetFromServer">恢复初始配置</el-button>
-      <el-button type="primary" @click="save">保存</el-button>
+      <el-button round type="primary" @click="save">保存</el-button>
     </template>
   </el-dialog>
 </template>
@@ -163,7 +163,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
-import { ElMessageBox } from 'element-plus'
+import { closeDraft } from '../closeDraft'
 import { Delete, Plus, Sort } from '../icons'
 import ReplacementRules from './ReplacementRules.vue'
 import { expandDialogueRules, replacementRuleError } from '../dialogue'
@@ -413,30 +413,8 @@ async function resetFromServer() {
 }
 
 function handleBeforeClose(done: () => void) {
-  void canDiscardChanges().then((canClose) => {
-    if (canClose) {
-      done()
-    }
-  })
+  closeDraft(isDirty.value, done)
 }
-
-async function canDiscardChanges() {
-  if (!isDirty.value) {
-    return true
-  }
-
-  try {
-    await ElMessageBox.confirm('设置中存在尚未保存的修改，确认放弃？', '放弃修改', {
-      type: 'warning',
-      confirmButtonText: '放弃修改',
-      cancelButtonText: '继续编辑',
-    })
-    return true
-  } catch {
-    return false
-  }
-}
-
 </script>
 
 <style scoped>

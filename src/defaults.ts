@@ -16,11 +16,6 @@ export function createId(prefix: string) {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
-
-export function cloneCharacters(characters: CharacterConfig[]) {
-  return characters.map((character) => ({ ...character }))
-}
-
 export function createSceneAsset(name = '', time: SceneTime = '白天', space: SceneSpace = '室内'): SceneAsset {
   return {
     name,

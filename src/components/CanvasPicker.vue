@@ -2,10 +2,11 @@
   <el-popconfirm v-if="conflict" virtual-triggering :reference-el="conflict.anchor" :trigger="[]" :visible="true"
     :title="conflict.title" confirm-button-text="覆盖" cancel-button-text="跳过" placement="bottom"
     @confirm="conflict.resolve(true)" @cancel="conflict.resolve(false)" @update:visible="!$event && conflict.resolve(false)" />
-  <el-dialog :model-value="!!missing" title="缺少素材" class="app-modal" width="410px" align-center append-to-body @close="missing=undefined">
-    <div v-for="item in missing?.items" :key="key(item)" class="canvas-row">
+  <el-dialog :model-value="!!missing" title="缺少素材" class="app-modal" width="620px" align-center append-to-body @close="missing=undefined">
+    <div v-for="item in missing?.items" :key="key(item)" class="canvas-row missing-material">
       <span>{{ item.name }} · {{ item.type==='audio'?'音频':'图片' }}</span>
-      <el-button type="primary" link @click="picker=item">{{ unavailable(item)?'关联':'已关联' }}</el-button>
+      <CanvasSources :item="item" />
+      <el-button type="primary" link @click="picker=item">{{ unavailable(item)?'关联素材':'更换素材' }}</el-button>
     </div>
     <template #footer><el-button type="primary" :loading="busy" @click="missing?.retry()">重试</el-button></template>
   </el-dialog>
@@ -13,16 +14,16 @@
     <template v-if="picker">
       <div class="canvas-row">
         <el-input v-model="search" clearable :prefix-icon="Search" placeholder="搜索即梦画布中的素材" />
-        <el-button type="primary" @click="choose">本地文件</el-button>
+        <el-button type="primary" @click="choose">选择本地文件</el-button>
       </div>
       <el-scrollbar max-height="320px" view-class="canvas-picker-list">
         <div v-for="f in candidates.get(key(picker))" :key="f.id" class="canvas-row">
-          <el-text truncated :title="f.name">{{ f.name }}</el-text><el-button type="primary" link @click="bind(picker,f).catch(report)">使用本地文件</el-button>
+          <el-text truncated :title="f.name">{{ f.name }}</el-text><el-button type="primary" link @click="bind(picker,f).catch(report)">使用此文件</el-button>
         </div>
         <div v-for="node in choices" :key="node.nodeId" class="canvas-row canvas-node-row">
           <el-button text :title="node.title" @click="inspect(node.nodeId)"><el-text truncated>{{ node.title }}</el-text></el-button>
           <el-text size="small" type="info" truncated :title="node.nodeId">{{ node.nodeId }}</el-text>
-          <el-button type="primary" link @click="bindCloud(picker,node.nodeId).catch(report)">关联</el-button>
+          <el-button type="primary" link @click="bindCloud(picker,node.nodeId).catch(report)">关联画布素材</el-button>
         </div>
         <el-empty v-if="!choices.length" :image-size="52" description="暂无可关联的画布素材" />
       </el-scrollbar>
@@ -34,6 +35,7 @@
 <script setup lang="ts">
 import { ref, computed,watch } from 'vue'
 import { key, invoke, report, useCanvas, type LocalFile } from '../canvas'
+import CanvasSources from './CanvasSources.vue'
 import { Search } from '../icons'
 const {conflict,picker,missing,bind,bindCloud,unavailable,nodes,candidates,busy,config}=useCanvas()
 const search=ref(''),sample=ref('')
@@ -54,6 +56,7 @@ async function inspect(nodeId:string){
 </script>
 
 <style scoped>
+.missing-material { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 112px auto; overflow-wrap: anywhere; }
 .canvas-audio-preview {
   display: block;
   max-width: 100%;

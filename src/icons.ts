@@ -2,7 +2,7 @@ import { defineComponent, h, type Component } from 'vue'
 import {
   Adjustment, AddFour, AllApplication, ListTwo, Attention, Baby, Square, CheckCorrect, CheckOne, CheckSmall, CircleRightUp, CityOne,
   Close as ParkClose, CloseSmall, Copy, Creative, Crown, DataArrival, SettingComputer, Delete as ParkDelete, Airplay, Refresh as ParkRefresh, RefreshOne, Down, DownloadTwo,
-  ClearFormat, ExpandDown, FileMusic as ParkFileMusic, FileRemoval, FileSuccess as ParkFileSuccess, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Left, Lightning, ListView, Local, Logout, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
+  FileMusic as ParkFileMusic, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Left, Lightning, ListView, Local, Logout, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
   FolderConversion as ParkFolderConversion, Peoples, Pause, PlayOne, PlaybackProgress, Plus as ParkPlus, ReduceUser, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingOne, SettingTwo,
   Slide, SlideTwo, SortTwo, SplitTurnDownRight as ParkSplitTurnDownRight, SubtractSelection, SubtractSelectionOne, SunOne, Switch as ParkSwitch, Sync,
   Text as ParkText, VideoTwo, Undo, Up, UploadTwo, User as ParkUser, VipOne, Voice, VoiceOff, Wallet, Write,
@@ -42,7 +42,6 @@ export const LocalFileIcon = icon(Airplay)
 export const RefreshOneIcon = icon(RefreshOne)
 export const ReplaceFileIcon = icon(ParkRefresh)
 export const OrganizeScriptIcon = icon(FormatBrush)
-export const ClearFormatIcon = icon(ClearFormat)
 export const CharacterNameListIcon = icon(ListView)
 export const Check = icon(CheckSmall)
 export const SquareIcon = icon(Square)
@@ -60,13 +59,11 @@ export const DataAnalysis = icon(SlideTwo)
 export const DataLine = icon(Slide)
 export const Delete = icon(ParkDelete)
 export const DeleteCharacterIcon = icon(ReduceUser)
-export const Document = icon(SlideTwo)
 export const DocumentCopy = icon(RightSmallUp)
 export const DialogueTabIcon = icon(Message, 'filled', headerIconFill)
 export const SettingComputerIcon = icon(SettingComputer)
 export const Download = icon(DownloadTwo)
 export const WriteIcon = icon(Write)
-export const Expand = icon(ExpandDown)
 export const ProjectFolder = icon(SeoFolder, 'filled', headerIconFill)
 export const FolderConversion = icon(ParkFolderConversion)
 export const ProjectFolderFilled = ProjectFolder
@@ -74,11 +71,7 @@ export const ArchiveFolder = icon(FolderSuccess)
 export const HistoryFolder = icon(FolderMinus, 'filled', headerIconFill)
 export const HistoryFolderFilled = HistoryFolder
 export const FileMusic = icon(ParkFileMusic)
-export const FileMusicFilled = icon(ParkFileMusic, 'filled')
-export const FileRemovalFilled = icon(FileRemoval, 'filled')
-export const FileSuccessFilled = icon(ParkFileSuccess, 'filled')
 export const FilePdf = icon(ParkFilePdf)
-export const FilePdfFilled = icon(ParkFilePdf, 'filled')
 export const Flag = icon(ParkFlag, 'filled')
 export const GoStart = icon(ParkGoStart)
 export const GoEnd = icon(ParkGoEnd)
@@ -110,7 +103,6 @@ export const Setting = icon(SettingTwo)
 export const ProjectSettingIcon = icon(SettingOne, 'filled', headerIconFill)
 export const ProjectCardSettingIcon = icon(SettingOne)
 export const Share = icon(CircleRightUp)
-export const ShotTabIcon = icon(PlaybackProgress)
 export const Sort = icon(SortTwo)
 export const SplitTurnDownRight = icon(ParkSplitTurnDownRight)
 export const PreviousEpisodeUnit = icon(SubtractSelectionOne)

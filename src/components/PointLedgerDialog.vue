@@ -4,15 +4,15 @@
       <PointLedgerEditor v-if="modelValue" v-model="draft" :episodes="episodes" :groups="episodeGroups" />
     </div>
     <template #footer>
-      <el-button @click="draft.unshift(createPointInvoice(draft))">添加发票</el-button>
-      <el-button type="primary" @click="save">保存</el-button>
+      <el-button round @click="draft.unshift(createPointInvoice(draft))">添加发票</el-button>
+      <el-button round type="primary" @click="save">保存</el-button>
     </template>
   </el-dialog>
 </template>
 
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { ElMessageBox } from 'element-plus'
+import { closeDraft } from '../closeDraft'
 import PointLedgerEditor from './PointLedgerEditor.vue'
 import { createPointInvoice, normalizePointInvoices } from '../pointLedger'
 import { notify } from '../notification'
@@ -40,20 +40,7 @@ function save() {
   }
 }
 
-async function handleBeforeClose(done: () => void) {
-  if (JSON.stringify(draft.value) === initialSignature.value) {
-    done()
-    return
-  }
-  try {
-    await ElMessageBox.confirm('积分记录中存在尚未保存的修改，是否保存？', '未保存的更改', {
-      type: 'warning', confirmButtonText: '保存更改', cancelButtonText: '放弃更改',
-      distinguishCancelAndClose: true, closeOnClickModal: false,
-    })
-  } catch (action) {
-    if (action === 'cancel') done()
-    return
-  }
-  save()
+function handleBeforeClose(done: () => void) {
+  closeDraft(JSON.stringify(draft.value) !== initialSignature.value, done)
 }
 </script>
