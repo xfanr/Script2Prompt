@@ -8,6 +8,11 @@ import { SHOT_CAMERA_GROUPS, type ContactPersonOption, type DialogueReplacementR
 
 const RUNTIME_CONFIG_SCHEMA_VERSION = 1
 const RUNTIME_CONFIG_CACHE_KEY = 'script2prompt.runtimeDefaultConfig.v1'
+const defaultImagePresets = [
+  { id:'image-character', name:'角色设定图', content:'保留参考人物的五官、发型和服装细节。纯白背景，左侧为面部近景，右侧依次展示正面、侧面和背面全身像，人物比例一致，光线均匀，无文字。' },
+  { id:'image-scene', name:'场景空镜', content:'保留参考场景的空间布局、陈设和光线方向，平视广角，真实摄影质感，画面中不出现人物、字幕或水印。' },
+  { id:'image-prop', name:'道具展示', content:'单件道具居中，完整展示外形、材质和细节，纯白背景，柔和自然的阴影，无人物、文字或水印。' },
+]
 const DEFAULT_SHOT_CAMERA_PRESETS: ShotCameraPreset[] = [
   { id: 'camera-over-shoulder', name: '对话过肩', camera: { scale: '中景', composition: '过肩镜头', movement: '镜头静止', text: '前景肩部虚化，焦点落在说话者脸上。' } },
   { id: 'camera-follow-entry', name: '跟随入场', camera: { scale: '中景', angle: '背面', movement: '跟随拍摄', text: '从人物身后跟入，人物停步时镜头随之停下。' } },
@@ -96,6 +101,16 @@ export function normalizeGlobalConfig(value: unknown, legacyComments = false): G
   const reviewNotePrefixOptions = normalizeReviewOptions(value.dataCollection.reviewNotePrefixOptions)
   const contactPersonOptions = normalizeContactOptions(value.dataCollection.contactPersonOptions)
   const replacementRules = normalizeDialogueRules(value.dialogueExtraction.replacementRules)
+  const images=value.imagePresets===undefined?defaultImagePresets:value.imagePresets
+  if(!Array.isArray(images))return null
+  const imagePresets:GlobalConfig['imagePresets']=[]
+  for(const item of images){
+    if(!isRecord(item))return null
+    const id=normalizedRequiredString(item.id),name=normalizedRequiredString(item.name)
+    if(!id || !name || typeof item.content!=='string' || !item.content.trim()
+      || imagePresets.some(p=>p.id===id || p.name===name))return null
+    imagePresets.push({id,name,content:item.content})
+  }
   const shotPresets = normalizeShotPresets(value.shotPresets, legacyComments)
   const shotCameraPresets = normalizeShotCameraPresets(value.shotCameraPresets)
 
@@ -137,6 +152,7 @@ export function normalizeGlobalConfig(value: unknown, legacyComments = false): G
       shotColors: normalizeShotColors(appearance.shotColors),
       shotKeywords: typeof appearance.shotKeywords === 'string' ? appearance.shotKeywords : defaultShotKeywords,
     },
+    imagePresets,
     shotPresets,
     shotCameraPresets,
   }
@@ -259,6 +275,7 @@ export function migrateLegacyGlobalConfig(
       replacementRules: dialogueRules,
     },
     appearance: { ...fallback.appearance, shotColors: { ...fallback.appearance.shotColors } },
+    imagePresets: fallback.imagePresets.map(item=>({...item})),
     shotPresets: fallback.shotPresets.map(preset => ({ ...preset })),
     shotCameraPresets: cloneGlobalConfig(fallback).shotCameraPresets,
   }
@@ -277,6 +294,9 @@ export function mergeGlobalConfigs(current: GlobalConfig, imported: GlobalConfig
       result.prompt.ensembleAppearanceTemplates.push({ ...template })
     }
   })
+  for(const preset of imported.imagePresets){
+    if(!result.imagePresets.some(p=>p.id===preset.id || p.name===preset.name))result.imagePresets.push({...preset})
+  }
   imported.shotPresets.forEach((preset) => {
     if (!result.shotPresets.some(existing => existing.id === preset.id)) result.shotPresets.push({ ...preset })
   })

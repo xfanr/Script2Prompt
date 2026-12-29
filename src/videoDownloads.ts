@@ -1,6 +1,6 @@
 import { reactive } from 'vue'
 import { errorText, invoke, report, type useCanvas } from './canvas'
-import { notify } from './notification'
+import { notify, notifyAction } from './notification'
 
 export type DownloadItem = { versionId:string; resourceId:string; title:string }
 
@@ -26,6 +26,7 @@ export function useVideoDownloads(canvas:ReturnType<typeof useCanvas>) {
   async function run(items:DownloadItem[],multiple=false){
     const dest=target()
     if(!dest || !items.length || (multiple && batch.running))return
+    const openDirectory=()=>void invoke('openVideos',dest).catch(report)
     const tasks=items.filter(i=>!['下载中','等待下载'].includes(status(i))).map(item=>({item,k:key(item)}))
     if(!tasks.length)return
     if(multiple) Object.assign(batch,{running:true,completed:0,total:tasks.length,failed:0,stop:false})
@@ -37,7 +38,7 @@ export function useVideoDownloads(canvas:ReturnType<typeof useCanvas>) {
         const name=await invoke<string>('downloadVideo',{...dest,title:item.title,resourceId:item.resourceId})
         localStorage.setItem(k,name)
         states.set(k,'已下载')
-        if(!multiple)notify.success('已下载至视频目录 · '+name)
+        if(!multiple)notifyAction('已下载 · '+name,'打开目录',openDirectory)
       }catch(e){
         states.set(k,'下载失败')
         if(multiple)batch.failed++
@@ -48,8 +49,10 @@ export function useVideoDownloads(canvas:ReturnType<typeof useCanvas>) {
     if(multiple){
       batch.running=false
       const message=(batch.stop?'已停止，':'')+'成功下载 '+(batch.completed-batch.failed)+' 条视频'
-      if(batch.failed)notify.warning(message+'，失败 '+batch.failed+' 条')
-      else notify.success(message)
+      const result=batch.failed ? message+'，失败 '+batch.failed+' 条' : message
+      const type=batch.failed ? 'warning' : 'success'
+      if(batch.completed>batch.failed)notifyAction(result,'打开目录',openDirectory,type)
+      else notify[type](result)
     }
   }
   return {status,run,openFolder,batch}

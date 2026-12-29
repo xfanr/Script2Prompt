@@ -1,6 +1,6 @@
 <template>
-  <div ref="root" class="canvas-thumb" @dragover.prevent @drop.stop.prevent="drop">
-    <el-popover ref="popup" placement="right" :width="item.type === 'audio' ? 320 : 260" :show-after="280" :persistent="false" @before-enter="visible = true">
+  <div ref="root" class="canvas-thumb" :class="{referenced:referenceIndex}" @dragover.prevent @drop.stop.prevent="drop">
+    <el-popover ref="popup" :disabled="compact && item.type==='audio'" placement="right" :width="item.type === 'audio' ? 320 : 260" :show-after="280" :persistent="false" @before-enter="visible = true">
       <template #reference>
         <div class="canvas-face" :class="{empty:!url && !link(item)}" :aria-label="item.name" role="button" tabindex="0"
           @click.stop="select" @keydown.enter.stop.prevent="select" @keydown.space.stop.prevent="select">
@@ -9,7 +9,8 @@
               <template #placeholder><el-skeleton-item variant="image" /></template>
             </el-image>
             <el-icon v-else-if="source && !url && item.type==='image'" title="预览不可用，请点击素材库的「刷新目录和画布」"><WarningFilled /></el-icon>
-            <el-icon v-else><component :is="item.type==='audio' && source ? VoiceFilled : AddIcon" /></el-icon>
+            <el-icon v-else-if="!compact && item.type==='audio'" :color="unavailable(item) ? 'var(--el-color-danger)' : undefined"><VoiceFilled /></el-icon>
+            <slot v-else><el-icon><AddIcon /></el-icon></slot>
         </div>
       </template>
       <div class="canvas-pop">
@@ -21,8 +22,9 @@
     </el-popover>
 
     <span v-if="!compact" class="canvas-caption" :title="item.name + ' · 双击复制素材名称'" @dblclick="copy">{{ item.name }}</span>
-    <CanvasHover v-if="voice" :item="voice" :delay="280">
-      <el-button class="canvas-voice" :type="!compact && unavailable(voice) ? 'danger' : 'default'" plain :icon="VoiceFilled"
+    <span v-if="referenceIndex" class="reference-index">{{referenceIndex}}</span>
+    <CanvasHover v-if="voice && referenceIndex===undefined" :item="voice" :delay="280">
+      <el-button class="canvas-voice" :type="unavailable(voice) ? 'danger' : 'default'" plain :icon="VoiceFilled"
         circle size="small" :aria-label="'预览音色 '+voice.name" />
     </CanvasHover>
     <i v-if="state(item)==='待更新'" class="canvas-dot warning" />
@@ -38,11 +40,13 @@ import { onMounted,onUnmounted,ref,watch,computed } from 'vue'
 import { AddIcon, WarningFilled, VoiceFilled } from '../icons'
 import { useCanvas, audio, desktop, report, type Material } from '../canvas'
 import { notify } from '../notification'
-const props=defineProps<{item:Material;label:string;compact?:boolean}>()
+const props=defineProps<{item:Material;label:string;compact?:boolean;referenceIndex?:number}>()
+const emit=defineEmits(['reference'])
 const popup=ref<{hide:()=>void}>()
-function select(event:Event){
+function select(){
   popup.value?.hide()
-  if(props.item.edit) props.item.edit(event.currentTarget as HTMLElement)
+  if(props.referenceIndex!==undefined)return emit('reference')
+  if(props.item.edit) props.item.edit()
   else picker.value=props.item
 }
 const {hashes,file,link,state,preview,picker,bind,unavailable,connected,nodes,previewSource,applyFile}=useCanvas()
@@ -85,3 +89,8 @@ async function drop(event:DragEvent){
 }
 async function copy(){await navigator.clipboard.writeText(props.item.name);notify.success('已复制素材名称')}
 </script>
+
+<style scoped>
+.referenced .canvas-face{outline:2px solid var(--el-color-primary);outline-offset:-2px}
+.reference-index{position:absolute;top:3px;right:3px;background:var(--el-color-primary);color:white;font-size:12px;text-align:center;line-height:18px;width:18px;border-radius:50%;pointer-events:none}
+</style>

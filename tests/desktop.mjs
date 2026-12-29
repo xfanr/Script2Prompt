@@ -72,6 +72,15 @@ try {
   page.setDefaultTimeout(8000)
   page.on('pageerror', error => console.log(error.message))
   assert.equal(await app.evaluate(({app}) => app.getPath('userData')), profile)
+  const bar = page.locator('.desktop-titlebar')
+  await bar.waitFor()
+  assert.deepEqual(await bar.locator('button').allTextContents(), ['工作台','视图'])
+  assert.equal((await bar.boundingBox()).height,36)
+  await app.evaluate(({BrowserWindow})=>{
+    const {webContents}=BrowserWindow.getAllWindows()[0]
+    for(const type of ['keyDown','keyUp'])webContents.sendInputEvent({type,keyCode:'Alt'})
+  })
+  assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isMenuBarVisible()),false)
   await page.getByRole('button', {name:'WebDAV 设置'}).click()
   console.log('Desktop loaded', page.url())
   const playback = await page.evaluate(async () => {

@@ -61,6 +61,8 @@ export interface PromptConfig {
   filter: boolean
 }
 
+export interface ImagePreset { id:string; name:string; content:string }
+
 export interface EnsembleAppearanceTemplate {
   id: string
   name: string
@@ -89,6 +91,7 @@ export interface GlobalConfig {
   dataCollection: DataCollectionConfig
   dialogueExtraction: DialogueExtractionConfig
   appearance: { shotColors: ShotColors; shotKeywords: string }
+  imagePresets: ImagePreset[]
   shotPresets: ShotPreset[]
   shotCameraPresets: ShotCameraPreset[]
 }

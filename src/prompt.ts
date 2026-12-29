@@ -251,7 +251,7 @@ export function composeSceneSettings(shot: Shot, referenceName?: string, referen
       parts.push(scene.name.trim())
 
       if (scene.statusText?.trim()) {
-        parts.push(scene.statusText.trim())
+        parts.push(scene.statusText.trim().replace(/\s*[\r\n]+\s*/g, ' '))
       }
 
       const sceneReference = shot.usePositionReference ? '' : referenceMode === 'basic' ? '@' : ` [${sceneReferenceName(scene)}] `
@@ -289,7 +289,7 @@ export function composeCharacterSettings(shot: Shot, characterAssets: CharacterA
       }
 
       if (character.statusText?.trim()) {
-        parts.push(character.statusText.trim())
+        parts.push(character.statusText.trim().replace(/\s*[\r\n]+\s*/g, ' '))
       }
 
       if (parts.length) lines.push(`${parts.join('，')}。`)

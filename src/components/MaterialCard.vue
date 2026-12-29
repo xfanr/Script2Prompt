@@ -1,13 +1,14 @@
 <template>
-  <article class="material-card material-library-card" :class="{ 'is-unrecognized': !shotNumbers.length }" :aria-label="label">
+  <article class="material-card material-library-card" :class="{ 'is-unrecognized': !shotNumbers.length && referenceIndex===undefined }" :aria-label="label">
     <header class="material-library-card-header">
       <div class="material-card-name-area">
-        <el-icon v-if="!shotNumbers.length" class="material-card-warning" aria-hidden="true"><WarningFilled /></el-icon>
+        <el-icon v-if="!shotNumbers.length && referenceIndex===undefined" class="material-card-warning" aria-hidden="true"><WarningFilled /></el-icon>
         <span class="material-card-name" :title="name">{{ name }}</span>
       </div>
+      <el-text v-if="referenceIndex" size="small" type="primary">引用 {{referenceIndex}}</el-text>
       <div v-if="$slots.actions" class="material-management-actions material-card-actions"><slot name="actions" /></div>
     </header>
-    <div class="material-library-card-details">
+    <div v-if="referenceIndex===undefined" class="material-library-card-details">
       <div class="material-card-meta">
         <span v-if="description" class="material-card-description">{{ description }}</span>
       </div>
@@ -29,6 +30,7 @@ import { computed } from 'vue'
 import { WarningFilled } from '../icons'
 
 const props = defineProps<{
+  referenceIndex?:number
   name: string
   label: string
   description?: string

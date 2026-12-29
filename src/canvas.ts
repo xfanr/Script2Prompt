@@ -8,7 +8,7 @@ import { activeShotVersion } from './shotVersions'
 
 export type Media = 'image' | 'audio'
 export interface LocalFile { id: string; type: Media; name: string; url: string }
-export interface Material { name: string; type: Media; voice?: string; edit?: (anchor: HTMLElement) => void; onPick?: (value: FileChoice) => void }
+export interface Material { name: string; type: Media; voice?: string; reference?:boolean; edit?: () => void; onPick?: (value: FileChoice) => void }
 export type { CanvasProject }
 type Link = CanvasProject['materials'][string]
 export type FileChoice = LocalFile | Link | null
@@ -25,11 +25,19 @@ export interface NodeDetail extends NodeInfo {
 }
 interface Spec {
   name: string
-  flags: { flag: string; values?: string[]; min?: number; max?: number; step?:number; maxLength?: number }[]
+  flags: { flag: string; required?:boolean; values?: string[]; min?: number; max?: number; step?:number; maxLength?: number }[]
   references?: { max: number; types: {mediaType: string; max: number}[]; requireAnyOfTypes: string[] }
 }
-interface Model { model: string; displayName: string; modes: Spec[] }
+export interface Model { model: string; displayName: string; modes: Spec[] }
 interface Account { name: string; space: string; spaceId: string; credits: string; vip: string }
+// CLI publishes no release dates. Keep different model families in their supplied order.
+function sortModels(items:Model[],preferred:string){
+  const family=(m:Model)=>m.displayName.replace(/^即梦 /,'').replace(/\s+(?:[VQ]?\d|[A-Z]-).*/,'')
+  const families=[...new Set([preferred,...items.map(family)])]
+  const version=(m:Model)=>m.displayName.match(/\d+(?:\.\d+)*/)?.[0]??''
+  return items.sort((a,b)=>families.indexOf(family(a))-families.indexOf(family(b))
+    || version(b).localeCompare(version(a),'en',{numeric:true}))
+}
 export interface Plan { title: string; prompt: string; duration: number; missing: number }
 export const desktop = globalThis.window?.s2pDesktop
 export const invoke = <T = void>(op: string, data: object = {}): Promise<T> => desktop!.canvas(op, JSON.parse(JSON.stringify(data)))
@@ -109,6 +117,10 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
     configure:()=>void, save:()=>Promise<boolean>) {
   const account = ref<Account | null>(null)
   const version = ref('')
+  const imageModels = shallowRef<Model[]>([])
+  async function loadImageModels(){
+    if (!imageModels.value.length && account.value) imageModels.value=sortModels(await invoke<Model[]>('imageModels'),'Seedream')
+  }
   const models = shallowRef<Model[]>([])
   const loaded = ref(false)
   const refreshEpoch = ref(0)
@@ -143,7 +155,8 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
   })
   const cloud = computed(() => {
     const map = new Map<string,NodeInfo[]>()
-    for (const node of nodes.value) if (node.status === 'success' && (node.type === 'image' || node.type === 'audio')) {
+    const generated = new Set(config.value?.images?.map(b=>b.nodeId))
+    for (const node of nodes.value) if (!generated.has(node.nodeId) && node.nodeId!==config.value?.imageDraft?.nodeId && !/^图片生成-\d+$/.test(node.title) && node.status === 'success' && (node.type === 'image' || node.type === 'audio')) {
       const k = key({name:basename(node.title),type:node.type})
       if (!map.has(k)) map.set(k,[])
       map.get(k)!.push(node)
@@ -171,32 +184,37 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
   }
   const unavailable = (item:Material) => !['已关联画布','待上传','待更新'].includes(state(item))
   async function refreshAccount() {
+    imageModels.value=[]
     version.value = await invoke<string>('version')
     account.value = await invoke<Account|null>('account')
     const items = account.value ? await invoke<Model[]>('models') : []
-    // CLI exposes no release date. Keep variants stable within each version.
-    const family = (m:Model) => m.displayName.replace(/^即梦 /,'').split(' ')[0]
-    const families = [...new Set(['Seedance',...items.map(family)])]
-    const versionOf = (m:Model) => m.displayName.match(/\d+(?:\.\d+)*/)?.[0] ?? ''
-    models.value = items.sort((a,b)=>families.indexOf(family(a))-families.indexOf(family(b))
-      || versionOf(b).localeCompare(versionOf(a),'en',{numeric:true}))
+    models.value = sortModels(items,'Seedance')
   }
-  async function hash(f: LocalFile) {
-    return hashes[f.id] = await invoke<string>('hash',{id:f.id})
+  async function hash(f: LocalFile,force=false) {
+    return hashes[f.id] = await invoke<string>('hash',{id:f.id,force})
   }
-  async function refreshLocal() {
+  async function refreshLocal(force=false, refs?:Material[]) {
     if (!project.value) return
     const owner = project.value.id
-    const data = await invoke<{files:LocalFile[];manual:LocalFile[]}>('local',{folder:prefs.value.folder,ids:Object.values(prefs.value.bindings).filter(id=>id!==removed)})
+    const data = await invoke<{files:LocalFile[];manual:LocalFile[]}>('local',{force,folder:prefs.value.folder,ids:Object.values(prefs.value.bindings).filter(id=>id!==removed)})
     if (owner !== project.value?.id) return
     local.value = data.files
     manual.value = data.manual
+    if (refs) {
+      const inputs = new Map<string,LocalFile>()
+      for (const item of refs) {
+        const f=file(item), l=link(item)
+        if(f && (!l || l.fileHash || prefs.value.bindings[key(item)])) inputs.set(f.id,f)
+      }
+      await Promise.all([...inputs.values()].map(f=>hash(f)))
+      return
+    }
     const linked = config.value?.materials
     if (!linked) return
     for (const k of Object.keys(linked)) {
       const manualId = prefs.value.bindings[k]
       const f = manualId ? manual.value.find(f=>f.id===manualId) : candidates.value.get(k)?.[0]
-      if (f && (manualId || linked[k].fileHash)) await hash(f)
+      if (f && (manualId || linked[k].fileHash)) await hash(f,force)
     }
   }
   const show = (nodeId:string, id = projectId.value) => invoke<NodeDetail|undefined>('show',{nodeId,projectId:id})
@@ -206,17 +224,22 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
     if (!resource) throw Error('所选节点没有可用素材')
     return {nodeId,resourceId:resource.resourceId}
   }
-  async function refreshCloud() {
+  async function refreshCloud(refs?:Material[]) {
     const c = config.value
     if (!c?.projectId || !connected.value) return
-    const list = await invoke<NodeInfo[]>('nodes',{projectId:c.projectId})
+    const list = await invoke<NodeInfo[]>('nodes',{projectId:c.projectId,materialsOnly:!!refs})
     if (config.value !== c) return
-    loaded.value = true
-    nodes.value = list
-    const ids = new Set(list.map(n=>n.nodeId))
-    for (const [k,l] of Object.entries(c.materials)) if (!ids.has(l.nodeId)) delete c.materials[k]
+    const wanted=refs && new Set(refs.map(key))
+    if (wanted) {
+      nodes.value=[...nodes.value.filter(n=>n.type!=='image' && n.type!=='audio'),...list]
+    } else {
+      loaded.value = true
+      nodes.value = list
+      const ids = new Set(list.map(n=>n.nodeId))
+      for (const [k,l] of Object.entries(c.materials)) if (!ids.has(l.nodeId)) delete c.materials[k]
+    }
     const matches = [...cloud.value].filter(([k,items]) =>
-      items.length === 1 && !c.materials[k] && !prefs.value.bindings[k])
+      (!wanted || wanted.has(k)) && items.length === 1 && !c.materials[k] && !prefs.value.bindings[k])
     if (!matches.length) return
     const resources = await invoke<Record<string,string>>('resources', {projectId:c.projectId,ids:matches.map(([,items])=>items[0].nodeId)})
     if (config.value !== c) return
@@ -224,12 +247,12 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
       if (resources[nodeId]) c.materials[k] ??= {nodeId,resourceId:resources[nodeId]}
     }
   }
-  async function refreshMaterials() {
-    await Promise.all([refreshLocal(),refreshCloud()])
+  async function refreshMaterials(force=false) {
+    await Promise.all([refreshLocal(force),refreshCloud()])
   }
   async function refresh() {
     operation.value = {mode:'refresh'}
-    try { await refreshMaterials(); refreshEpoch.value++ }
+    try { await refreshMaterials(true); refreshEpoch.value++ }
     finally { operation.value = undefined }
   }
   watch([() => project.value?.id,projectId], () => {
@@ -347,12 +370,16 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
       saved.signature=signature(remote.title,updated)
     }
   }
-  async function upload(c:CanvasProject,item:Material) {
+  type Uploaded = {nodeId?:string;resourceId:string;mediaType:Media}
+  async function upload(c:CanvasProject,item:Material,resource?:Uploaded) {
     const f=file(item), k=key(item), old=c.materials[k]
     if (!f) { if (old) return; throw Error('请关联「'+item.name+'」') }
-    const fileHash=await hash(f)
+    const fileHash=resource && hashes[f.id] || await hash(f)
     if (old && (old.fileHash===fileHash || (!old.fileHash && !prefs.value.bindings[k]))) return
-    const next={...await invoke<Link>('upload',{projectId:c.projectId,title:item.name,id:f.id}),fileHash}
+    const params={projectId:c.projectId,title:item.name,id:f.id}
+    const uploaded=resource?.nodeId ? {nodeId:resource.nodeId,resourceId:resource.resourceId}
+      : await invoke<Link>(resource?'attach':'upload',{...params,resource})
+    const next={nodeId:uploaded.nodeId,resourceId:uploaded.resourceId,fileHash}
     if (old && !Object.entries(c.materials).some(([other,l])=>other!==k && l.nodeId===old.nodeId)) await replace(c,old,next)
     c.materials[k]=next
     nodes.value=[...nodes.value,{...next,title:item.name,type:item.type,status:'success'}]
@@ -368,10 +395,36 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
   function currentSignature(c:CanvasProject,shot:Shot) {
     return signature(plan(shot).title,currentSettings(c,shot))
   }
-  async function submit(c: CanvasProject, shot: Shot, retry: () => Promise<void>) {
+  type SyncProgress = (done:number,total:number)=>void
+  async function submit(c:CanvasProject,shot:Shot,retry:()=>Promise<void>,progress:SyncProgress,history?:(node:NodeDetail)=>void) {
     const value=plan(shot)
     if (value.missing) throw Error('还有 '+value.missing+' 行译文未填写')
     const refs=references(value.prompt)
+    const id=activeShotVersion(shot).id
+    const saved=c.nodes[id]
+    const ids=new Set(refs.map(item=>link(item)?.nodeId).filter((v):v is string=>!!v))
+    if(saved)ids.add(saved.nodeId)
+    const [details]=await Promise.all([
+      ids.size ? invoke<NodeDetail[]>('details',{projectId:c.projectId,ids:[...ids]}) : [],
+      refreshLocal(false,refs)
+    ])
+    if(config.value!==c || activeShotVersion(shot).id!==id)throw Error('分镜已切换')
+    const byId=new Map(details.map(node=>[node.nodeId,node]))
+    let lookup=!loaded.value
+    for(const item of refs){
+      const k=key(item),l=c.materials[k]
+      if(!l){
+        if(!prefs.value.bindings[k])lookup=true
+        continue
+      }
+      const node=byId.get(l.nodeId)
+      if(!node){delete c.materials[k];lookup=true;continue}
+      const resource=node.resources.find(r=>r.status==='success')
+      if(!resource)throw Error('「'+item.name+'」暂无可用素材')
+      if(l.resourceId!==resource.resourceId)l.resourceId=resource.resourceId
+    }
+    if(lookup)await refreshCloud(refs)
+    if(config.value!==c || activeShotVersion(shot).id!==id || plan(shot)!==value)throw Error('分镜已切换或修改，请重试')
     const absent=refs.filter(unavailable)
     if (absent.length) {
       missing.value = { items: absent, retry }
@@ -379,13 +432,36 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
     }
     missing.value = undefined
     validateVideo(models.value,currentSettings(c,shot),refs)
-    const id=activeShotVersion(shot).id
-    for (const item of refs) await upload(c,item)
+    const pending=refs.filter(item=>state(item)!=='已关联画布')
+    let done=0
+    progress(done,pending.length)
+    const fresh=pending.filter(item=>!link(item))
+    const replacements=pending.filter(item=>link(item))
+    for(let i=0;i<fresh.length;i+=2){
+      // Only one upload in a pair may write a node. Attach the other after both files finish.
+      const pair=fresh.slice(i,i+2)
+      const results=await Promise.allSettled(pair.map((item,index)=>invoke<Uploaded>('upload',{
+        projectId:c.projectId,title:item.name,id:file(item)!.id,defer:index===1
+      })))
+      if(config.value!==c)throw Error('项目已切换，请重试')
+      for(const [index,result] of results.entries()){
+        if(result.status==='rejected')continue
+        await upload(c,pair[index],result.value)
+        progress(++done,pending.length)
+      }
+      const failed=results.find(r=>r.status==='rejected')
+      if(failed)throw failed.reason
+    }
+    for(const item of replacements){
+      await upload(c,item)
+      progress(++done,pending.length)
+    }
     if (config.value!==c || activeShotVersion(shot).id!==id || plan(shot)!==value) throw Error('分镜已切换或修改，请重试')
-    const saved=c.nodes[id], title=value.title, params=settings(c,value,id)
+    const title=value.title, params=settings(c,value,id)
     const sig=signature(title,params)
-    const remote=saved && await show(saved.nodeId,c.projectId)
+    const remote=saved && (replacements.length ? await show(saved.nodeId,c.projectId) : byId.get(saved.nodeId))
     if (remote) {
+      history?.(remote)
       if (signature(remote.title,remote.generation)===sig) {
         saved.signature=sig
         return true
@@ -397,15 +473,13 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
     nodes.value=[...nodes.value.filter(n=>n.nodeId!==result.nodeId),result]
     return true
   }
-  async function syncShot(shot:Shot, anchor:Element, retry:()=>Promise<void>) {
+  async function syncShot(shot:Shot, anchor:Element, retry:()=>Promise<void>, progress:SyncProgress=()=>{}, history?:(node:NodeDetail)=>void) {
     const c=config.value!
     const id=activeShotVersion(shot).id
     trigger = anchor
     operation.value = {mode:hasNode(shot)?'update':'create',shotId:shot.id}
     try {
-      await refreshMaterials()
-      if (config.value!==c || activeShotVersion(shot).id!==id) throw Error('分镜已切换')
-      if (!await submit(c,shot,retry)) return
+      if (!await submit(c,shot,retry,progress,history)) return
       return c.nodes[id]
     } finally { operation.value=undefined; trigger=undefined }
   }
@@ -439,7 +513,7 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
     } catch(e) { report(e) }
     finally { note?.close(); operation.value=undefined; trigger=undefined }
   }
-  const api={project,refreshEpoch,conflict,activeId:computed(()=>project.value?.id),account,version,models,nodes,config,connected,prefs,busy,operation,picker,missing,grid,refreshAccount,refresh,refreshLocal,preview,previewSource,
+  const api={imageModels,loadImageModels,upload,project,refreshEpoch,conflict,activeId:computed(()=>project.value?.id),account,version,models,nodes,config,connected,prefs,busy,operation,picker,missing,grid,refreshAccount,refresh,refreshLocal,preview,previewSource,
     hashes,file,link,state,bind,bindCloud,applyFile,rename,hasNode,plan,currentSettings,currentSignature,syncShot,configure,show,open,batch,readLocal,storageKey,candidates,unavailable,store}
   provide(canvasKey,api)
   return api

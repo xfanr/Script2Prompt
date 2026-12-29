@@ -4,6 +4,7 @@ const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const dreamina = require('./dreamina.cjs')
 
+app.on('will-quit',dreamina.stopWaiting)
 const home = 's2p://workbench/'
 const root = path.join(__dirname, '../dist')
 protocol.registerSchemesAsPrivileged([{
@@ -48,15 +49,18 @@ async function start() {
   await dreamina.setup(home)
   protocol.handle('s2p', serveApp)
   ipcMain.handle('webdav', webDav)
+  const titleHeight = 36
   const win = new BrowserWindow({
     title: '短剧工作台', icon: path.join(__dirname, 'icon.ico'),
-    width: 1600, height: 960, show: false, autoHideMenuBar: true,
+    width: 1600, height: 960, show: false,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#202020', symbolColor: '#fafafa', height: titleHeight },
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },
   })
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', event => event.preventDefault())
   win.once('ready-to-show', () => { win.maximize(); win.show() })
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
+  const menu = Menu.buildFromTemplate([
     { label: '工作台', submenu: [
       { label: '迁移数据', click: () => dialog.showMessageBox(win, {
         message: '从网页版迁移项目',
@@ -69,7 +73,15 @@ async function start() {
       { label: '放大', role: 'zoomIn' }, { label: '缩小', role: 'zoomOut' },
       { label: '实际大小', role: 'resetZoom' }, { label: '全屏', role: 'togglefullscreen' },
     ] },
-  ]))
+  ])
+  Menu.setApplicationMenu(menu)
+  win.setMenuBarVisibility(false)
+  ipcMain.on('title-menu', (event, label, left) => {
+    if (event.senderFrame.url !== home || !Number.isFinite(left)) return
+    menu.items.find(item => item.label === label)?.submenu.popup({
+      window: win, x: Math.round(left * win.webContents.getZoomFactor()), y: titleHeight,
+    })
+  })
   win.loadURL(home)
   if (app.isPackaged) {
     autoUpdater.on('error', error => console.error(error.message))

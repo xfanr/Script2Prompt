@@ -17,15 +17,25 @@
       </el-alert>
       <input ref="fileInputRef" class="file-input" type="file" accept="application/json,.json" @change="importBackup" />
 
+      <header v-if="desktop?.showMenu" class="desktop-titlebar">
+        <img :src="brandIconUrl" alt="" width="18" height="18" draggable="false">
+        <span>短剧工作台</span>
+        <button v-for="label in ['工作台','视图']" :key="label" type="button" aria-haspopup="menu"
+          @click="desktop.showMenu(label, ($event.currentTarget as HTMLElement).getBoundingClientRect().left)">{{ label }}</button>
+      </header>
       <div class="workspace">
         <header v-if="workspaceView !== 'preparation'" class="workspace-header" :class="{ 'is-library': workspaceView === 'library' }">
           <div class="workspace-header-left">
-            <WorkspaceBrand :pending-results="pendingResults" />
+            <button v-if="workspaceView === 'editor'" type="button" class="brand-home" title="返回主页" aria-label="返回主页" @click="returnToLibrary">
+              <WorkspaceBrand :pending-results="pendingResults" />
+            </button>
+            <WorkspaceBrand v-else :pending-results="pendingResults" />
             <nav v-if="workspaceView === 'editor' && activeEpisode" class="stage-page-title" aria-label="剧集导航">
-              <el-button class="workspace-back-button" :icon="HomeBackIcon" aria-label="返回主页" title="返回主页" @click="returnToLibrary" />
+              <el-button :icon="ProjectSettingIcon" text circle title="项目设置" aria-label="项目设置" @click="openProjectSettings(activeProject!)" />
+              <el-button :icon="Notebook" text circle title="项目数据" aria-label="项目数据" @click="openGroupSummary(activeEpisode.groupId)" />
               <el-dropdown :persistent="false" class="stage-group-switch" trigger="click" popper-class="stage-title-switch-dropdown" @command="switchActiveEpisodeGroup">
-                <button class="stage-title-switch-trigger" type="button" title="切换剧本" aria-label="切换剧本">
-                  <span>{{ getEpisodeGroupTitle(activeEpisode.groupId) }}</span>
+                <button class="stage-title-switch-trigger" type="button" :title="activeProject?.title" aria-label="切换剧本">
+                  <span>{{ headerProjectTitle }}</span>
                 </button>
                 <template #dropdown>
                   <el-dropdown-menu>
@@ -100,26 +110,25 @@
                 </template>
               </el-badge>
               <button class="stage-title-switch-trigger stage-episode-nav" type="button" title="下一集" aria-label="下一集" :disabled="!relativeEpisodes.next" @click="switchRelativeEpisode(1)"><el-icon><GoEnd /></el-icon></button>
+              <el-dropdown :persistent="false" class="dialogue-episode-dropdown" trigger="hover" @command="openDialogueDialog">
+                <el-button :icon="DialogueTabIcon" text circle title="台词" aria-label="台词" @click="openDialogueDialog(activeEpisode)" />
+                <template #dropdown>
+                  <el-dropdown-menu class="dialogue-episode-menu">
+                    <template v-for="group in dialogueEpisodeGroups" :key="group[0].id">
+                      <el-dropdown-item v-for="(episode, index) in group" :key="episode.id" :style="{ gridColumnStart: index % 4 + 1 }"
+                        :command="episode" :aria-current="episode.id === activeEpisode.id">{{ episode.title }}</el-dropdown-item>
+                    </template>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
             </nav>
           </div>
           <nav v-if="workspaceView === 'library'" class="project-section-menu workbench-menu workbench-switch-menu" aria-label="项目分类">
             <el-button v-for="section in projectSections" :key="section.id" size="large" text :icon="projectSection === section.id ? section.filledIcon : section.icon" :aria-pressed="projectSection === section.id" @click="selectProjectSection(section.id)">{{ section.title }}</el-button>
           </nav>
           <nav v-else-if="workspaceView === 'editor' && activeEpisode" class="stage-header workbench-menu" aria-label="工作区菜单">
-            <el-button :icon="Notebook" size="large" text @click="openGroupSummary(activeEpisode.groupId)">数据</el-button>
-            <el-button :icon="ProjectSettingIcon" size="large" text @click="openProjectSettings(activeProject!)">设置</el-button>
             <el-button :icon="ScriptAnalysisIcon" size="large" text @click="openPreparation">剧本</el-button>
-            <el-dropdown :persistent="false" class="dialogue-episode-dropdown" trigger="hover" @command="openDialogueDialog">
-              <el-button :icon="DialogueTabIcon" size="large" text @click="openDialogueDialog(activeEpisode)">台词</el-button>
-              <template #dropdown>
-                <el-dropdown-menu class="dialogue-episode-menu">
-                  <template v-for="group in dialogueEpisodeGroups" :key="group[0].id">
-                    <el-dropdown-item v-for="(episode, index) in group" :key="episode.id" :style="{ gridColumnStart: index % 4 + 1 }"
-                      :command="episode" :aria-current="episode.id === activeEpisode.id">{{ episode.title }}</el-dropdown-item>
-                  </template>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
+            <el-button v-if="desktop" :icon="CreationTabIcon" size="large" text :bg="imagesOpen" :aria-pressed="imagesOpen" @click="toggleImages">创作</el-button>
           </nav>
           <div class="brand-tools" role="group" aria-label="积分与设置">
             <CanvasAccount v-if="desktop" />
@@ -259,8 +268,18 @@
                       @click="openMaterialAddDialog(section.id, materialLibraryEpisode ?? activeEpisode)" />
                   </h3>
                   <div v-if="desktop && canvasGrid" class="canvas-grid" :class="{ 'character-grid': section.id === 'characters' }">
-                    <CanvasThumb v-for="item in canvasCards[section.id]" :key="mediaKey(item)" :item="item"
+                    <CanvasThumb v-for="item in canvasCards[section.id].filter(x=>!imagesOpen || x.type==='image')" :key="mediaKey(item)" :item="item"
+                      :reference-index="imagesOpen?imageIndex(item):undefined" @reference="studio?.reference(item)"
                       :label="section.id === 'characters' ? '服装图片' : section.title + '图片'" />
+                  </div>
+                  <div v-else-if="imagesOpen" class="material-library-cards">
+                    <MaterialCard v-for="item in canvasCards[section.id].filter(x=>x.type==='image')" :key="mediaKey(item)"
+                      class="image-text-card" :name="item.name" :label="item.name" :shot-numbers="[]" :reference-index="imageIndex(item)"
+                      @click="studio?.reference(item)">
+                      <template v-if="item.edit" #actions>
+                        <el-button class="sidebar-row-action-button" :icon="WriteIcon" text size="small" aria-label="修改素材" @click.stop="item.edit?.()"/>
+                      </template>
+                    </MaterialCard>
                   </div>
                   <div v-else class="material-library-cards">
                     <template v-if="section.id === 'scenes'">
@@ -320,7 +339,9 @@
           </el-tabs>
         </aside>
 
-        <main v-if="activeEpisode" class="main-stage">
+        <ImageWorkspace v-if="imagesOpen && canvas.config.value" :key="studioKey" ref="studio" :presets="state.globalConfig.imagePresets"
+          :config="canvas.config.value" :targets="imageTargets" :wait="waitImage" :save="saveNow" :active="imagesOpen" @create="newImageMaterial"/>
+        <main v-if="activeEpisode" v-show="!imagesOpen" class="main-stage">
           <section ref="shotListRef" class="shot-list" @focusin="rememberFocusedShot">
             <ShotRow
               v-for="{ shot, episode, index, order } in displayedShotCards"
@@ -470,51 +491,43 @@
                           :nearby-episode-ids="nearbyCharacterEpisodeIds(episode)" @select="addCharacterToShot(shot, $event)">
                           <el-button class="title-copy-button" :icon="User" text type="primary" title="选择角色" aria-label="选择角色" />
                         </CharacterAddMenu>
-                        <el-dropdown :persistent="false" trigger="click" @command="removeCharacterFromShot(shot, $event)">
-                          <el-button class="title-copy-button" :icon="DeleteCharacterIcon" text type="primary" title="从分镜移除角色" aria-label="从分镜移除角色" :disabled="!shot.characters.length" />
-                          <template #dropdown>
-                            <el-dropdown-menu>
-                              <el-dropdown-item v-for="character in shot.characters" :key="character.id" :command="character.id">{{ character.name }}</el-dropdown-item>
-                            </el-dropdown-menu>
-                          </template>
-                        </el-dropdown>
                       </div>
                     </div>
-                    <el-scrollbar v-if="desktop && shotDisplay(shot).previews.value.length" class="shot-preview-scroll" view-class="canvas-grid shot-previews">
-                      <CanvasThumb v-for="entry in shotDisplay(shot).previews.value" :key="entry.id"
-                        :item="entry.item" :label="entry.label" :class="{ 'outfit-preview':entry.label==='服装图片' }" compact />
-                    </el-scrollbar>
-                    <div v-for="scene in shot.scenes" :key="scene.id" class="config-line scene-line">
+                    <div v-for="{scene,thumb} in shotDisplay(shot).sceneRows.value" :key="scene.id" class="config-line scene-line">
                       <div class="shot-material-control scene-selection-controls scene-reference-controls">
-                        <span class="shot-reference-name scene-name-control" :title="scene.name || '选择场景'" @dblclick.stop.prevent="(scene.name || shot.usePositionReference) && copySceneReference(shot, scene)">
-                          <span class="shot-reference-emoji"><UiEmoji emoji="🧭" /></span>
-                          <span class="shot-reference-name-label" :class="{ 'action-success': feedback === 'scene:' + shot.id + scene.id }">{{ scene.name || '选择场景' }}</span>
-                        </span>
-                        <el-dropdown :persistent="false" class="material-choice" trigger="click" :max-height="320"
-                          @visible-change="!$event && expandedReferenceShotIds.delete(shot.id)">
-                          <button class="material-choice-label" type="button" :aria-label="`分镜 ${index + 1} 场景号`">
-                            {{ shot.usePositionReference ? formatShotReference(episode, index, state.episodes) : [scene.time, scene.space].filter(value => value !== '无').join('·') }}
-                          </button>
-                          <template #dropdown>
-                            <el-dropdown-menu class="shot-reference-menu">
-                              <li class="material-menu-heading el-select-group__title" role="presentation">
-                                <UiEmoji emoji="🧭" /><span>场景号</span>
-                                <div class="material-menu-scopes">
-                                  <el-checkbox size="small" :model-value="expandedReferenceShotIds.has(shot.id)"
-                                    :disabled="!shotDisplay(shot).references.value.canToggle" @click.stop
-                                    @update:model-value="$event ? expandedReferenceShotIds.add(shot.id) : expandedReferenceShotIds.delete(shot.id)">邻集</el-checkbox>
-                                </div>
-                              </li>
-                              <el-dropdown-item v-for="option in shotDisplay(shot).references.value.options" :key="option.id" :divided="option.divided" :aria-current="option.selected" @click="selectShotReference(shot, option.id)">
-                                <CanvasOptionImage :item="canvasImage(option.name)" />
-                                <span>{{ option.name }}<span v-if="option.id === shot.id && !option.selected" class="current-shot-arrow">⬅️</span></span>
-                              </el-dropdown-item>
-                            </el-dropdown-menu>
-                          </template>
-                        </el-dropdown>
-                        <el-dropdown :ref="el=>setPreviewMenu(scene,el)" :popper-options="previewOptions(scene)"
+                        <CanvasThumb v-if="thumb" :item="thumb" label="场景图片" compact><UiEmoji emoji="🧭" /></CanvasThumb>
+                        <span v-else class="shot-reference-emoji"><UiEmoji emoji="🧭" /></span>
+                        <div class="material-labels">
+                          <span class="shot-reference-name scene-name-control" :title="scene.name || '选择场景'" @dblclick.stop.prevent="(scene.name || shot.usePositionReference) && copySceneReference(shot, scene)">
+                            <span class="shot-reference-name-label" :class="{ 'action-success': feedback === 'scene:' + shot.id + scene.id }">{{ scene.name || '选择场景' }}</span>
+                          </span>
+                          <el-dropdown :persistent="false" class="material-choice" trigger="click" :max-height="320"
+                            @visible-change="!$event && expandedReferenceShotIds.delete(shot.id)">
+                            <button class="material-choice-label" type="button" :aria-label="`分镜 ${index + 1} 场景号`">
+                              <span>{{ shot.usePositionReference ? formatShotReference(episode, index, state.episodes) : [scene.time, scene.space].filter(value => value !== '无').join('·') }}</span>
+                              <el-icon><ArrowDown /></el-icon>
+                            </button>
+                            <template #dropdown>
+                              <el-dropdown-menu class="shot-reference-menu">
+                                <li class="material-menu-heading el-select-group__title" role="presentation">
+                                  <UiEmoji emoji="🧭" /><span>场景号</span>
+                                  <div class="material-menu-scopes">
+                                    <el-checkbox size="small" :model-value="expandedReferenceShotIds.has(shot.id)"
+                                      :disabled="!shotDisplay(shot).references.value.canToggle" @click.stop
+                                      @update:model-value="$event ? expandedReferenceShotIds.add(shot.id) : expandedReferenceShotIds.delete(shot.id)">邻集</el-checkbox>
+                                  </div>
+                                </li>
+                                <el-dropdown-item v-for="option in shotDisplay(shot).references.value.options" :key="option.id" :divided="option.divided" :aria-current="option.selected" @click="selectShotReference(shot, option.id)">
+                                  <CanvasOptionImage :item="canvasImage(option.name)" />
+                                  <span>{{ option.name }}<span v-if="option.id === shot.id && !option.selected" class="current-shot-arrow">⬅️</span></span>
+                                </el-dropdown-item>
+                              </el-dropdown-menu>
+                            </template>
+                          </el-dropdown>
+                        </div>
+                        <el-dropdown
                           :persistent="false" class="scene-asset-dropdown" trigger="click" @command="selectShotSceneAsset(episode, scene, $event)">
-                          <el-button :icon="Switch" aria-label="选择场景" @click.capture="previewAnchors.delete(scene)" @keydown.capture="previewAnchors.delete(scene)" title="选择场景" />
+                          <el-button class="material-toggle" :icon="Switch" aria-label="选择场景" title="选择场景" />
                           <template #dropdown>
                             <el-dropdown-menu>
                               <el-dropdown-item v-for="item in shotSceneAssetOptions(episode, shot)" :key="sceneAssetKey(item)" :command="item" :aria-current="sceneAssetKey(item) === sceneAssetKey(scene)">
@@ -524,13 +537,11 @@
                             </el-dropdown-menu>
                           </template>
                         </el-dropdown>
-                        <el-button :icon="PositionReference" :type="shot.usePositionReference ? 'primary' : undefined" :plain="shot.usePositionReference" :aria-pressed="shot.usePositionReference" aria-label="多角色位置参考" :title="shot.usePositionReference ? '关闭多角色位置参考' : '开启多角色位置参考'" @click="shot.usePositionReference = !shot.usePositionReference" />
+                        <el-button class="material-toggle" :icon="PositionReference" :type="shot.usePositionReference ? 'primary' : undefined" :plain="shot.usePositionReference" :aria-pressed="shot.usePositionReference" aria-label="多角色位置参考" :title="shot.usePositionReference ? '关闭多角色位置参考' : '开启多角色位置参考'" @click="shot.usePositionReference = !shot.usePositionReference" />
                       </div>
-                      <el-input v-model="scene.statusText" class="scene-status-input" placeholder="输入场景状态" aria-label="场景状态">
-                        <template #suffix>
-                          <ShotOverwriteMenu label="复用场景状态" emoji="🧭" :options="expanded => sceneStatusTargets(shot, expanded)" @confirm="overwriteSceneStatus(shot, scene, $event)" />
-                        </template>
-                      </el-input>
+                      <ShotStatusInput v-model="scene.statusText" class="scene-status-input" label="场景状态">
+                        <ShotOverwriteMenu label="复用场景状态" emoji="🧭" :options="expanded => sceneStatusTargets(shot, expanded)" @confirm="overwriteSceneStatus(shot, scene, $event)" />
+                      </ShotStatusInput>
                       <el-button
                         class="config-side-action config-edit-button"
                         :icon="WriteIcon"
@@ -553,7 +564,7 @@
                       ghost-class="character-drag-ghost"
                     >
                       <div v-if="!shot.characters.length" class="empty-note">暂无角色配置</div>
-                      <div v-for="{ character, appearance } in shotDisplay(shot).characterRows.value" :key="character.id" class="config-line character-line">
+                      <div v-for="{ character, appearance, thumb, voice, voiceEnabled, voiceType } in shotDisplay(shot).characterRows.value" :key="character.id" class="config-line character-line">
                       <el-button
                         class="config-side-action character-drag-handle"
                         :icon="Sort"
@@ -564,25 +575,35 @@
                       />
                       <div class="character-identity-controls">
                         <div class="shot-material-control character-name-input" role="group" aria-label="角色素材">
-                          <span class="shot-reference-name character-name-text" :title="character.name" @dblclick.stop.prevent="appearance.referenceName && copyReference(appearance.referenceName, 'role:' + shot.id + character.id)">
-                            <span class="shot-reference-emoji"><UiEmoji :emoji="appearance.emoji" /></span>
-                            <span class="shot-reference-name-label" :class="{ 'action-success': feedback === 'role:' + shot.id + character.id }">{{ character.name }}</span>
-                          </span>
-                          <el-dropdown :ref="el=>setPreviewMenu(character,el)" :popper-options="previewOptions(character)"
-                            :persistent="false" v-if="appearance.outfits.length > 1 && (!character.voiceOnly || appearance.ensemble)" class="material-choice" trigger="click" @command="character.outfitId = $event || null">
-                            <button class="material-choice-label" type="button" @click.capture="previewAnchors.delete(character)" @keydown.capture="previewAnchors.delete(character)" :title="appearance.outfitName" :aria-label="`${character.name}服装`">{{ appearance.outfitName || '待分配' }}</button>
-                            <template #dropdown>
-                              <el-dropdown-menu>
-                                <el-dropdown-item v-for="outfit in shotOutfitSelection(appearance.outfits, appearance.unitOutfitId, character.outfitId).options" :key="outfit.value" :command="outfit.value" :aria-current="outfit.selected">
-                                  <CanvasOptionImage :item="outfit.label === '待分配' ? undefined : canvasImage(canvasOutfit(character.name, outfit.label))" />
-                                  <span>{{ outfit.label }}<UiEmoji v-if="outfit.value === ''" class="follow-unit" emoji="💡" label="跟随单元" /></span>
-                                </el-dropdown-item>
-                              </el-dropdown-menu>
-                            </template>
-                          </el-dropdown>
-                          <span v-else class="material-choice-label" :title="appearance.outfitName">{{ appearance.outfitName }}</span>
+                          <CanvasThumb v-if="thumb" :item="thumb" :label="thumb.type==='audio'?'音频文件':'服装图片'" class="outfit-preview" compact><UiEmoji :emoji="appearance.emoji" /></CanvasThumb>
+                          <button v-else class="shot-reference-emoji" type="button" title="修改角色" :aria-label="'修改角色'+character.name"
+                            :disabled="!assetsFor(state, episode).some(item => item.name === character.name)"
+                            @click="openMaterialEditDialog('characters', character.name, episode)">
+                            <UiEmoji :emoji="appearance.emoji" />
+                          </button>
+                          <div class="material-labels">
+                            <span class="shot-reference-name character-name-text" :title="character.name" @dblclick.stop.prevent="appearance.referenceName && copyReference(appearance.referenceName, 'role:' + shot.id + character.id)">
+                              <span class="shot-reference-name-label" :class="{ 'action-success': feedback === 'role:' + shot.id + character.id }">{{ character.name }}</span>
+                            </span>
+                            <el-dropdown
+                              :persistent="false" v-if="appearance.outfits.length > 1 && (!character.voiceOnly || appearance.ensemble)" class="material-choice" trigger="click" @command="character.outfitId = $event || null">
+                              <button class="material-choice-label" type="button" :title="appearance.outfitName" :aria-label="`${character.name}服装`">
+                                <span>{{ appearance.outfitName || '待分配' }}</span>
+                                <el-icon><ArrowDown /></el-icon>
+                              </button>
+                              <template #dropdown>
+                                <el-dropdown-menu>
+                                  <el-dropdown-item v-for="outfit in shotOutfitSelection(appearance.outfits, appearance.unitOutfitId, character.outfitId).options" :key="outfit.value" :command="outfit.value" :aria-current="outfit.selected">
+                                    <CanvasOptionImage :item="outfit.label === '待分配' ? undefined : canvasImage(canvasOutfit(character.name, outfit.label))" />
+                                    <span>{{ outfit.label }}<UiEmoji v-if="outfit.value === ''" class="follow-unit" emoji="💡" label="跟随单元" /></span>
+                                  </el-dropdown-item>
+                                </el-dropdown-menu>
+                              </template>
+                            </el-dropdown>
+                            <span v-else class="material-choice-label" :title="appearance.outfitName">{{ appearance.outfitName }}</span>
+                          </div>
                           <el-button
-                            class="character-material-toggle"
+                            class="material-toggle"
                             :disabled="appearance.ensemble || character.voiceOnly || !appearance.appearanceEnabled"
                             :type="appearance.includeAppearance ? 'primary' : undefined"
                             :plain="appearance.includeAppearance"
@@ -592,41 +613,35 @@
                             :aria-label="appearance.ensemble ? '群像形象描述始终输出' : appearance.includeAppearance ? '关闭服装描述' : '开启服装描述'"
                             @click="character.includeAppearance = !appearance.includeAppearance"
                           />
-                          <CanvasHover :item="appearance.ensemble ? undefined : canvasAudio(character.name)">
+                          <CanvasHover :item="voice">
                             <el-button
-                              class="character-material-toggle"
-                              :disabled="isEnsembleCharacter(character.name, episode)"
-                              :type="isEnsembleCharacter(character.name, episode) ? undefined : shot.durationLimitSeconds === 15 && isVoiceOverflow(shot) && character.includeVoice ? 'danger' : character.includeVoice ? 'primary' : undefined"
-                              :plain="character.includeVoice"
-                              :icon="!isEnsembleCharacter(character.name, episode) && character.includeVoice ? Microphone : Mute"
-                              :title="desktop && !appearance.ensemble ? undefined : isEnsembleCharacter(character.name, episode) ? '角色群像不使用音色' : characterVoiceDescription(character.name, episode) || (character.includeVoice ? '关闭音色' : '开启音色')"
-                              :aria-label="isEnsembleCharacter(character.name, episode) ? '角色群像不使用音色' : character.includeVoice ? '关闭音色' : '开启音色'"
-                              :aria-pressed="!isEnsembleCharacter(character.name, episode) && character.includeVoice"
+                              class="material-toggle voice-toggle"
+                              :disabled="appearance.ensemble"
+                              :type="voiceType"
+                              :plain="voiceEnabled"
+                              :icon="voiceEnabled ? Microphone : Mute"
+                              :title="desktop && voice ? undefined : appearance.ensemble ? '角色群像不使用音色' : characterVoiceDescription(character.name, episode) || (voiceEnabled ? '关闭音色' : '开启音色')"
+                              :aria-label="appearance.ensemble ? '角色群像不使用音色' : voiceEnabled ? '关闭音色' : '开启音色'"
+                              :aria-description="voiceType === 'danger' ? '缺少音频' : voiceType === 'warning' ? '音色数量超限' : undefined"
+                              :aria-pressed="voiceEnabled"
                               @click="character.includeVoice = !character.includeVoice"
                             />
                           </CanvasHover>
                         </div>
                       </div>
-                      <el-input
-                        v-model="character.statusText"
-                        class="character-status-input"
-                        placeholder="输入角色状态"
-                      >
-                        <template #suffix>
-                          <el-icon v-if="!character.name.trim()" class="status-sync-suffix-icon is-disabled" title="请先选择角色" aria-label="请先选择角色"><OverwriteIcon /></el-icon>
-                          <ShotOverwriteMenu v-else label="复用角色状态" :emoji="appearance.emoji" :options="expanded => characterStatusSources(shot, character, expanded).map(option => ({ value: option.character.id, label: option.label, current: option.character.id === character.id, divided: option.divided }))" @confirm="confirmCharacterStatusOverwrite(shot, character, $event)" />
-                        </template>
-                      </el-input>
+                      <ShotStatusInput v-model="character.statusText" class="character-status-input" label="角色状态">
+                        <el-icon v-if="!character.name.trim()" class="status-sync-suffix-icon is-disabled" title="请先选择角色" aria-label="请先选择角色"><OverwriteIcon /></el-icon>
+                        <ShotOverwriteMenu v-else label="复用角色状态" :emoji="appearance.emoji" :options="expanded => characterStatusSources(shot, character, expanded).map(option => ({ value: option.character.id, label: option.label, current: option.character.id === character.id, divided: option.divided }))" @confirm="confirmCharacterStatusOverwrite(shot, character, $event)" />
+                      </ShotStatusInput>
                       <el-button
                         class="config-side-action config-edit-button"
-                        :icon="WriteIcon"
+                        :icon="DeleteCharacterIcon"
                         type="primary"
                         text
                         size="small"
-                        title="修改角色"
-                        aria-label="修改角色"
-                        :disabled="!assetsFor(state, episode).some((item) => item.name === character.name)"
-                        @click="openMaterialEditDialog('characters', character.name, episode)"
+                        title="从分镜移除角色"
+                        :aria-label="'从分镜移除角色「'+character.name+'」'"
+                        @click="removeCharacterFromShot(shot, character.id)"
                       />
                       </div>
                     </VueDraggable>
@@ -671,10 +686,12 @@
                     </div>
                     <pre class="selectable-text">{{ promptFor(shot) }}</pre>
                   </template>
+                  <VideoRail v-if="desktop" :ref="el=>setGenerator(shot.id,el)" :key="'rail:'+activeShotVersion(shot).id"
+                    :id="activeShotVersion(shot).id" :shot="shot" />
                   <VideoSwitch v-if="desktop" :id="activeShotVersion(shot).id" />
                 </section>
               </div>
-              <GenerateShot :ref="el=>setGenerator(shot.id,el)" v-if="desktop && isShotMounted(shot.id) && !isShotCollapsed(shot)" :key="activeShotVersion(shot).id"
+              <GenerateShot v-if="desktop && isShotMounted(shot.id) && !isShotCollapsed(shot)" :key="activeShotVersion(shot).id"
                 :shot="shot" :id="activeShotVersion(shot).id">
                 <el-button class="shot-completion-button" circle v-bind="completionButton(shot, false)" />
               </GenerateShot>
@@ -1158,6 +1175,7 @@ import { escapeRegExp } from './escapeRegExp'
 import { computed, h, nextTick, onMounted, onUnmounted, ref, shallowReactive, shallowRef, useTemplateRef, watch, type Component, type ComputedRef } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
 import { ClickOutside as vClickOutside, type InputInstance } from 'element-plus'
+import brandIconUrl from './assets/brand.png'
 import WorkspaceBrand from './components/WorkspaceBrand.vue'
 import DialogueResultEditor from './components/DialogueResultEditor.vue'
 import WebDavSettingsDialog from './components/WebDavSettingsDialog.vue'
@@ -1172,7 +1190,7 @@ import { activePromptProfile, cloneGlobalConfig, mergeGlobalConfigs, normalizeGl
 import { resolveShotColors, shotKeywordPattern } from './shotAppearance'
 import { closeDraft } from './closeDraft'
 import { ElMessageBox, ElRadioGroup, ElRadioButton, type CascaderValue, type DropdownInstance } from 'element-plus'
-import { AddIcon, ArrowDown, Check, SquareIcon, CheckCorrectIcon, CircleCheckFilled, CloseBold, Coin, DataAnalysis, SettingComputerIcon, DataLine, Delete, DialogueTabIcon, Download, Grape, Location, MainCharacter, ScriptAnalysisIcon, Microphone, Moon, MoreFilled, Mute, Notebook, NextEpisodeUnit, OverwriteIcon, Position, PositionReference, PreviousEpisodeUnit, Search, Setting, Sort, Sunny, Switch, Upload, User, WarningFilled, WriteIcon } from './icons'
+import { AddIcon, ArrowDown, Check, SquareIcon, CheckCorrectIcon, CircleCheckFilled, CloseBold, Coin, DataAnalysis, SettingComputerIcon, DataLine, Delete, DialogueTabIcon, CreationTabIcon, Download, Grape, Location, MainCharacter, ScriptAnalysisIcon, Microphone, Moon, MoreFilled, Mute, Notebook, NextEpisodeUnit, OverwriteIcon, Position, PositionReference, PreviousEpisodeUnit, Search, Setting, Sort, Sunny, Switch, Upload, User, WarningFilled, WriteIcon } from './icons'
 import { englishLines } from './englishTiming'
 import { initializeEnglish, languageOptions, spokenLines } from './translations'
 import { expandDialogueRules, applyDialogueReplacementRules, createOutputReplacer, extractDialogueText, replaceDialogueText, replacementRuleError } from './dialogue'
@@ -1215,12 +1233,13 @@ import { characterAssetsFor as assetsFor, initializeSharedCharacters, characterA
 import { compareCharacterAssets, episodeCharacterUnits, extendCharacterScopes, mapCharacterUnitReferences, pruneCharacterScopes, referencedCharacterNames } from './characterScopes'
 import { formatPromptReferences } from './prompt'
 import { firstFrameBodyStart, hasFirstFrame, parseShotComments } from './firstFrame'
-import { DeleteCharacterIcon, HomeBackIcon, GoStart, GoEnd, OutfitDescriptionIcon, PointBalanceIcon, ProjectCardSettingIcon, ProjectSettingIcon } from './icons'
+import { DeleteCharacterIcon, GoStart, GoEnd, OutfitDescriptionIcon, PointBalanceIcon, ProjectCardSettingIcon, ProjectSettingIcon } from './icons'
 import { ProjectFolder, ProjectFolderFilled, ArchiveFolder, HistoryFolder, HistoryFolderFilled, MoreOneIcon } from './icons'
 import { normalizeAppState, normalizePromptReview } from './stateNormalization'
 import { reconcileProjects, type ProjectChoice, type ProjectCopy } from './projectMerge'
 import ShotRow from './components/ShotRow.vue'
 import MaterialCard from './components/MaterialCard.vue'
+import ShotStatusInput from './components/ShotStatusInput.vue'
 import ShotOverwriteMenu from './components/ShotOverwriteMenu.vue'
 import ShotDurationBadge from './components/ShotDurationBadge.vue'
 import ShotDurationLimitMenu from './components/ShotDurationLimitMenu.vue'
@@ -1229,9 +1248,12 @@ import ShotCompletionPrism from './components/ShotCompletionPrism.vue'
 import ShotPropList from './components/ShotPropList.vue'
 import { MaterialListIcon, MaterialGridIcon, RefreshOneIcon } from './icons'
 import { provideCanvas, desktop, image as canvasImage, audio as canvasAudio, key as mediaKey, basename, outfit as canvasOutfit, report as canvasError, type Material as CanvasMaterial } from './canvas'
+import ImageWorkspace from './components/ImageWorkspace.vue'
+import {useImageTasks} from './imageGeneration'
 import CanvasAccount from './components/CanvasAccount.vue'
 import CanvasSettings from './components/CanvasSettings.vue'
 import GenerateShot from './components/GenerateShot.vue'
+import VideoRail from './components/VideoRail.vue'
 import VideoHistory from './components/VideoHistory.vue'
 import VideoSwitch from './components/VideoSwitch.vue'
 import VideoManager from './components/VideoManager.vue'
@@ -1759,6 +1781,10 @@ const historicalGroupIds = computed(() => new Set(sortedArchivedEpisodeGroups.va
   .map((group) => group.id)))
 const activeGroupId = computed(() => activeEpisode.value?.groupId)
 const activeProject = computed(() => state.episodeGroups.find(group => group.id === activeGroupId.value))
+const headerProjectTitle = computed(() => {
+  const chars = Array.from(activeProject.value?.title ?? '')
+  return chars.length > 6 ? chars.slice(0, 6).join('') + '…' : activeProject.value?.title
+})
 const translations = computed(() => activeProject.value?.dialogueLanguage === 'en' ? activeProject.value.translations : undefined)
 watch(translations, table => {
   if (table) initializeEnglish(state.episodes.filter(ep => ep.groupId === activeGroupId.value))
@@ -1783,6 +1809,25 @@ const canvas = provideCanvas(activeProject, (shot, seconds) => {
   projectTab.value = '即梦画布'
   canvasTabOpened.value = true
 }, saveNow)
+const waitImage=useImageTasks(canvas,()=>state.episodeGroups,saveNow)
+const studioKey=ref(0)
+watch(canvas.config,()=>studioKey.value++)
+const studio=ref<InstanceType<typeof ImageWorkspace>>()
+const imagesOpen=ref(false)
+watch([workspaceView,activeGroupId,()=>canvas.config.value?.projectId],()=>imagesOpen.value=false)
+function toggleImages(){
+  if(!imagesOpen.value && !canvas.connected.value){
+    notify.warning('请先登录即梦并关联当前空间的画布')
+    return canvas.configure()
+  }
+  if(!imagesOpen.value)shotListRef.value?.querySelectorAll('video').forEach(v=>v.pause())
+  imagesOpen.value=!imagesOpen.value
+}
+let imageCreated:((name:string)=>void)|undefined
+function newImageMaterial(kind:MaterialKind,done:(name:string)=>void){
+  imageCreated=done
+  openMaterialAddDialog(kind)
+}
 const generation = provideGeneration(canvas, () => state.episodeGroups, saveNow)
 function videoVisible(shot:Shot) {
   const id = activeShotVersion(shot).id
@@ -1984,7 +2029,13 @@ const materialLibraryCards = computed(() => {
 const materialLibrarySections = computed(() => materialLibraryTypes.filter(type =>
   (materialLibraryType.value === 'all' || type.id === materialLibraryType.value) &&
   (materialLibraryCards.value[type.id].length || (type.id !== 'props' && !materialLibrarySearch.value.trim()))))
-const canvasCards = computed(() => {
+function sceneThumb(name:string, key:string, episode:Episode, position?:string):CanvasMaterial {
+  return {...canvasImage(name), edit:()=>openMaterialEditDialog('scenes',key,episode,undefined,position)}
+}
+function outfitThumb(name:string, character:string, episode:Episode, outfitId?:string, voice?:string):CanvasMaterial {
+  return {...canvasImage(name), edit:()=>openMaterialEditDialog('characters',character,episode,outfitId),voice}
+}
+const canvasCards = computed<Record<'characters'|'scenes'|'props',CanvasMaterial[]>>(() => {
   const cards = materialLibraryCards.value
   const positions = new Map<string, Map<string, CanvasMaterial>>()
   for (const ep of materialEpisodes.value) {
@@ -1996,29 +2047,42 @@ const canvasCards = computed(() => {
           const k = sceneAssetKey(scene)
           if (!positions.has(k)) positions.set(k,new Map())
           const group = positions.get(k)!
-          group.set(name,{
-            ...canvasImage(name),
-            edit: () => openMaterialEditDialog('scenes', k, ep, undefined, name),
-          })
+          group.set(name,sceneThumb(name,k,ep,name))
         }
       }
     })
   }
   return {
     scenes: [...new Map(cards.scenes.flatMap(scene => [
-      { ...canvasImage(sceneReferenceName(scene)), edit: () => openMaterialEditDialog('scenes', sceneAssetKey(scene), scene.episode) }, ...Array.from(positions.get(sceneAssetKey(scene))?.values() ?? []),
+      sceneThumb(sceneReferenceName(scene),sceneAssetKey(scene),scene.episode), ...Array.from(positions.get(sceneAssetKey(scene))?.values() ?? []),
     ]).map(item => [mediaKey(item),item])).values()],
-    characters: cards.characters.flatMap(asset => outfitOptions(asset).map(o => ({
-      ...canvasImage(canvasOutfit(asset.name,o.note)),
-      edit: () => openMaterialEditDialog('characters', asset.name, asset.episode, o.id),
-      voice:asset.isEnsemble ? undefined : asset.name,
-    }))),
+    characters: cards.characters.flatMap(asset => outfitOptions(asset).map(o =>
+      outfitThumb(canvasOutfit(asset.name,o.note),asset.name,asset.episode,o.id,asset.isEnsemble ? undefined : asset.name))),
     props: cards.props.map(item => {
       const ref = item.referenceBlocks[0]
       return {name:basename(ref.name.replace(/@$/, '')),type:ref.kind}
     }),
   }
 })
+const imageTargets=computed(()=>{
+  const episodes=activeGroupEpisodes.value
+  const scenes=new Set<string>(),positions=new Set<string>(),props=new Set<string>()
+  for(const ep of episodes){
+    for(const scene of ep.scenes)scenes.add(sceneReferenceName(scene))
+    ep.shots.forEach((_,i)=>positions.add(formatShotNumber(ep,i)))
+    for(const asset of collectEpisodeMaterials(ep,true).custom)
+      for(const ref of asset.references)if(!/\.mp3$/i.test(ref.name))props.add(basename(ref.name.replace(/@$/,'')))
+  }
+  return [
+    {label:'角色服装',names:(activeProject.value?.characters??episodes.flatMap(ep=>ep.characters)).flatMap(a=>outfitOptions(a).map(o=>canvasOutfit(a.name,o.note)))},
+    {label:'场景',names:[...scenes]},{label:'场景号',names:[...positions]},{label:'道具',names:[...props]},
+  ]
+})
+function imageIndex(item:CanvasMaterial){
+  if(!imagesOpen.value)return 0
+  const link=canvas.link(item),file=canvas.file(item)
+  return (canvas.config.value?.imageDraft?.refs.findIndex(r=>(!!file && r.fileId===file.id) || (!!link && r.resourceId===link.resourceId))??-1)+1
+}
 function syncVisibleMaterials() {
   const items = new Map<string,CanvasMaterial>()
   for (const section of materialLibrarySections.value) for (const item of canvasCards.value[section.id] as CanvasMaterial[]) {
@@ -2966,11 +3030,13 @@ function confirmMaterialDialog() {
   if (commitMaterialDialog()) {
     if (desktop && materialDialogKind.value === 'scenes') {
       canvas.applyFile(canvasImage(sceneImageName.value), fileDrafts.value.scene)
+      imageCreated?.(sceneImageName.value)
     } else if (desktop) {
       const name = materialCharacterDraft.value.trim()
       if (!materialCharacterIsEnsembleDraft.value) canvas.applyFile(canvasAudio(name), fileDrafts.value.voice)
       const outfits = materialCharacterOutfitsDraft.value.length > 1 ? materialCharacterOutfitsDraft.value
         : [{ id: materialOutfitEditorRef.value!.singleOutfitId, note: materialCharacterNoteDraft.value }]
+      if(outfits.length)imageCreated?.(canvasOutfit(name,outfits[0].note))
       for (const outfit of outfits) canvas.applyFile(canvasImage(canvasOutfit(name, outfit.note)), fileDrafts.value[outfit.id])
     }
     materialDialogVisible.value = false
@@ -2993,6 +3059,7 @@ function closeMaterialDraft(done: () => void) {
 
 function handleMaterialDialogClosed() {
   if (materialDialogVisible.value) return
+  imageCreated=undefined
   preparationMaterialTargetIds.value = null
   materialEditingEpisodeId.value = null
   materialDialogMode.value = 'add'
@@ -3796,7 +3863,7 @@ function characterAppearanceInfo(character: CharacterConfig, shot: Shot) {
   const appearance = asset ? characterAppearance(asset, episode.id, shot, unitCharactersFor(episode, shot)) : null
   const ensemble = asset?.isEnsemble === true
   const outfitName = character.voiceOnly && !ensemble ? '' : appearance?.outfitName
-  return { emoji: characterTypeEmoji(asset), ensemble, outfitName, outfits: asset?.outfits ?? [], unitOutfitId: appearance?.unitOutfitId ?? null, appearanceEnabled: appearance?.appearanceEnabled ?? false, includeAppearance: appearance?.includeAppearance ?? false, description: appearance?.description ?? '', referenceName: appearance?.referenceName }
+  return { emoji: characterTypeEmoji(asset), ensemble, outfitId: appearance?.outfitId, outfitName, outfits: asset?.outfits ?? [], unitOutfitId: appearance?.unitOutfitId ?? null, appearanceEnabled: appearance?.appearanceEnabled ?? false, includeAppearance: appearance?.includeAppearance ?? false, description: appearance?.description ?? '', referenceName: appearance?.referenceName }
 }
 
 function characterVoiceDescription(name: string, episode = activeEpisode.value!) {
@@ -3816,35 +3883,6 @@ function hasConfiguredScenes(shot: Pick<ShotMaterials, 'scenes'>) {
   return shot.scenes.some((scene) => scene.name.trim() || scene.statusText?.trim())
 }
 
-const previewAnchors = new WeakMap<SceneConfig | CharacterConfig,HTMLElement>()
-function previewOptions(target:SceneConfig | CharacterConfig): Partial<import('@popperjs/core').Options> {
-  return { modifiers:[{
-    name:'materialThumbnail', enabled:true, phase:'beforeRead',
-    fn({state}) {
-      const tile = previewAnchors.get(target)
-      if (!tile) return
-      const origin = state.elements.reference.getBoundingClientRect()
-      const box = tile.getBoundingClientRect()
-      const rect = state.rects.reference
-      rect.x += box.x - origin.x
-      rect.y += box.y - origin.y
-      rect.width = box.width
-      rect.height = box.height
-    },
-  }] }
-}
-function openPreviewMenu(target:SceneConfig | CharacterConfig, anchor:HTMLElement) {
-  const menu = previewMenus.get(target)
-  if (!menu) return
-  previewAnchors.set(target,anchor)
-  menu.handleOpen()
-}
-const previewMenus = new WeakMap<SceneConfig | CharacterConfig, DropdownInstance>()
-function setPreviewMenu(target: SceneConfig | CharacterConfig, menu: unknown) {
-  if (menu) previewMenus.set(target, menu as DropdownInstance)
-  else previewMenus.delete(target)
-}
-
 function createShotDisplay(shot: Shot) {
   const timingNames = computed(() => {
     const episode = shotLocations.value.get(shot.id)?.episode
@@ -3853,17 +3891,41 @@ function createShotDisplay(shot: Shot) {
   })
   const view = computed(() => projectDocument(shot.content))
   const timing = computed(() => outputShotTiming(shot, view.value, translations.value))
-  const characterRows = computed(() => shot.characters.map(character => ({ character, appearance: characterAppearanceInfo(character, shot) })))
+  const sceneRows = computed(() => shot.scenes.map(scene => {
+    const ep = episodeForShot(shot)
+    const position = desktop && shot.usePositionReference ? formatShotReference(ep,shotIndex(shot),state.episodes) : undefined
+    const name = position || sceneReferenceName(scene)
+    return {scene, thumb:desktop && name ? sceneThumb(name,sceneAssetKey(scene),ep,position) : undefined}
+  }))
+  const characterRows = computed(() => shot.characters.map(character => {
+    const appearance = characterAppearanceInfo(character, shot)
+    const {name,includeVoice,voiceOnly} = character
+    const voice = !appearance.ensemble && name ? canvasAudio(name) : undefined
+    const voiceEnabled = !!voice && includeVoice
+    const voiceType = !voiceEnabled ? undefined
+      : desktop && canvas.unavailable(voice) ? 'danger' as const
+      : shot.durationLimitSeconds === 15 && isVoiceOverflow(shot) ? 'warning' as const
+      : 'primary' as const
+    let thumb:CanvasMaterial | undefined
+    if (desktop && name) {
+      const ep = episodeForShot(shot)
+      thumb = voiceOnly && !appearance.ensemble
+        ? {...canvasAudio(name),edit:()=>openMaterialEditDialog('characters',name,ep)}
+        : outfitThumb(appearance.referenceName || name,name,ep,appearance.outfitId ?? undefined)
+    }
+    return {character,appearance,thumb,voice,voiceEnabled,voiceType}
+  }))
   const propReferences = computed(() => {
     const { text, inlineBlocks } = view.value
     const { ranges } = parseShotComments(text)
     const names = new Set<string>()
-    return shotReferenceRanges(text, inlineBlocks).filter(({ from, to, label }) => {
-      if (ranges.some(({ start, end }) => from < end && to > start)) return false
+    return shotReferenceRanges(text, inlineBlocks).flatMap(ref => {
+      const {from,to,label} = ref
+      if (ranges.some(({ start, end }) => from < end && to > start)) return []
       const name = formatPromptReferenceName(prepareManualReferenceName(label, text.slice(0, from)))
-      if (names.has(name)) return false
+      if (names.has(name)) return []
       names.add(name)
-      return true
+      return [{...ref,thumb:desktop && /\.(png|jpe?g)$/i.test(name) ? canvasImage(basename(name)) : undefined}]
     })
   })
   return {
@@ -3871,28 +3933,9 @@ function createShotDisplay(shot: Shot) {
     view,
     availableCharacters: computed(() => availableCharacterAssets(shot)),
     references: computed(() => shotReferenceOptions(shot)),
+    sceneRows,
     characterRows,
     propReferences,
-    previews: computed(() => {
-      const ep = episodeForShot(shot)
-      const items: {id:string;label:string;item:CanvasMaterial}[] = []
-      for (const scene of shot.scenes) {
-        const name = shot.usePositionReference ? formatShotReference(ep,shotIndex(shot),state.episodes) : sceneReferenceName(scene)
-        if (name) items.push({id:scene.id,label:'场景图片',item:{...canvasImage(name),edit:anchor=>openPreviewMenu(scene,anchor)}})
-      }
-      for (const {character,appearance} of characterRows.value) {
-        if (character.voiceOnly && !appearance.ensemble) continue
-        const item = canvasImage(appearance.referenceName || character.name)
-        if (character.includeVoice && !appearance.ensemble) item.voice = character.name
-        item.edit = anchor => openPreviewMenu(character,anchor)
-        items.push({id:character.id,label:'服装图片',item})
-      }
-      for (const ref of propReferences.value) {
-        const name = formatPromptReferenceName(prepareManualReferenceName(ref.label,view.value.text.slice(0,ref.from)))
-        if (/\.(png|jpe?g)$/i.test(name)) items.push({id:'prop:'+name,label:'道具图片',item:canvasImage(basename(name))})
-      }
-      return items
-    }),
     characters: computed(() => shotTextCharacters(shot, episodeForShot(shot))),
     voices: computed(() => assetsFor(state, episodeForShot(shot)).filter(asset => !asset.isEnsemble).sort((a, b) => compareCharacterAssets(a, b))),
     timing,
@@ -3923,9 +3966,9 @@ function shotDetailSuffix(shot: Shot) {
   return shotVersionLetter(shot.detailVersions.indexOf(activeShotVersion(shot)))
 }
 
-const generators=new Map<string,InstanceType<typeof GenerateShot>>()
+const generators=new Map<string,InstanceType<typeof VideoRail>>()
 function setGenerator(id:string,el:unknown) {
-  if(el) generators.set(id,el as InstanceType<typeof GenerateShot>)
+  if(el) generators.set(id,el as InstanceType<typeof VideoRail>)
   else generators.delete(id)
 }
 async function locateVideo(episode:Episode,shot:Shot,version:ShotDetailVersion,retry:boolean){
@@ -3936,7 +3979,7 @@ async function locateVideo(episode:Episode,shot:Shot,version:ShotDetailVersion,r
   focusedShotId.value=shot.id
   state.singleExpandedShotId=shot.id
   await scrollShotListTo(shot.id,'instant')
-  if(retry) generators.get(shot.id)?.generate()
+  if(retry) generators.get(shot.id)?.prepare()
 }
 
 function switchShotVersion(shot: Shot, version: ShotDetailVersion) {
@@ -4510,7 +4553,7 @@ function isEditableShortcutTarget(target: EventTarget | null) {
 }
 
 function isShortcutBlocked() {
-  return workspaceView.value !== 'editor' || episodeSwitchVisible.value || outfitAssignmentVisible.value || materialDialogVisible.value
+  return imagesOpen.value || workspaceView.value !== 'editor' || episodeSwitchVisible.value || outfitAssignmentVisible.value || materialDialogVisible.value
     || globalDialogVisible.value
     || projectSettingsVisible.value
     || webDavDialogVisible.value

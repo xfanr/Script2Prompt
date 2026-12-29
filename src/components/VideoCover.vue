@@ -7,37 +7,47 @@ import {useCanvas,invoke} from '../canvas'
 import {useGeneration} from '../videoGeneration'
 const props=defineProps<{resource:string;index:number}>()
 const canvas=useCanvas(),gen=useGeneration()
-const root=ref<HTMLElement>(),src=ref(gen.covers.get(props.resource))
+const root=ref<HTMLElement>(),src=ref('')
 const observer=new IntersectionObserver(([entry])=>{
   if(!entry.isIntersecting)return
   observer.disconnect()
-  void cover(props.resource)
+  void cover()
 })
-onMounted(()=>{if(!src.value)observer.observe(root.value!)})
+onMounted(()=>observer.observe(root.value!))
 onBeforeUnmount(()=>observer.disconnect())
-async function cover(id:string){
-  let image=gen.covers.get(id)
-  if(!image){
+async function cover(){
+  const x={projectId:canvas.config.value!.projectId,resourceId:props.resource}
+  const cached=await invoke<string|undefined>('videoCover',x).catch(()=>undefined)
+  if(cached){src.value=cached;return}
+  const remote=gen.covers.get(x.projectId+':'+x.resourceId)
+  const pic=document.createElement('canvas')
+  pic.width=pic.height=112
+  const ctx=pic.getContext('2d')!
+  if(remote){
+    const img=new Image()
+    img.crossOrigin='anonymous'
+    img.src=remote
+    try{await img.decode()}catch{src.value=remote;return}
+    const size=Math.min(img.width,img.height)
+    ctx.drawImage(img,(img.width-size)/2,(img.height-size)/2,size,size,0,0,112,112)
+  }else{
     const v=document.createElement('video')
     v.crossOrigin='anonymous';v.muted=true;v.preload='metadata'
     try{
-      const src=await invoke<string>('videoUrl',{projectId:canvas.config.value!.projectId,resourceId:id})
+      const src=await invoke<string>('videoUrl',x)
       await new Promise<void>((resolve,reject)=>{
         v.onloadedmetadata=()=>{v.currentTime=v.duration/2}
         v.onseeked=()=>resolve()
         v.onerror=reject
         v.src=src
       })
-      const pic=document.createElement('canvas')
-      pic.width=pic.height=112
       const size=Math.min(v.videoWidth,v.videoHeight)
-      pic.getContext('2d')!.drawImage(v,(v.videoWidth-size)/2,(v.videoHeight-size)/2,size,size,0,0,112,112)
-      image=pic.toDataURL('image/jpeg',0.8)
-      gen.covers.set(id,image)
+      ctx.drawImage(v,(v.videoWidth-size)/2,(v.videoHeight-size)/2,size,size,0,0,112,112)
     }catch{return}
     finally{v.removeAttribute('src');v.load()}
   }
-  src.value=image
+  src.value=pic.toDataURL('image/jpeg',0.8)
+  await invoke('saveVideoCover',{...x,image:src.value}).catch(()=>{})
 }
 </script>
 <style scoped>

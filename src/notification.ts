@@ -2,13 +2,17 @@ import { ElNotification, ElLink } from 'element-plus'
 import { h, onScopeDispose } from 'vue'
 
 export function notifyUndo(message:string, undo:()=>void, onClose?:()=>void) {
+  return notifyAction(message,'撤销',undo,'success',onClose)
+}
+
+export function notifyAction(message:string, label:string, action:()=>void, type:'success'|'warning'='success', onClose?:()=>void) {
   const note=ElNotification({
-    type:'success', onClose, position:'bottom-left', customClass:'app-notification',
+    type, onClose, position:'bottom-left', customClass:'app-notification',
     duration:8000, progress:true, pauseOnHover:true, showClose:true,
-    message:()=>h('span',{class:'notification-undo'},[message,h(ElLink,{type:'primary',underline:'never',onClick:()=>{
+    message:()=>h('span',{class:'notification-action'},[message,h(ElLink,{type:'primary',underline:'never',onClick:()=>{
       note.close()
-      undo()
-    }},()=> '撤销')]),
+      action()
+    }},()=>label)]),
   })
   return note.close
 }

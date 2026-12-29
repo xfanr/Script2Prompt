@@ -47,6 +47,15 @@
         <div class="global-config-scroll-pane">
           <el-form class="global-config-form" label-position="top">
             <el-form-item>
+              <SchemeSelect v-model="imagePresetId" label="图片预设" item-label="预设" :items="draft.imagePresets" allow-empty
+                @add="addImagePreset" @rename="(id,name)=>renameManagedScheme(draft.imagePresets,id,name)"
+                @remove="removeImagePreset" @move="(id,direction)=>moveManagedScheme(draft.imagePresets,id,direction)" />
+            </el-form-item>
+            <el-form-item v-if="imagePreset" label="图片提示词">
+              <el-input v-model="imagePreset.content" type="textarea" :rows="4" resize="vertical" placeholder="填写图片生成提示词" />
+            </el-form-item>
+            <el-divider />
+            <el-form-item>
               <SchemeSelect v-model="selectedShotPresetId" label="预设片段" item-label="预设" :items="shotPresetOptions" allow-empty
                 @add="addShotPreset" @rename="renameShotPreset" @remove="removeShotPreset"
                 @move="(id, direction) => moveManagedScheme(draft.shotPresets, id, direction)" />
@@ -200,6 +209,8 @@ const configTabs: { value: GlobalConfigTab; label: string }[] = [
 ]
 const draft = ref<GlobalConfig>(cloneGlobalConfig(props.config))
 const selectedProfileId = ref(props.config.prompt.activeProfileId)
+const imagePresetId=ref(props.config.imagePresets[0]?.id ?? '')
+const imagePreset=computed(()=>draft.value.imagePresets.find(p=>p.id===imagePresetId.value))
 const selectedShotPresetId = ref(props.config.shotPresets[0]?.id ?? '')
 const selectedCameraPresetId = ref(props.config.shotCameraPresets[0]?.id ?? '')
 const initialSignature = ref('')
@@ -228,6 +239,7 @@ watch(() => props.config, config => initializeDraft(config))
 function initializeDraft(config: GlobalConfig, saved = true) {
   draft.value = cloneGlobalConfig(config)
   selectedProfileId.value = config.prompt.activeProfileId
+  imagePresetId.value=config.imagePresets[0]?.id ?? ''
   selectedShotPresetId.value = config.shotPresets[0]?.id ?? ''
   selectedCameraPresetId.value = config.shotCameraPresets[0]?.id ?? ''
   if (saved) initialSignature.value = JSON.stringify(draft.value)
@@ -264,6 +276,15 @@ function removeManagedScheme(kind: SchemeKind, id: string) {
     prompt.ensembleAppearanceTemplates = prompt.ensembleAppearanceTemplates.filter((template) => template.id !== id)
     if (prompt.activeEnsembleAppearanceTemplateId === id) prompt.activeEnsembleAppearanceTemplateId = prompt.ensembleAppearanceTemplates[0].id
   }
+}
+
+function addImagePreset(name:string){
+  imagePresetId.value=createId('image-preset')
+  draft.value.imagePresets.push({id:imagePresetId.value,name,content:''})
+}
+function removeImagePreset(id:string){
+  draft.value.imagePresets=draft.value.imagePresets.filter(p=>p.id!==id)
+  if(imagePresetId.value===id)imagePresetId.value=draft.value.imagePresets[0]?.id??''
 }
 
 function addShotPreset(title: string) {
@@ -366,6 +387,13 @@ function validateDraft() {
     return null
   }
 
+  const incompleteImage=draft.value.imagePresets.find(p=>!p.content.trim())
+  if(incompleteImage){
+    notify.warning('请填写图片提示词')
+    activeTab.value='presets'
+    imagePresetId.value=incompleteImage.id
+    return null
+  }
   const incompletePreset = draft.value.shotPresets.find(preset => !preset.title.trim() || !shotText(preset).trim())
   if (incompletePreset) {
     notify.warning('请填写预设标题和内容')
@@ -394,6 +422,7 @@ async function resetFromServer() {
     const before = draft.value
     const profile = selectedProfileId.value
     const shot = selectedShotPresetId.value
+    const image = imagePresetId.value
     const camera = selectedCameraPresetId.value
     const tab = activeTab.value
     initializeDraft(config, false)
@@ -402,6 +431,7 @@ async function resetFromServer() {
       draft.value = before
       selectedProfileId.value = profile
       selectedShotPresetId.value = shot
+      imagePresetId.value = image
       selectedCameraPresetId.value = camera
       activeTab.value = tab
     }, () => { closeResetUndo = undefined })

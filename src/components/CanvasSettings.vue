@@ -12,7 +12,7 @@
     <el-text v-if="draft.projectId && account && draft.spaceId!==account.spaceId" type="warning">请切换回关联画布的即梦空间</el-text>
   </el-form-item>
   <el-form-item label="项目目录">
-    <el-input readonly :model-value="folder.path" placeholder="自动创建「素材」和「视频」文件夹" @click="choose">
+    <el-input readonly :model-value="folder.path" placeholder="自动创建「素材」「视频」「图片」文件夹" @click="choose">
       <template #append><el-button :icon="FolderConversion" aria-label="选择目录" @click.stop="choose" /></template>
     </el-input>
   </el-form-item>
@@ -23,10 +23,14 @@
   </el-form-item>
   <el-form-item label="画面比例"><CanvasRatio v-model="draft.ratio" :ratios="ratios" /></el-form-item>
   <el-form-item label="分辨率"><el-segmented v-model="draft.resolution" :options="resolutions" block style="width: 100%" /></el-form-item>
+  <el-divider/>
+  <ImageParameters :options="defaults" mode="t2i"/>
 </template>
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue'
 import { Plus, DocumentCopy, FolderConversion } from '../icons'
+import ImageParameters from './ImageParameters.vue'
+import {defaultImageOptions} from '../canvasProject'
 import CanvasRatio from './CanvasRatio.vue'
 import { useCanvas, invoke, report, specFor, choices, resolutionOptions, emptyCanvas, type CanvasProject } from '../canvas'
 import { notify } from '../notification'
@@ -34,6 +38,7 @@ const props=defineProps<{ project:{id:string;title:string;dreamina?:CanvasProjec
 const { account,models,open,readLocal,storageKey,refreshLocal,prefs }=useCanvas()
 const canvasSelect=ref<{blur:()=>void}>()
 const draft=ref({...(props.project.dreamina ?? emptyCanvas())})
+const defaults=ref({...(draft.value.imageDefaults??defaultImageOptions)})
 const folder=ref({id:readLocal(props.project.id).folder,path:''})
 type Option={projectId:string;name:string}
 const options=ref<Option[]>([])
@@ -71,7 +76,7 @@ onMounted(async()=>{
 })
 function signature(){
   const {projectId,spaceId,model,ratio,resolution}=draft.value
-  return JSON.stringify([projectId,spaceId,model,ratio,resolution,folder.value.id])
+  return JSON.stringify([projectId,spaceId,model,ratio,resolution,defaults.value,folder.value.id])
 }
 const initial=signature()
 defineExpose({dirty:computed(()=>signature()!==initial),save(){
@@ -86,7 +91,12 @@ defineExpose({dirty:computed(()=>signature()!==initial),save(){
     draft.value.materials={}
     draft.value.nodes={}
     draft.value.videos={}
+    delete draft.value.images
+    delete draft.value.imageDraft
   }
+  if(JSON.stringify(draft.value.imageDefaults??defaultImageOptions)!==JSON.stringify(defaults.value) && draft.value.imageDraft)
+    draft.value.imageDraft={...draft.value.imageDraft,settings:{...defaults.value}}
+  draft.value.imageDefaults={...defaults.value}
   return draft.value.projectId ? draft.value : undefined
 }})
 const {activeId}=useCanvas()

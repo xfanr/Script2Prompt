@@ -19,7 +19,9 @@ try {
     const check=(value,message)=>{if(!value) throw Error(message)}
     const files=['林晚.png','林晚.mp3','A.jpg','a.png'].map((name,i)=>({name,type:i===1?'audio':'image',id:String(i),url:name}))
     const nodes=new Map()
-    const writes=[]
+    const writes=[],progress=[]
+    let active=0,peak=0,lists=0,details=0,failAudio=false
+    const uploads=[]
     const model={model:'seedance_2.5',displayName:'即梦 Seedance 2.5',modes:[{name:'m2v',flags:[
       {flag:'--duration',min:4,max:15},{flag:'--ratio',values:['9:16']},{flag:'--resolution',values:['720p']},
     ],references:{max:4,types:[{mediaType:'audio',max:1},{mediaType:'image',max:3}]}}]}
@@ -27,18 +29,30 @@ try {
       switch(op){
         case 'version': return 'test'
         case 'account': return {spaceId:'space'}
+        case 'imageModels':return ['Seedream 5.0 Flash','Anycook 1.0','Seedream 4.5','Seedream 5.5'].map(displayName=>({displayName}))
         case 'models': return [{model:'vidu',displayName:'Vidu Q4',modes:[]},model,{...model,model:'seedance_2.6',displayName:'即梦 Seedance 2.6'}]
         case 'local': return {files,manual:[]}
+        case 'quote': return {credits:120}
         case 'hash': return 'hash'+x.id
-        case 'nodes': return [...nodes.values()]
+        case 'nodes': lists++;return [...nodes.values()]
+        case 'details': details++;return x.ids.map(id=>nodes.get(id)).filter(Boolean)
         case 'show': return nodes.get(x.nodeId)
         case 'upload': {
+          peak=Math.max(peak,++active)
+          await new Promise(resolve=>setTimeout(resolve,1))
+          active--
+          uploads.push(x.id)
+          if(failAudio && x.id==='1')throw Error('音频上传失败')
+          if(x.defer)return {resourceId:'asset'+x.id,mediaType:files[x.id].type}
+        }
+        case 'attach': {
           const node={nodeId:'file'+x.id,resourceId:'asset'+x.id,title:x.title,type:files[x.id].type,status:'success'}
+          node.resources=[{resourceId:node.resourceId,status:'success'}]
           nodes.set(node.nodeId,node)
           return node
         }
         case 'video': {
-          const node={nodeId:x.nodeId||'video'+writes.length,title:x.title,generation:x.settings,type:'video'}
+          const node={nodeId:x.nodeId||'video'+writes.length,title:x.title,generation:x.settings,type:'video',resources:[]}
           nodes.set(node.nodeId,node)
           writes.push(node)
           return node
@@ -50,15 +64,19 @@ try {
     const project=ref({id:'test',dreamina:{...emptyCanvas(),projectId:'canvas',spaceId:'space'}})
     const shot={id:'shot-1',detailVersions:[{id:'a',detail:null}],content:[]}
     const plan={title:'1-1-1',duration:5,missing:0,prompt:'[林晚.png][林晚.mp3][林晚.png]\uE000字面量.png\uE001'}
-    let canvas
+    const {provideGeneration}=await import('/src/videoGeneration.ts')
+    let canvas,gen
     const app=createApp({setup(){
       canvas=provideCanvas(project,()=>plan,()=>{},async()=>true)
+      gen=provideGeneration(canvas,()=>[project.value],async()=>true)
       return ()=>null
     }})
     app.mount(document.createElement('div'))
     await nextTick()
     await canvas.refreshAccount()
     check(canvas.models.value.map(m=>m.model).join(',')==='seedance_2.6,seedance_2.5,vidu','model order')
+    await canvas.loadImageModels()
+    check(canvas.imageModels.value.map(m=>m.displayName).join(',')==='Seedream 5.5,Seedream 5.0 Flash,Seedream 4.5,Anycook 1.0','image model order')
     check(durationValues({flags:[{flag:'--duration',values:['12','4','7']}]}).join(',')==='4,7,12','discrete duration')
     check(durationValues({flags:[{flag:'--duration',min:5,max:10,step:2}]}).join(',')==='5,7,9','duration step')
     const refreshing = canvas.refresh()
@@ -69,7 +87,7 @@ try {
     check(canvas.state(image('A'))==='请选择文件','duplicate file')
     check(canvas.unavailable(image('林')),'no fuzzy match')
     check(canvas.file(audio('林晚')).id==='1','voice match')
-    const sync=async()=>{ await canvas.syncShot(shot,document.body,sync) }
+    const sync=async()=>{ await canvas.syncShot(shot,document.body,sync,(done,total)=>progress.push([done,total])) }
     const prompt = plan.prompt
     plan.prompt += '[缺少的图.png]'
     await sync()
@@ -80,7 +98,11 @@ try {
     await creating
     check(!canvas.missing.value, "retry did not dismiss missing materials")
     check(writes[0].generation.prompt==='{{node:file0}}{{node:file1}}{{node:file0}}[字面量.png]','reference order')
+    check(peak===2,'two uploads at a time')
+    check(JSON.stringify(progress)==='[[0,2],[1,2],[2,2]]','upload progress')
+    const before=lists
     await sync()
+    check(lists===before && details===1,'reuse local index and batch linked nodes')
     check(writes.length===1 && nodes.size===3,'duplicate sync')
     writes[0].generation.prompt='手动修改'
     plan.duration=6
@@ -107,6 +129,27 @@ try {
     check(nodes.has(saved.nodeId) && canvas.file(image('林晚')), 'unlink affected node or outfit')
     canvas.applyFile(voice, saved)
     check(canvas.link(voice).nodeId === saved.nodeId, 'voice re-link')
+    const other={...shot,id:'shot-2',detailVersions:[{id:'b',detail:null}]}
+    const first=gen.prepare(shot,document.body)
+    void gen.prepare(other,document.body)
+    check(gen.progress.b.stage===6,'second shot should queue')
+    await first
+    await new Promise(resolve=>setTimeout(resolve,30))
+    check(gen.progress.a.stage===3 && gen.progress.b.stage===3,'both quotes ready')
+    nodes.delete('file0')
+    nodes.delete('file1')
+    uploads.length=0
+    failAudio=true
+    await sync().then(()=>{throw Error('expected upload failure')},e=>check(e.message==='音频上传失败','upload error'))
+    check(canvas.link(image('林晚')) && !canvas.link(voice),'successful image preserved')
+    failAudio=false
+    await sync()
+    check(uploads.join(',')==='0,1,1','retry only failed audio')
+    project.value.dreamina.images=[{nodeId:'generated'}]
+    nodes.set('generated',{nodeId:'generated',type:'image',title:'测试服装',status:'success'})
+    nodes.set('draft',{nodeId:'draft',type:'image',title:'图片生成-002',status:'success'})
+    await canvas.refresh()
+    check(!canvas.link(image('测试服装')) && !canvas.link(image('图片生成-002')),'generation history auto-linked')
     app.unmount()
   })
   console.log('Canvas checks passed')

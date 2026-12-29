@@ -1,0 +1,385 @@
+<template>
+  <main class="main-stage image-studio" aria-label="图片工作区" @dragover.prevent @drop.prevent="drop" @paste="paste">
+    <header class="canvas-row">
+      <strong>图片</strong>
+      <el-input v-model="query" :prefix-icon="Search" clearable placeholder="搜索提示词或素材"/>
+      <el-select v-model="filter" placeholder="生成状态" clearable>
+        <el-option v-for="(label,value) in statuses" :key="value" :value="value" :label="label"/>
+      </el-select>
+      <el-button text :icon="FolderConversion" @click="openFolder">打开图片目录</el-button>
+    </header>
+    <el-scrollbar ref="scroll" class="results">
+      <el-empty v-if="!records.length" :image-size="80" :description="query||filter?'没有匹配的图片':'输入画面描述，或从左侧点击素材开始创作'"/>
+      <article v-for="b in records" :key="b.submitId">
+        <div class="record-head">
+          <div v-if="b.refs.length" class="record-refs">
+            <el-image v-for="r in b.refs" :key="r.id" fit="cover" :title="r.name" :src="urls[r.id]" @click="view=urls[r.id]"/>
+          </div>
+          <div>
+            <div class="selectable-text prompt-copy">{{plain(b)}}</div>
+            <el-text type="info" size="small">{{b.title}}　{{modelName(b.settings.model)}}　{{summary(b.settings)}}　{{new Date(b.started).toLocaleString()}}</el-text>
+          </div>
+        </div>
+        <div class="outputs" :style="{'--ratio':b.settings.ratio.replace(':','/') || '1/1'}">
+          <template v-if="b.state==='pending'">
+            <VideoTimer v-for="i in b.settings.count" :key="i" :started="b.started"/>
+          </template>
+          <ImageResult v-for="r in visible(b)" :key="r.resourceId" :project-id="config.projectId" :result="r"
+            @reference="add({id:r.resourceId,resourceId:r.resourceId,name:filename(b,r)})"
+            @adopt="adopting=r;destination=''" @download="download(b,[r])" @discard="discard([r])"/>
+        </div>
+        <el-text v-if="b.error" type="warning">{{b.error}}</el-text>
+        <div class="canvas-row record-actions">
+          <el-button size="small" text bg :disabled="!!stage" :icon="WriteIcon" @click="edit(b)">重新编辑</el-button>
+          <el-button v-if="b.state==='unknown'" size="small" text bg @click="wait(config,b)">查询结果</el-button>
+          <el-button v-else-if="b.state!=='pending'" size="small" text bg :disabled="!!stage" :icon="ReplaceFileIcon" @click="edit(b,true)">重新生成</el-button>
+          <el-dropdown trigger="click">
+            <el-button size="small" text :icon="MoreOneIcon" aria-label="更多图片操作"/>
+            <template #dropdown><el-dropdown-menu>
+              <el-dropdown-item @click="copy(b)">复制提示词</el-dropdown-item>
+              <el-dropdown-item v-if="visible(b).length" @click="download(b,visible(b))">下载本组</el-dropdown-item>
+              <el-dropdown-item v-if="visible(b).length" @click="discard(visible(b))">丢弃本组</el-dropdown-item>
+            </el-dropdown-menu></template>
+          </el-dropdown>
+        </div>
+      </article>
+    </el-scrollbar>
+    <section class="composer panel">
+      <div class="canvas-row" :inert="!!stage">
+        <el-dropdown trigger="click">
+          <el-button class="add-image" :icon="AddIcon" aria-label="添加参考图"/>
+          <template #dropdown><el-dropdown-menu>
+            <el-dropdown-item @click="local">本地图片</el-dropdown-item>
+            <el-dropdown-item @click="choose(false)">画布图片与截帧</el-dropdown-item>
+          </el-dropdown-menu></template>
+        </el-dropdown>
+        <el-scrollbar class="ref-rail">
+          <VueDraggable v-model="draft.refs" class="refs" :animation="180" :bubble-scroll="false" direction="horizontal"
+            ghost-class="character-drag-ghost" :disabled="!!stage" :force-fallback="true" :fallback-tolerance="4" :fallback-on-body="true">
+            <div v-for="(item,i) in draft.refs" :key="item.id" class="ref-tile" :title="item.name" @click="view=urls[item.id]">
+              <el-image v-if="urls[item.id]" :src="urls[item.id]" fit="cover" :draggable="false"/>
+              <el-skeleton-item v-else variant="image"/>
+              <span>{{i+1}}</span>
+              <el-button :icon="CloseIcon" size="small" circle title="移除引用" @click.stop="remove([item])"/>
+            </div>
+          </VueDraggable>
+        </el-scrollbar>
+        <el-button v-if="draft.refs.length" link @click="remove([...draft.refs])">清空素材</el-button>
+      </div>
+      <div :inert="!!stage"><ImagePrompt ref="editor" :draft="draft" :urls="urls" @choose="choose(true)"/></div>
+      <footer class="canvas-row">
+        <el-popover placement="top-start" :width="466" trigger="click" persistent>
+          <template #reference>
+            <el-button text :disabled="!!stage" aria-label="图片生成参数">{{modelName(draft.settings.model)}}　│　{{summary(draft.settings)}}</el-button>
+          </template>
+          <el-form label-position="top"><ImageParameters :mode="mode" :options="draft.settings"/></el-form>
+        </el-popover>
+        <el-dropdown trigger="click" placement="top-start" :max-height="320" :disabled="!!stage" @command="applyPreset">
+          <el-button text :disabled="!!stage">图片预设<el-icon><ArrowDown/></el-icon></el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-for="p in presets" :key="p.id" :command="p.content" :title="p.content">{{p.name}}</el-dropdown-item>
+              <el-dropdown-item v-if="!presets.length" disabled>请在全局设置的「预设」中添加图片预设</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <el-text type="info" class="progress">{{stage}}</el-text>
+        <el-button-group class="generation-actions">
+          <el-button round :icon="draft.nodeId?ReplaceFileIcon:AddIcon" :loading="!!stage && stage!=='提交中'" :disabled="!!stage" aria-label="创建或更新并报价" title="创建或更新并报价" @click="prepare"/>
+          <el-button round class="canvas-action" :icon="JimengIcon" :disabled="!prepared || !!stage" :loading="stage==='提交中'"
+            :title="prepared?'确认消耗 '+prepared.quote.credits+' 积分生成':'请先获取报价'" @click="submit">{{prepared?.quote.credits??'—'}}</el-button>
+        </el-button-group>
+      </footer>
+    </section>
+    <el-dialog v-model="adoptOpen" class="app-modal" title="采用图片" width="460px" align-center append-to-body>
+      <el-select v-model="destination" filterable placeholder="选择角色服装、场景、场景号或道具">
+        <el-option-group v-for="group in targets" :key="group.label" :label="group.label">
+          <el-option v-for="name in group.names" :key="name" :label="name" :value="name"/>
+        </el-option-group>
+      </el-select>
+      <el-text v-if="destination" type="warning">将保存到素材目录，替换同名图片并更新引用该素材的分镜。</el-text>
+      <template #footer>
+        <el-button link @click="createMaterial('characters')">新建角色</el-button>
+        <el-button link @click="createMaterial('scenes')">新建场景</el-button>
+        <el-button round type="primary" :loading="saving" :disabled="!destination" @click="adopt(destination)">确认采用</el-button>
+      </template>
+    </el-dialog>
+    <el-image-viewer v-if="view" teleported hide-on-click-modal :url-list="[view]" @close="view=''"/>
+  </main>
+</template>
+<script setup lang="ts">
+import {computed,reactive,ref,nextTick,watch,onMounted} from 'vue'
+import {VueDraggable} from 'vue-draggable-plus'
+import type {ImagePreset} from '../types'
+import {ArrowDown,AddIcon,CloseIcon,Search,FolderConversion,WriteIcon,MoreOneIcon,JimengIcon,ReplaceFileIcon} from '../icons'
+import {useCanvas,desktop,invoke,specFor,report,image,basename,type Material,type LocalFile,type CanvasProject} from '../canvas'
+import {defaultImageOptions,type ImageBatch,type ImageOptions,type ImageRef,type ImageDraft} from '../canvasProject'
+import {notify,notifyAction,notifyUndo} from '../notification'
+import ImagePrompt from './ImagePrompt.vue'
+import ImageParameters from './ImageParameters.vue'
+import ImageResult from './ImageResult.vue'
+import VideoTimer from './VideoTimer.vue'
+type Result=ImageBatch['results'][number]
+type Quote={credits:number;draft:number;subject:unknown}
+const props=defineProps<{presets:ImagePreset[];config:CanvasProject;targets:{label:string;names:string[]}[];save:()=>Promise<boolean>;wait:(c:CanvasProject,b:ImageBatch)=>Promise<void>;active:boolean}>()
+const emit=defineEmits<{create:[kind:'characters'|'scenes',done:(name:string)=>void]}>()
+const canvas=useCanvas()
+const {imageModels,connected,prefs}=canvas
+const c=props.config
+c.imageDraft??={prompt:'',refs:[],settings:{...c.imageDefaults??defaultImageOptions}}
+const draft=computed(()=>c.imageDraft!)
+const mode=computed(()=>draft.value.refs.length?'i2i':'t2i')
+const model=computed(()=>imageModels.value.find(m=>m.model===draft.value.settings.model))
+const modelName=(id:string)=>imageModels.value.find(m=>m.model===id)?.displayName??id
+const summary=(s:ImageOptions)=>[s.ratio,s.resolution,s.count+' 张'].filter(Boolean).join('  ·  ')
+const spec=computed(()=>specFor(model.value,mode.value))
+const statuses={pending:'生成中',done:'已完成',failed:'生成失败',unknown:'待查询'}
+const query=ref(''),filter=ref(''),view=ref('')
+const scroll=ref<{setScrollTop:(v:number)=>void}>(),editor=ref<InstanceType<typeof ImagePrompt>>()
+const visible=(b:ImageBatch)=>b.results.filter(r=>!r.discarded)
+const filename=(b:ImageBatch,r:Result)=>b.title+'-'+String(b.results.indexOf(r)+1).padStart(2,'0')
+const plain=(b:ImageDraft)=>b.prompt.replace(/\{\{ref:([\w-]+)\}\}/g,(_,id)=>b.refs.find(r=>r.id===id)?.name??'')
+const records=computed(()=>(c.images??[]).filter(b=>(!b.results.length||visible(b).length) && (!filter.value||filter.value===b.state)
+  && [b.title,plain(b),...b.refs.map(r=>r.name)].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())))
+const bottom=()=>nextTick(()=>scroll.value?.setScrollTop(1e8))
+onMounted(bottom)
+watch(()=>records.value.at(-1)?.state,()=>{if(props.active)void bottom()})
+const urls=reactive<Record<string,string>>({})
+const loading=new Set<string>()
+async function preview(r:ImageRef){
+  if(urls[r.id]||loading.has(r.id))return
+  loading.add(r.id)
+  try{
+    urls[r.id]=r.resourceId?await invoke<string>('preview',{projectId:c.projectId,type:'image',resourceId:r.resourceId})
+      :(await invoke<LocalFile>('imageFile',{id:r.fileId})).url
+  }catch{urls[r.id]=''}finally{loading.delete(r.id)}
+}
+watch(()=>[...draft.value.refs,...records.value.flatMap(b=>b.refs)],refs=>refs.forEach(preview),{immediate:true})
+const stage=ref('')
+const prepared=ref<{quote:Quote;signature:string;nodeId:string;references:{nodeId:string;resourceId:string}[]}>()
+watch([draft,connected],()=>prepared.value=undefined,{deep:true,flush:'sync'})
+function applyPreset(content:string){
+  const d=draft.value,previous=d.prompt
+  if(previous===content)return
+  d.prompt=content
+  editor.value?.render()
+  if(previous)notifyUndo('已填入图片预设',()=>{
+    if(draft.value===d && d.prompt===content){
+      d.prompt=previous
+      editor.value?.render()
+    }
+  })
+}
+function add(item:ImageRef,mention=false){
+  if(stage.value)return
+  const refs=draft.value.refs
+  const index=refs.findIndex(r=>r.id===item.id || (item.resourceId && item.resourceId===r.resourceId))
+  if(index>=0){
+    if(mention)editor.value?.insert(refs[index])
+    const tile=document.querySelectorAll('.ref-tile')[index]
+    tile?.scrollIntoView({inline:'center',block:'nearest'})
+    tile?.animate([{opacity:.3},{opacity:1}],300)
+    return
+  }
+  const max=specFor(model.value,'i2i')?.references?.max
+  if(max!==undefined && refs.length>=max)return notify.warning('当前模型最多引用 '+max+' 张图片')
+  refs.push(item)
+  if(mention)editor.value?.insert(item)
+}
+async function addFile(f:LocalFile,mention=false){
+  if(f.type!=='image')return notify.warning('请选择图片文件')
+  await invoke('bind',{id:f.id})
+  urls[f.id]=f.url
+  add({id:f.id,fileId:f.id,name:basename(f.name)},mention)
+}
+async function reference(item:Material){
+  if(item.type!=='image'||stage.value)return
+  const link=canvas.link(item)
+  if(link && canvas.state(item)==='已关联画布')return add({id:link.resourceId,name:item.name,nodeId:link.nodeId,resourceId:link.resourceId})
+  const f=canvas.file(item)
+  if(f)return addFile(f).catch(report)
+  if(item.edit)item.edit()
+  else canvas.picker.value=item
+}
+defineExpose({reference})
+function choose(mention:boolean){
+  canvas.picker.value={...image('参考图'),reference:true,onPick:f=>{
+    if(!f)return
+    if('id' in f)void addFile(f,mention).catch(report)
+    else {
+      const name=canvas.nodes.value.find(n=>n.nodeId===f.nodeId)?.title??'参考图'
+      add({id:f.resourceId,name,nodeId:f.nodeId,resourceId:f.resourceId},mention)
+    }
+  }}
+}
+async function local(){
+  const file=await invoke<LocalFile>('pick',{type:'image'}).catch(report)
+  if(file)await addFile(file).catch(report)
+}
+async function drop(e:DragEvent){
+  for(const file of e.dataTransfer?.files??[]){
+    const f=await desktop!.dropped(file).catch(report)
+    if(f)await addFile(f).catch(report)
+  }
+}
+async function paste(e:ClipboardEvent){
+  const file=e.clipboardData?.files[0]
+  if(!file)return
+  e.preventDefault()
+  try{
+    const f=await desktop!.canvas('clipboardImage',{projectId:c.projectId,bytes:new Uint8Array(await file.arrayBuffer())})
+    await addFile({...f,name:'粘贴图片'+(draft.value.refs.length+1)})
+  }catch(e){report(e)}
+}
+function remove(items:ImageRef[]){
+  if(stage.value)return
+  const d=draft.value,refs=d.refs,prompt=d.prompt
+  for(const r of items)d.prompt=d.prompt.replaceAll('{{ref:'+r.id+'}}',r.name)
+  d.refs=refs.filter(r=>!items.includes(r))
+  editor.value?.render()
+  if(items.length===refs.length)notifyUndo('已清空引用素材',()=>{
+    if(draft.value!==d)return
+    if(!d.refs.length && d.prompt===plain({...d,refs,prompt}))d.prompt=prompt
+    refs.forEach(r=>add(r))
+    editor.value?.render()
+  })
+}
+async function copy(b:ImageBatch){await navigator.clipboard.writeText(plain(b));notify.success('已复制提示词')}
+function edit(b:ImageBatch,quote=false){
+  c.imageDraft={settings:{...b.settings},prompt:b.prompt,refs:b.refs.map(r=>({...r})),nodeId:draft.value.nodeId}
+  if(quote)void nextTick(prepare)
+}
+const title=()=> '图片生成-'+String((c.images?.length??0)+1).padStart(3,'0')
+async function prepare(){
+  if(!connected.value)return canvas.configure()
+  const d=draft.value
+  if(!d.prompt.trim() && (!d.refs.length || spec.value?.flags.find(f=>f.flag==='--prompt')?.required))return notify.warning('请输入图片提示词')
+  if(!spec.value)return notify.warning('请先选择可用的图片模型')
+  const max=spec.value.references?.max
+  if(max!==undefined && d.refs.length>max)return notify.warning('当前模型最多引用 '+max+' 张图片')
+  prepared.value=undefined
+  stage.value='同步中'
+  try{
+    const projectId=c.projectId
+    for(const r of d.refs)if(!r.resourceId){
+      await invoke('imageFile',{id:r.fileId})
+      const uploaded=await invoke<{resourceId:string}>('upload',{projectId,title:r.name,id:r.fileId,defer:true})
+      r.resourceId=uploaded.resourceId
+    }
+    const refs=d.refs.map(r=>r.nodeId?'node:'+r.nodeId:'res:'+r.resourceId)
+    const prompt=d.prompt.split(/(\{\{ref:[\w-]+\}\})/).map(part=>{
+      const i=d.refs.findIndex(r=>part==='{{ref:'+r.id+'}}')
+      return i<0?part.replaceAll('{{','\\{{'):'{{'+refs[i]+'}}'
+    }).join('')
+    const {count,...options}=d.settings
+    const settings={...options,mode:mode.value,refs,prompt,outputCount:count}
+    const saved=await invoke<{nodeId:string;signature:string}>('image',{projectId,title:title(),nodeId:d.nodeId,settings})
+    d.nodeId=saved.nodeId
+    stage.value='报价中'
+    const quote=await invoke<Quote>('quote',{projectId,nodeId:d.nodeId})
+    prepared.value={...saved,quote,references:d.refs.flatMap(r=>r.nodeId?[{nodeId:r.nodeId,resourceId:r.resourceId!}]:[])}
+  }catch(e){report(e)}finally{stage.value=''}
+}
+async function submit(){
+  const p=prepared.value
+  if(!p||stage.value||!connected.value)return
+  stage.value='提交中'
+  prepared.value=undefined
+  const submitId=crypto.randomUUID()
+  const b:ImageBatch={...JSON.parse(JSON.stringify(draft.value)),nodeId:p.nodeId,title:title(),started:Date.now(),submitId,results:[],state:'pending'}
+  try{
+    const result=await invoke<{state:string;message?:string;quote?:Quote}>('generate',{...p,submitId,projectId:c.projectId,kind:'image'})
+    if(result.state==='repriced' && result.quote){
+      prepared.value={...p,quote:result.quote}
+      return notify.warning('报价已更新，请重新确认积分')
+    }
+    if(result.state==='rejected')return notify.warning(result.message||'请重新获取报价')
+    if(!['accepted','running','succeeded','success'].includes(result.state))throw Error(result.message||'提交结果待查询')
+  }catch(e){b.state='unknown';b.error=String(e)}
+  finally{stage.value=''}
+  c.images??=[]
+  c.images.push(b)
+  delete draft.value.nodeId
+  query.value=filter.value=''
+  const job=c.images.at(-1)!
+  await props.save()
+  if(b.state==='pending')void props.wait(c,job)
+}
+function discard(items:Result[]){
+  items.forEach(r=>r.discarded=true)
+  notifyUndo('已丢弃 '+items.length+' 张图片',()=>items.forEach(r=>delete r.discarded))
+}
+function openFolder(){
+  if(!prefs.value.folder)return canvas.configure()
+  void invoke('openImages',{folder:prefs.value.folder}).catch(report)
+}
+async function download(b:ImageBatch,items:Result[]){
+  const folder=prefs.value.folder
+  if(!folder)return canvas.configure()
+  try{
+    for(const r of items)await invoke('downloadImage',{projectId:c.projectId,resourceId:r.resourceId,folder,title:filename(b,r)})
+    notifyAction('已下载 '+items.length+' 张图片','打开目录',openFolder)
+  }catch(e){report(e)}
+}
+const adopting=ref<Result>(),destination=ref(''),saving=ref(false)
+const adoptOpen=computed({get:()=>!!adopting.value,set:v=>{if(!v)adopting.value=undefined}})
+function createMaterial(kind:'characters'|'scenes'){
+  const r=adopting.value!
+  adopting.value=undefined
+  emit('create',kind,name=>{adopting.value=r;destination.value=name})
+}
+async function adopt(name:string){
+  const folder=prefs.value.folder
+  if(!folder){
+    adopting.value=undefined
+    notify.warning('请先选择项目目录')
+    return canvas.configure()
+  }
+  const r=adopting.value!
+  saving.value=true
+  try{
+    const f=await invoke<LocalFile>('downloadImage',{folder,projectId:c.projectId,resourceId:r.resourceId,title:name,adopt:true,overwrite:true})
+    const item=image(name)
+    await canvas.bind(item,f)
+    await canvas.upload(c,item)
+    r.adopted=name
+    adopting.value=undefined
+    notify.success('已采用为「'+name+'」')
+  }catch(e){report(e)}finally{saving.value=false}
+}
+</script>
+<style scoped>
+.image-studio{padding-inline:16px;gap:16px}
+header strong{font-size:var(--el-font-size-medium);white-space:nowrap;margin-right:auto}
+header .el-input{width:clamp(160px,26%,300px)}
+header .el-select{width:130px}
+.results{min-height:0;flex:1}
+article{padding:16px 16px 20px 0}
+article+article{border-top:1px solid var(--el-border-color-lighter)}
+.record-actions{justify-content:flex-start}
+.record-head,.record-refs,.refs{display:flex;align-items:center;gap:8px}
+.record-head{gap:16px;margin-bottom:12px}
+.record-refs{flex:none;gap:0}
+.record-refs .el-image{height:38px;width:38px;border-radius:8px;border:2px solid var(--el-bg-color);cursor:zoom-in}
+.record-refs .el-image+.el-image{margin-left:-24px}
+.prompt-copy{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;margin-bottom:4px}
+.outputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:6px;margin-bottom:12px}
+.outputs>*{aspect-ratio:var(--ratio);width:100%;height:auto;max-height:420px;min-height:110px}
+.outputs:has(>:only-child){max-width:560px}
+.outputs:has(>:nth-child(2)):not(:has(>:nth-child(3))){max-width:820px}
+@media(min-width:1320px){.outputs:has(>:nth-child(4)){grid-template-columns:repeat(4,minmax(0,1fr))}}
+.composer{padding:14px 16px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;border:1px solid var(--el-border-color-light);border-radius:18px;background:var(--el-fill-color-lighter)}
+.ref-rail{flex:1;min-width:0;height:52px}
+.ref-rail :deep(.el-scrollbar__wrap){overflow-y:hidden}
+.ref-rail :deep(.el-scrollbar__view){display:flex;height:100%}
+.add-image,.ref-tile{width:52px;height:52px;flex:none;border-radius:8px;position:relative}
+.add-image{border-style:dashed;font-size:20px}
+.refs{width:max-content;height:52px}
+.ref-tile{cursor:grab;box-sizing:border-box;display:flex;align-items:center}
+.ref-tile .el-image,.ref-tile .el-skeleton__item{width:100%;height:100%;border-radius:inherit;pointer-events:none}
+.ref-tile span{position:absolute;bottom:2px;left:2px;padding:0 4px;background:#0008;color:white;border-radius:4px;font-size:12px}
+.ref-tile .el-button{position:absolute;right:1px;top:1px;opacity:0;width:19px;height:19px}
+.ref-tile:is(:hover,:focus-within) .el-button{opacity:1}
+.progress{margin-left:auto}
+.canvas-action{min-width:84px}
+</style>

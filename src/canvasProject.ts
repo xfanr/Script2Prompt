@@ -25,14 +25,29 @@ const video = z.object({
   model: id.optional(), ratio: id.optional(), resolution: id.optional(), duration: z.number().int().positive().optional(),
   discarded: z.array(id).optional(),
   history: z.array(z.object({resourceId:id, createdAt:z.number(), signature:z.string(), snapshot:snapshot.optional()})).optional(),
-  task: z.object({submitId:id, nodeId:id, title:id, signature:id, snapshot:snapshot.optional()}).optional(),
+  task: z.object({submitId:id, started:z.number().optional(), nodeId:id, title:id, signature:id, snapshot:snapshot.optional()}).optional(),
 })
 export type VersionVideo = z.infer<typeof video>
+const imageOptions=z.object({model:id,ratio:z.string(),resolution:z.string(),background:z.string(),count:z.number().int().positive()})
+export type ImageOptions=z.infer<typeof imageOptions>
+export const defaultImageOptions:ImageOptions={model:'seedream_5.5',ratio:'16:9',resolution:'1.5K',count:2,background:'auto'}
+const imageRef=z.object({id,name:id,nodeId:id.optional(),resourceId:id.optional(),fileId:id.optional()})
+export type ImageRef=z.infer<typeof imageRef>
+const imageDraft=z.object({prompt:z.string(),refs:z.array(imageRef),settings:imageOptions,nodeId:id.optional()})
+export type ImageDraft=z.infer<typeof imageDraft>
+const imageBatch=imageDraft.extend({
+  nodeId:id,submitId:id,title:id,started:z.number(),state:z.enum(['pending','done','failed','unknown']),
+  error:z.string().optional(),results:z.array(z.object({resourceId:id,discarded:z.boolean().optional(),adopted:z.string().optional()})),
+})
+export type ImageBatch=z.infer<typeof imageBatch>
 export const canvasSchema = z.object({
   projectId: id, spaceId: id, model: id, ratio: id, resolution: id,
   materials: z.record(z.string(), z.object({
     nodeId: id, resourceId: id, fileHash: z.string().optional(),
   })),
+  imageDefaults:imageOptions.optional(),
+  imageDraft:imageDraft.optional(),
+  images:z.array(imageBatch).optional(),
   videos: z.record(z.string(), video).optional(),
   nodes: z.record(z.string(), z.object({ nodeId: id, signature: id })),
 })

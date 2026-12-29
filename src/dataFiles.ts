@@ -142,6 +142,7 @@ export function mergeDownloadedFiles(local: AppState, downloaded: Map<string, Da
       // An old remote file without presets borrows presets already using the local syntax.
       const appVersion = globalConfig.shotPresets === undefined ? APP_VERSION : file.appVersion
       globalConfig.shotPresets ??= local.globalConfig.shotPresets.map(preset => ({ ...preset }))
+      globalConfig.imagePresets ??= local.globalConfig.imagePresets
       globalConfig.shotCameraPresets ??= local.globalConfig.shotCameraPresets
       files.set(path, { ...file, appVersion, globalConfig })
     } else {

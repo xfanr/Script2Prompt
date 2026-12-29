@@ -12,7 +12,7 @@ try {
   page.on('pageerror', e => errors.push(e.message))
   const button = name => page.getByRole('button', { name, exact: true })
   async function undo(message) {
-    await page.locator('.notification-undo').filter({ hasText: message }).last().getByText('撤销').click()
+    await page.locator('.notification-action').filter({ hasText: message }).last().getByText('撤销').click()
     console.log(message)
   }
   async function open() {

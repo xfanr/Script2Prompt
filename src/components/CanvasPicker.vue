@@ -10,7 +10,7 @@
     </div>
     <template #footer><el-button type="primary" :loading="busy" @click="missing?.retry()">重试</el-button></template>
   </el-dialog>
-  <el-dialog :model-value="!!picker" :title="'关联素材 · '+picker?.name" class="app-modal" width="620px" align-center append-to-body @open="search=''" @close="picker=undefined">
+  <el-dialog :model-value="!!picker" :title="picker?.reference?'添加参考图':'关联素材 · '+picker?.name" class="app-modal" width="620px" align-center append-to-body @open="search=''" @close="picker=undefined">
     <template v-if="picker">
       <div class="canvas-row">
         <el-input v-model="search" clearable :prefix-icon="Search" placeholder="搜索即梦画布中的素材" />
@@ -23,7 +23,7 @@
         <div v-for="node in choices" :key="node.nodeId" class="canvas-row canvas-node-row">
           <el-button text :title="node.title" @click="inspect(node.nodeId)"><el-text truncated>{{ node.title }}</el-text></el-button>
           <el-text size="small" type="info" truncated :title="node.nodeId">{{ node.nodeId }}</el-text>
-          <el-button type="primary" link @click="bindCloud(picker,node.nodeId).catch(report)">关联画布素材</el-button>
+          <el-button type="primary" link @click="bindCloud(picker,node.nodeId).catch(report)">{{picker.reference?'引用':'关联画布素材'}}</el-button>
         </div>
         <el-empty v-if="!choices.length" :image-size="52" description="暂无可关联的画布素材" />
       </el-scrollbar>

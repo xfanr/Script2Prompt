@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs'
 import {createServer} from 'vite'
 import assert from 'node:assert/strict'
 
@@ -5,6 +6,32 @@ const server=await createServer({server:{middlewareMode:true},appType:'custom'})
 try{
   const {adjustShot}=await server.ssrLoadModule('/src/shotAdjustments.ts')
   const {canvasSchema}=await server.ssrLoadModule('/src/canvasProject.ts')
+  const {createInitialState}=await server.ssrLoadModule('/src/defaults.ts')
+  const {buildDataFiles,mergeDownloadedFiles,parseDataFile}=await server.ssrLoadModule('/src/dataFiles.ts')
+  const {normalizeAppState}=await server.ssrLoadModule('/src/stateNormalization.ts')
+  const {defaultImageOptions:settings}=await server.ssrLoadModule('/src/canvasProject.ts')
+  const {normalizeGlobalConfig}=await server.ssrLoadModule('/src/config.ts')
+  const defaults=normalizeGlobalConfig(JSON.parse(readFileSync('public/config/default-config.json','utf8')))
+  const state=createInitialState(defaults),group=state.episodeGroups[0]
+  const ref={id:'pic',resourceId:'pic',name:'客厅'}
+  const draft={refs:[ref],settings,prompt:'{{ref:pic}}'}
+  group.dreamina={projectId:'p',spaceId:'s',model:'vid',ratio:'16:9',resolution:'720p',nodes:{},materials:{},
+    imageDraft:draft,images:[{...draft,state:'done',started:1,submitId:'t',title:'图片生成-001',nodeId:'n',
+      results:[{resourceId:'r1',discarded:true},{resourceId:'r2',adopted:'客厅'}]}]}
+  const imported=normalizeAppState(JSON.parse(JSON.stringify(state)),defaults)
+  assert.deepEqual(imported.episodeGroups[0].dreamina.images,group.dreamina.images)
+  const files=new Map([...buildDataFiles(state)].map(([path,f])=>[path,parseDataFile(JSON.stringify(f),path)]))
+  const restored=mergeDownloadedFiles(createInitialState(defaults),files)
+  assert.deepEqual(restored.episodeGroups.find(g=>g.id===group.id).dreamina.imageDraft,draft)
+  const {useImageTasks}=await server.ssrLoadModule('/src/imageGeneration.ts')
+  const wait=useImageTasks({show:async()=>({resources:[
+    {submitId:'other',status:'success',resourceId:'skip'},
+    {submitId:'t',status:'success',resourceId:'a'},
+    {submitId:'t',status:'success',resourceId:'b'},
+  ]})},()=>[],async()=>true)
+  const recovered={...group.dreamina.images[0],results:[],state:'pending'}
+  await wait(group.dreamina,recovered)
+  assert.deepEqual(recovered.results.map(r=>r.resourceId),['a','b'])
   const {createShotDetail}=await server.ssrLoadModule('/src/defaults.ts')
   const detail=createShotDetail()
   detail.content=[{type:'shot',camera:{scale:'特写',text:'看向窗外'},content:[

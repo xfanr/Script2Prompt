@@ -1,9 +1,14 @@
 <template>
-  <el-popover :visible="open" @update:visible="open ||= $event" trigger="click" placement="top" :width="'min(940px, 94vw)'" :persistent="false">
+  <el-popover :visible="open" trigger="click" placement="top" :width="'min(940px, 94vw)'" :persistent="false">
     <template #reference>
-      <el-badge class="manager-trigger" :value="running" :hidden="!running">
-        <el-button circle text :icon="ShotVideoIcon" title="视频管理" aria-label="视频管理"/>
-      </el-badge>
+      <span class="manager-trigger">
+        <el-tooltip :disabled="open" :content="hint" placement="top" :show-after="300">
+          <el-button circle text aria-label="视频管理" :aria-expanded="open" @click="open=!open">
+            <el-icon v-if="tasks.running" class="is-loading" color="var(--el-color-primary)"><Loading/></el-icon>
+            <el-icon v-else><ShotVideoIcon/></el-icon>
+          </el-button>
+        </el-tooltip>
+      </span>
     </template>
     <div v-if="open" class="manager" aria-label="视频管理列表">
       <header>
@@ -48,12 +53,12 @@
               <el-button link :type="downloads.status(item)==='下载失败'?'danger':'default'" :disabled="pending(item)"
                 :title="downloads.status(item)+' · 点击下载'" @click="downloads.run([item])">{{ downloads.status(item)==='下载失败'?'重试下载':downloads.status(item) }}</el-button>
             </div>
-            <span v-if="errors.has(row.id)" class="error">读取失败</span>
+            <VideoTimer v-if="row.job?.started" :started="row.job.started"/>
+            <span v-else-if="errors.has(row.id)" class="error">读取失败</span>
             <span v-else-if="!row.items.length">{{ row.empty }}</span>
           </div>
           <span class="state" :class="{error:row.job?.error}" :title="row.job?.error">
             {{row.job?.stage?stages[row.job.stage]:row.status}}
-            <template v-if="row.job?.started">{{ Math.max(0,Math.floor((now-row.job.started)/1000)) }} 秒</template>
           </span>
           <div class="download-counts">
             <span v-if="!row.counts.size">—</span>
@@ -65,7 +70,7 @@
         <div v-if="!rows.length" class="empty">暂无符合条件的分镜</div>
       </el-scrollbar>
       <footer>
-        <span>已选 {{selected.length}} 条视频 · 项目进行中 {{running}} 项</span>
+        <span>已选 {{selected.length}} 条视频<template v-if="tasks.running"> · {{hint}}</template></span>
         <span class="space"/>
         <span v-if="loading">正在读取视频历史</span>
         <el-button v-if="errors.size" type="danger" link @click="refresh++">重试读取（{{ errors.size }}）</el-button>
@@ -83,6 +88,7 @@
 </template>
 <script setup lang="ts">
 import {computed,ref,reactive,watch} from 'vue'
+import {Loading} from '@element-plus/icons-vue'
 import type {Episode,Shot,ShotDetailVersion} from '../types'
 import {continuousEpisodes,formatShotNumber} from '../shotNumber'
 import {shotVersionLetter} from '../shotVersions'
@@ -90,25 +96,33 @@ import {useCanvas} from '../canvas'
 import {useGeneration,stages} from '../videoGeneration'
 import type {DownloadItem} from '../videoDownloads'
 import {ShotVideoIcon,CloseIcon} from '../icons'
+import VideoTimer from './VideoTimer.vue'
 import VideoCover from './VideoCover.vue'
 
 const props=defineProps<{episode:Episode;episodes:Episode[]}>()
 const emit=defineEmits<{locate:[episode:Episode,shot:Shot,version:ShotDetailVersion,retry:boolean]}>()
 const canvas=useCanvas(),gen=useGeneration(),downloads=gen.downloads,batch=downloads.batch
-const open=ref(false),loading=ref(false),refresh=ref(0),now=ref(Date.now())
+const open=ref(false),loading=ref(false),refresh=ref(0)
 const scope=ref('邻集'),versions=ref('所有版本'),custom=ref<string[]>([])
 const generationFilter=ref(''),downloadFilter=ref('')
 const errors=reactive(new Set<string>())
 const overrides=reactive(new Map<string,boolean>())
-const running=computed(()=>props.episodes.reduce((n,ep)=>n+ep.shots.reduce((sum,s)=>sum+s.detailVersions.filter(v=>gen.progress[v.id]?.stage).length,0),0))
-watch(open,(visible,_,cleanup)=>{
+const tasks=computed(()=>{
+  let running=0,failed=0
+  for(const ep of props.episodes) for(const shot of ep.shots) for(const version of shot.detailVersions){
+    const job=gen.progress[version.id]
+    if(job?.stage===5)running++
+    else if(job?.failure==='生成失败')failed++
+  }
+  return {running,failed}
+})
+const hint=computed(()=>tasks.value.running ? tasks.value.running+' 项生成中…'
+  : tasks.value.failed ? '视频管理 · '+tasks.value.failed+' 项生成失败' : '视频管理')
+watch(open,visible=>{
   if(!visible)return
   scope.value='邻集';versions.value='所有版本';custom.value=[props.episode.id]
   generationFilter.value=downloadFilter.value=''
   overrides.clear()
-  now.value=Date.now()
-  const timer=setInterval(()=>now.value=Date.now(),1000)
-  cleanup(()=>clearInterval(timer))
 })
 const range=computed(()=>{
   if(!open.value)return []
@@ -179,6 +193,7 @@ function locate(row:typeof range.value[number],resource?:string,retry=false){
 }
 </script>
 <style scoped>
+.manager-trigger{display:inline-flex}
 .manager{display:grid;gap:10px;min-width:0;color:var(--el-text-color-regular)}
 .manager header,.manager footer,.clips{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .manager strong{font-size:16px;color:var(--el-text-color-primary);margin-right:6px}
@@ -186,6 +201,7 @@ function locate(row:typeof range.value[number],resource?:string,retry=false){
 .line{display:grid;grid-template-columns:22px 96px minmax(90px,1fr) 120px 100px 68px;align-items:center;justify-items:start;gap:8px;padding:6px 12px;border-bottom:1px solid var(--el-border-color-lighter)}
 .heading{background:var(--el-fill-color-light);border-radius:6px;padding-block:0}
 .clips{gap:8px}
+.clips .video-timer{width:62px;height:62px;align-self:flex-start}
 .clip{display:grid;position:relative;justify-items:center;gap:3px}
 .thumb{border:0;border-radius:6px;overflow:hidden;width:62px;height:62px;cursor:pointer;padding:0;background:var(--el-fill-color)}
 .thumb.current,.thumb:hover{outline:2px solid var(--el-color-primary);outline-offset:-2px}
