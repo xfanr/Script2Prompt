@@ -1,6 +1,6 @@
 <template>
   <div class="image-parameters">
-    <el-form-item label="图片模型">
+    <el-form-item v-if="!hideModel" label="图片模型">
       <el-select v-model="options.model" placeholder="选择图片模型">
         <el-option v-for="m in available" :key="m.model" :value="m.model" :label="m.displayName"/>
       </el-select>
@@ -22,7 +22,7 @@ import {computed,watch,watchEffect} from 'vue'
 import {choices,specFor,useCanvas,report} from '../canvas'
 import type {ImageOptions} from '../canvasProject'
 import CanvasRatio from './CanvasRatio.vue'
-const props=defineProps<{options:ImageOptions; mode:string}>()
+const props=defineProps<{options:ImageOptions; mode:string;hideModel?:boolean}>()
 const labels:Record<string,string>={auto:'自动',opaque:'不透明',transparent:'透明'}
 const {account,imageModels,loadImageModels}=useCanvas()
 watch(account,value=>{if(value)void loadImageModels().catch(report)},{immediate:true})

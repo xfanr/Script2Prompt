@@ -5,7 +5,7 @@
         {{ job.failure==='待查询生成结果' ? '待查询' : job.error.includes('积分不足') ? '积分不足' : job.summary ?? (job.failure==='提交前中断' ? job.error : job.failure) }}
       </span>
     </el-tooltip>
-    <span v-if="config && connected" class="parameters" :inert="!!job?.stage && job.stage!==3">
+    <span v-if="config && connected" class="generation-params" :inert="!!job?.stage && job.stage!==3">
       <el-dropdown trigger="click" :max-height="300" @command="value=>change('model',value)">
         <button class="param" aria-label="视频模型">
           {{ modelLabel }}
@@ -53,11 +53,11 @@
         </div>
       </el-popover>
     </span>
-    <el-button-group class="generation-actions">
+    <el-button-group class="generation-actions" :aria-busy="job?.stage===4">
       <slot/>
       <el-button class="canvas-action" round :icon="JimengIcon"
         :disabled="job?.stage!==3" :title="hint" :aria-label="hint" @click="gen.submit(shot)">
-        <template v-if="credits!=null">{{ credits }}</template>
+        {{ job?.stage===4 ? '提交中' : credits ?? '—' }}
       </el-button>
     </el-button-group>
   </div>
@@ -77,7 +77,7 @@ const gen=useGeneration()
 const job=computed(()=>gen.progress[props.id])
 const record=computed(()=>config.value?.videos?.[props.id])
 const credits=computed(()=>job.value?.prepared?.quote.credits)
-const hint=computed(()=>job.value?.stage===3 ? '消耗 '+credits.value+' 积分生成视频' : job.value?.stage ? '请等待当前操作完成' : '请先在视频栏获取报价')
+const hint=computed(()=>job.value?.stage===4 ? '提交中' : job.value?.stage===3 ? '消耗 '+credits.value+' 积分生成视频' : job.value?.stage ? '请等待当前操作完成' : '请先在视频栏获取报价')
 watch(()=>job.value?.stage===3 && !gen.valid(props.shot,props.id,job.value.prepared!),invalid=>{
   if(invalid)delete gen.progress[props.id]
 },{immediate:true})
@@ -118,18 +118,11 @@ watch([connected,listedNode,canvas.refreshEpoch],([ok,id])=>{
 },{immediate:true})
 </script>
 <style scoped>
-.generation,.parameters,.param{display:flex;align-items:center;min-width:0}
+.generation{display:flex;align-items:center;min-width:0}
 .generation{gap:10px;justify-content:flex-end;height:32px;margin-top:12px;font-weight:400;font-size:var(--el-font-size-base)}
-.parameters{color:var(--el-text-color-regular)}
-.parameters :deep(.el-dropdown){font:inherit;color:inherit}
-.param{border:none;background:none;font:inherit;color:var(--el-text-color-regular);gap:4px;padding:0 12px;line-height:18px;cursor:pointer;white-space:nowrap}
-.param:hover{color:var(--el-text-color-primary)}
 .stage{color:var(--el-color-danger);margin-left:calc(var(--output-width) / .9 + 42px);font-size:14px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;margin-right:auto}
 @media (max-width:760px){.stage{margin-left:0}}
 .stage.pending{color:var(--el-color-warning)}
-.canvas-action{width:96px;padding-inline:10px;flex:none}
-.settings{padding:0;gap:0}
-.settings span{display:flex;align-items:center;gap:4px;padding:0 12px;border-left:1px solid var(--el-border-color)}
 .generation-settings{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;color:var(--el-text-color-regular)}
 .generation-settings > span{margin-top:6px}
 .generation-settings :deep(.el-segmented__item-label){overflow:visible}

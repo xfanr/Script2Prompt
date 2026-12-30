@@ -10,8 +10,8 @@ export function useAppState(initialState: AppState, repository: LocalRepository)
   let applying = false
   let lastSignature = signature()
   let saving: Promise<boolean> | null = null
-  let shotSaveTimer: number | undefined
-  let shotSaveStartedAt = 0
+  let inputSaveTimer: number | undefined
+  let inputSaveStartedAt = 0
 
   function signature() {
     const { lastSavedAt, ...data } = toRaw(state)
@@ -20,7 +20,7 @@ export function useAppState(initialState: AppState, repository: LocalRepository)
 
   async function drainSaves() {
     try {
-      while (shotSaveTimer === undefined) {
+      while (inputSaveTimer === undefined) {
         const nextSignature = signature()
         if (nextSignature === lastSignature && !saveError.value) break
         state.lastSavedAt = await repository.save(toRaw(state))
@@ -38,23 +38,23 @@ export function useAppState(initialState: AppState, repository: LocalRepository)
   }
 
   function saveNow(): Promise<boolean> {
-    if (shotSaveTimer !== undefined) {
-      window.clearTimeout(shotSaveTimer)
-      shotSaveTimer = undefined
+    if (inputSaveTimer !== undefined) {
+      window.clearTimeout(inputSaveTimer)
+      inputSaveTimer = undefined
       saveWatcher.resume()
     }
     if (!saving) saving = drainSaves().finally(() => { saving = null })
     return saving
   }
 
-  function deferShotSave() {
+  function deferInputSave() {
     const now = performance.now()
-    if (shotSaveTimer === undefined) {
-      shotSaveStartedAt = now
+    if (inputSaveTimer === undefined) {
+      inputSaveStartedAt = now
       saveWatcher.pause()
     }
-    window.clearTimeout(shotSaveTimer)
-    shotSaveTimer = window.setTimeout(() => { void saveNow() }, Math.min(450, Math.max(0, 5000 - (now - shotSaveStartedAt))))
+    window.clearTimeout(inputSaveTimer)
+    inputSaveTimer = window.setTimeout(() => { void saveNow() }, Math.min(450, Math.max(0, 5000 - (now - inputSaveStartedAt))))
   }
 
   async function replaceState(next: AppState, syncUpdate?: { identity: string; update: (target: SyncTarget) => void }) {
@@ -83,13 +83,13 @@ export function useAppState(initialState: AppState, repository: LocalRepository)
   )
 
   function saveChanges() {
-    if (shotSaveTimer === undefined && !applying && !isReplacing.value) void saveNow()
+    if (inputSaveTimer === undefined && !applying && !isReplacing.value) void saveNow()
   }
   watch(() => [state.activeEpisodeId, state.singleExpandedShotId, state.shotViewMode], saveChanges)
   const saveWatcher = watch(() => [state.version, state.globalConfig, state.pointInvoices, state.episodeGroups, state.episodes], saveChanges, { deep: true })
 
   function beforeUnload(event: BeforeUnloadEvent) {
-    if (shotSaveTimer !== undefined || saving || isReplacing.value || signature() !== lastSignature) {
+    if (inputSaveTimer !== undefined || saving || isReplacing.value || signature() !== lastSignature) {
       event.preventDefault()
       event.returnValue = ''
       if (window.s2pDesktop && !isReplacing.value) {
@@ -98,17 +98,17 @@ export function useAppState(initialState: AppState, repository: LocalRepository)
     }
   }
   function saveWhenHidden() {
-    if (document.hidden && shotSaveTimer !== undefined) void saveNow()
+    if (document.hidden && inputSaveTimer !== undefined) void saveNow()
   }
   onMounted(() => {
     window.addEventListener('beforeunload', beforeUnload)
     document.addEventListener('visibilitychange', saveWhenHidden)
   })
-  onBeforeUnmount(() => { if (shotSaveTimer !== undefined) void saveNow() })
+  onBeforeUnmount(() => { if (inputSaveTimer !== undefined) void saveNow() })
   onUnmounted(() => {
     window.removeEventListener('beforeunload', beforeUnload)
     document.removeEventListener('visibilitychange', saveWhenHidden)
   })
 
-  return { state, activeEpisode, saveError, saveNow, deferShotSave, replaceState, isReplacing }
+  return { state, activeEpisode, saveError, saveNow, deferInputSave, replaceState, isReplacing }
 }

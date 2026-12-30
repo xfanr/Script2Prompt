@@ -139,10 +139,10 @@ export async function runIndexedDBTests() {
     const { controller, writes, stop } = savingFixture()
     try {
       const shot = controller.state.episodes[0].shots[0]
-      controller.deferShotSave()
+      controller.deferInputSave()
       shot.content[0] = '第一行'
       await settle()
-      controller.deferShotSave()
+      controller.deferInputSave()
       shot.content[0] += '，再加一句。'
       await settle()
       assert(writes.length === 0, 'typing immediately triggered a whole-state save')
@@ -162,7 +162,7 @@ export async function runIndexedDBTests() {
   await test('An explicit save flushes pending shot edits without waiting for the typing timer', async () => {
     const { controller, writes, stop } = savingFixture()
     try {
-      controller.deferShotSave()
+      controller.deferInputSave()
       controller.state.episodes[0].shots[0].content[0] = '手动保存前的修改'
       const saved = controller.saveNow()
       assert(writes.length === 1 && writes[0].snapshot.episodes[0].shots[0].content[0] === '手动保存前的修改', 'explicit save skipped the queued edit')

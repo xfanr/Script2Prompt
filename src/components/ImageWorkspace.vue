@@ -66,14 +66,34 @@
         </el-scrollbar>
         <el-button v-if="draft.refs.length" link @click="remove([...draft.refs])">清空素材</el-button>
       </div>
-      <div :inert="!!stage"><ImagePrompt ref="editor" :draft="draft" :urls="urls" @choose="choose(true)"/></div>
+      <div :inert="!!stage" @input.capture="emit('editPrompt')"><ImagePrompt ref="editor" :draft="draft" :urls="urls" @choose="choose(true)"/></div>
       <footer class="canvas-row">
-        <el-popover placement="top-start" :width="466" trigger="click" persistent>
-          <template #reference>
-            <el-button text :disabled="!!stage" aria-label="图片生成参数">{{modelName(draft.settings.model)}}　│　{{summary(draft.settings)}}</el-button>
-          </template>
-          <el-form label-position="top"><ImageParameters :mode="mode" :options="draft.settings"/></el-form>
-        </el-popover>
+        <div class="generation-params" :inert="!!stage">
+          <el-dropdown trigger="click" placement="top-start" :max-height="300" @command="value=>draft.settings.model=value">
+            <button type="button" class="param" aria-label="图片模型">{{modelName(draft.settings.model)}}</button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-for="m in available" :key="m.model" :command="m.model" :class="{'is-active':draft.settings.model===m.model}">
+                  {{m.displayName}}
+                  <UiEmoji v-if="(c.imageDefaults??defaultImageOptions).model===m.model" emoji="💡" label="跟随项目" />
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <el-popover placement="top-start" :width="466" trigger="click" persistent>
+            <template #reference>
+              <button type="button" class="param settings" aria-label="图片生成参数">
+                <span>{{draft.settings.count}} 张</span>
+                <span v-if="draft.settings.resolution">{{draft.settings.resolution.toUpperCase()}}</span>
+                <span v-if="draft.settings.ratio">
+                  <svg v-if="draft.settings.ratio.includes(':')" width="18" height="18" viewBox="0 0 24 24"><rect v-bind="ratioBox(draft.settings.ratio)" fill="none" stroke="currentColor" stroke-width="1.6" rx="2"/></svg>
+                  {{draft.settings.ratio}}
+                </span>
+              </button>
+            </template>
+            <el-form label-position="top"><ImageParameters hide-model :mode="mode" :options="draft.settings"/></el-form>
+          </el-popover>
+        </div>
         <el-dropdown trigger="click" placement="top-start" :max-height="320" :disabled="!!stage" @command="applyPreset">
           <el-button text :disabled="!!stage">图片预设<el-icon><ArrowDown/></el-icon></el-button>
           <template #dropdown>
@@ -83,11 +103,11 @@
             </el-dropdown-menu>
           </template>
         </el-dropdown>
-        <el-text type="info" class="progress">{{stage}}</el-text>
-        <el-button-group class="generation-actions">
-          <el-button round :icon="draft.nodeId?ReplaceFileIcon:AddIcon" :loading="!!stage && stage!=='提交中'" :disabled="!!stage" aria-label="创建或更新并报价" title="创建或更新并报价" @click="prepare"/>
-          <el-button round class="canvas-action" :icon="JimengIcon" :disabled="!prepared || !!stage" :loading="stage==='提交中'"
-            :title="prepared?'确认消耗 '+prepared.quote.credits+' 积分生成':'请先获取报价'" @click="submit">{{prepared?.quote.credits??'—'}}</el-button>
+        <el-text type="info" class="progress">{{stage==='提交中'?'':stage}}</el-text>
+        <el-button-group class="generation-actions" :aria-busy="stage==='提交中'">
+          <el-button circle :icon="draft.nodeId?ReplaceFileIcon:AddIcon" :loading="!!stage && stage!=='提交中'" :disabled="!!stage" aria-label="创建或更新并报价" title="创建或更新并报价" @click="prepare"/>
+          <el-button round class="canvas-action" :icon="JimengIcon" :disabled="!prepared || !!stage"
+            :title="stage==='提交中'?'提交中':prepared?'确认消耗 '+prepared.quote.credits+' 积分生成':'请先获取报价'" @click="submit">{{stage==='提交中'?'提交中':prepared?.quote.credits??'—'}}</el-button>
         </el-button-group>
       </footer>
     </section>
@@ -112,9 +132,10 @@ import {computed,reactive,ref,nextTick,watch,onMounted} from 'vue'
 import {VueDraggable} from 'vue-draggable-plus'
 import type {ImagePreset} from '../types'
 import {ArrowDown,AddIcon,CloseIcon,Search,FolderConversion,WriteIcon,MoreOneIcon,JimengIcon,ReplaceFileIcon} from '../icons'
-import {useCanvas,desktop,invoke,specFor,report,image,basename,type Material,type LocalFile,type CanvasProject} from '../canvas'
+import {useCanvas,desktop,invoke,specFor,ratioBox,report,image,basename,type Material,type LocalFile,type CanvasProject} from '../canvas'
 import {defaultImageOptions,type ImageBatch,type ImageOptions,type ImageRef,type ImageDraft} from '../canvasProject'
 import {notify,notifyAction,notifyUndo} from '../notification'
+import UiEmoji from './UiEmoji.vue'
 import ImagePrompt from './ImagePrompt.vue'
 import ImageParameters from './ImageParameters.vue'
 import ImageResult from './ImageResult.vue'
@@ -122,14 +143,15 @@ import VideoTimer from './VideoTimer.vue'
 type Result=ImageBatch['results'][number]
 type Quote={credits:number;draft:number;subject:unknown}
 const props=defineProps<{presets:ImagePreset[];config:CanvasProject;targets:{label:string;names:string[]}[];save:()=>Promise<boolean>;wait:(c:CanvasProject,b:ImageBatch)=>Promise<void>;active:boolean}>()
-const emit=defineEmits<{create:[kind:'characters'|'scenes',done:(name:string)=>void]}>()
+const emit=defineEmits<{editPrompt:[];create:[kind:'characters'|'scenes',done:(name:string)=>void]}>()
 const canvas=useCanvas()
 const {imageModels,connected,prefs}=canvas
 const c=props.config
 c.imageDraft??={prompt:'',refs:[],settings:{...c.imageDefaults??defaultImageOptions}}
 const draft=computed(()=>c.imageDraft!)
 const mode=computed(()=>draft.value.refs.length?'i2i':'t2i')
-const model=computed(()=>imageModels.value.find(m=>m.model===draft.value.settings.model))
+const available=computed(()=>imageModels.value.filter(m=>specFor(m,mode.value)))
+const model=computed(()=>available.value.find(m=>m.model===draft.value.settings.model))
 const modelName=(id:string)=>imageModels.value.find(m=>m.model===id)?.displayName??id
 const summary=(s:ImageOptions)=>[s.ratio,s.resolution,s.count+' 张'].filter(Boolean).join('  ·  ')
 const spec=computed(()=>specFor(model.value,mode.value))
@@ -381,5 +403,6 @@ article+article{border-top:1px solid var(--el-border-color-lighter)}
 .ref-tile .el-button{position:absolute;right:1px;top:1px;opacity:0;width:19px;height:19px}
 .ref-tile:is(:hover,:focus-within) .el-button{opacity:1}
 .progress{margin-left:auto}
-.canvas-action{min-width:84px}
+footer.canvas-row{flex-wrap:wrap;justify-content:flex-start}
+footer .generation-params{flex-wrap:wrap}
 </style>

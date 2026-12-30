@@ -18,14 +18,10 @@ export function useActionFeedback() {
     else notify.error('复制失败，请重试')
   }
 
-  function copyReference(name: string, key: string) {
-    return copyWithFeedback(name.replace(/\.[a-z\d]+$/i, '').replace(/[@.]$/u, '').trim(), key)
-  }
-
   function copyIcon(key: string, icon: Component = CopyDocument) {
     return feedback.value === key ? { icon: Check, class: 'action-success' } : { icon }
   }
 
   onBeforeUnmount(() => window.clearTimeout(timer))
-  return { feedback, flash, copyWithFeedback, copyReference, copyIcon }
+  return { feedback, flash, copyWithFeedback, copyIcon }
 }

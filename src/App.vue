@@ -340,7 +340,7 @@
         </aside>
 
         <ImageWorkspace v-if="imagesOpen && canvas.config.value" :key="studioKey" ref="studio" :presets="state.globalConfig.imagePresets"
-          :config="canvas.config.value" :targets="imageTargets" :wait="waitImage" :save="saveNow" :active="imagesOpen" @create="newImageMaterial"/>
+          :config="canvas.config.value" :targets="imageTargets" :wait="waitImage" :save="saveNow" :active="imagesOpen" @create="newImageMaterial" @edit-prompt="deferInputSave"/>
         <main v-if="activeEpisode" v-show="!imagesOpen" class="main-stage">
           <section ref="shotListRef" class="shot-list" @focusin="rememberFocusedShot">
             <ShotRow
@@ -405,7 +405,7 @@
               </div>
 
               <div v-if="isShotMounted(shot.id) && !isShotCollapsed(shot)" class="shot-grid">
-                <section class="shot-cell script-cell">
+                <ShotCell class="script-cell">
                   <div class="cell-title script-title">
                     <div class="script-title-main">
                       <span class="script-title-label">分镜详情</span>
@@ -466,7 +466,7 @@
                       />
                     </div>
                   </div>
-                </section>
+                </ShotCell>
 
                 <section class="shot-cell config-cell">
                   <div class="config-group character-config-group">
@@ -493,45 +493,49 @@
                         </CharacterAddMenu>
                       </div>
                     </div>
-                    <div v-for="{scene,thumb} in shotDisplay(shot).sceneRows.value" :key="scene.id" class="config-line scene-line">
+                    <div v-for="{scene,thumb,position} in shotDisplay(shot).sceneRows.value" :key="scene.id" class="config-line scene-line">
                       <div class="shot-material-control scene-selection-controls scene-reference-controls">
                         <CanvasThumb v-if="thumb" :item="thumb" label="场景图片" compact><UiEmoji emoji="🧭" /></CanvasThumb>
                         <span v-else class="shot-reference-emoji"><UiEmoji emoji="🧭" /></span>
                         <div class="material-labels">
-                          <span class="shot-reference-name scene-name-control" :title="scene.name || '选择场景'" @dblclick.stop.prevent="(scene.name || shot.usePositionReference) && copySceneReference(shot, scene)">
+                          <span class="shot-reference-name scene-name-control" :title="scene.name ? sceneReferenceName(scene) : '选择场景'" @dblclick.stop.prevent="scene.name && copyWithFeedback(sceneReferenceName(scene), 'scene:' + shot.id + scene.id)">
                             <span class="shot-reference-name-label" :class="{ 'action-success': feedback === 'scene:' + shot.id + scene.id }">{{ scene.name || '选择场景' }}</span>
                           </span>
-                          <el-dropdown :persistent="false" class="material-choice" trigger="click" :max-height="320"
-                            @visible-change="!$event && expandedReferenceShotIds.delete(shot.id)">
-                            <button class="material-choice-label" type="button" :aria-label="`分镜 ${index + 1} 场景号`">
-                              <span>{{ shot.usePositionReference ? formatShotReference(episode, index, state.episodes) : [scene.time, scene.space].filter(value => value !== '无').join('·') }}</span>
-                              <el-icon><ArrowDown /></el-icon>
-                            </button>
-                            <template #dropdown>
-                              <el-dropdown-menu class="shot-reference-menu">
-                                <li class="material-menu-heading el-select-group__title" role="presentation">
-                                  <UiEmoji emoji="🧭" /><span>场景号</span>
-                                  <div class="material-menu-scopes">
-                                    <el-checkbox size="small" :model-value="expandedReferenceShotIds.has(shot.id)"
-                                      :disabled="!shotDisplay(shot).references.value.canToggle" @click.stop
-                                      @update:model-value="$event ? expandedReferenceShotIds.add(shot.id) : expandedReferenceShotIds.delete(shot.id)">邻集</el-checkbox>
-                                  </div>
-                                </li>
-                                <el-dropdown-item v-for="option in shotDisplay(shot).references.value.options" :key="option.id" :divided="option.divided" :aria-current="option.selected" @click="selectShotReference(shot, option.id)">
-                                  <CanvasOptionImage :item="canvasImage(option.name)" />
-                                  <span>{{ option.name }}<span v-if="option.id === shot.id && !option.selected" class="current-shot-arrow">⬅️</span></span>
-                                </el-dropdown-item>
-                              </el-dropdown-menu>
-                            </template>
-                          </el-dropdown>
+                          <div class="material-choice-label">
+                            <span v-if="position" :class="{ 'action-success': feedback === 'position:' + shot.id + scene.id }"
+                              @dblclick.stop.prevent="copyWithFeedback(position, 'position:' + shot.id + scene.id)">{{ position }}</span>
+                            <span v-else>{{ [scene.time, scene.space].filter(value => value !== '无').join('·') }}</span>
+                            <el-dropdown :persistent="false" class="material-choice" trigger="click" :max-height="320"
+                              @visible-change="!$event && expandedReferenceShotIds.delete(shot.id)">
+                              <button class="material-choice-trigger" type="button" :aria-label="`分镜 ${index + 1} 场景号`">
+                                <el-icon><ArrowDown /></el-icon>
+                              </button>
+                              <template #dropdown>
+                                <el-dropdown-menu class="material-choice-menu shot-reference-menu">
+                                  <li class="material-menu-heading el-select-group__title" role="presentation">
+                                    <UiEmoji emoji="🧭" /><span>场景号</span>
+                                    <div class="material-menu-scopes">
+                                      <el-checkbox size="small" :model-value="expandedReferenceShotIds.has(shot.id)"
+                                        :disabled="!shotDisplay(shot).references.value.canToggle" @click.stop
+                                        @update:model-value="$event ? expandedReferenceShotIds.add(shot.id) : expandedReferenceShotIds.delete(shot.id)">邻集</el-checkbox>
+                                    </div>
+                                  </li>
+                                  <el-dropdown-item v-for="option in shotDisplay(shot).references.value.options" :key="option.id" :divided="option.divided" :aria-current="option.selected" @click="selectShotReference(shot, option.id)">
+                                    <CanvasOptionImage :item="canvasImage(option.name)" emoji="🧭" />
+                                    <span>{{ option.name }}<span v-if="option.id === shot.id && !option.selected" class="current-shot-arrow">⬅️</span></span>
+                                  </el-dropdown-item>
+                                </el-dropdown-menu>
+                              </template>
+                            </el-dropdown>
+                          </div>
                         </div>
                         <el-dropdown
                           :persistent="false" class="scene-asset-dropdown" trigger="click" @command="selectShotSceneAsset(episode, scene, $event)">
                           <el-button class="material-toggle" :icon="Switch" aria-label="选择场景" title="选择场景" />
                           <template #dropdown>
-                            <el-dropdown-menu>
+                            <el-dropdown-menu class="material-choice-menu">
                               <el-dropdown-item v-for="item in shotSceneAssetOptions(episode, shot)" :key="sceneAssetKey(item)" :command="item" :aria-current="sceneAssetKey(item) === sceneAssetKey(scene)">
-                                <CanvasOptionImage :item="canvasImage(sceneReferenceName(item))" />
+                                <CanvasOptionImage :item="canvasImage(sceneReferenceName(item))" emoji="🧭" />
                                 <span>{{ sceneAssetLabel(item) }}</span>
                               </el-dropdown-item>
                             </el-dropdown-menu>
@@ -582,25 +586,27 @@
                             <UiEmoji :emoji="appearance.emoji" />
                           </button>
                           <div class="material-labels">
-                            <span class="shot-reference-name character-name-text" :title="character.name" @dblclick.stop.prevent="appearance.referenceName && copyReference(appearance.referenceName, 'role:' + shot.id + character.id)">
+                            <span class="shot-reference-name character-name-text" :title="character.name" @dblclick.stop.prevent="character.name && copyWithFeedback(character.name, 'role:' + shot.id + character.id)">
                               <span class="shot-reference-name-label" :class="{ 'action-success': feedback === 'role:' + shot.id + character.id }">{{ character.name }}</span>
                             </span>
-                            <el-dropdown
-                              :persistent="false" v-if="appearance.outfits.length > 1 && (!character.voiceOnly || appearance.ensemble)" class="material-choice" trigger="click" @command="character.outfitId = $event || null">
-                              <button class="material-choice-label" type="button" :title="appearance.outfitName" :aria-label="`${character.name}服装`">
-                                <span>{{ appearance.outfitName || '待分配' }}</span>
-                                <el-icon><ArrowDown /></el-icon>
-                              </button>
-                              <template #dropdown>
-                                <el-dropdown-menu>
-                                  <el-dropdown-item v-for="outfit in shotOutfitSelection(appearance.outfits, appearance.unitOutfitId, character.outfitId).options" :key="outfit.value" :command="outfit.value" :aria-current="outfit.selected">
-                                    <CanvasOptionImage :item="outfit.label === '待分配' ? undefined : canvasImage(canvasOutfit(character.name, outfit.label))" />
-                                    <span>{{ outfit.label }}<UiEmoji v-if="outfit.value === ''" class="follow-unit" emoji="💡" label="跟随单元" /></span>
-                                  </el-dropdown-item>
-                                </el-dropdown-menu>
-                              </template>
-                            </el-dropdown>
-                            <span v-else class="material-choice-label" :title="appearance.outfitName">{{ appearance.outfitName }}</span>
+                            <div v-if="!character.voiceOnly || appearance.ensemble" class="material-choice-label">
+                              <span :title="appearance.outfitName" :class="{ 'action-success': feedback === 'outfit:' + shot.id + character.id }"
+                                @dblclick.stop.prevent="appearance.referenceName && copyWithFeedback(appearance.referenceName, 'outfit:' + shot.id + character.id)">{{ appearance.outfitName || (appearance.outfits.length > 1 ? '待分配' : '') }}</span>
+                              <el-dropdown
+                                :persistent="false" v-if="appearance.outfits.length > 1" :max-height="320" class="material-choice" trigger="click" @command="character.outfitId = $event || null">
+                                <button class="material-choice-trigger" type="button" :title="appearance.outfitName" :aria-label="`${character.name}服装`">
+                                  <el-icon><ArrowDown /></el-icon>
+                                </button>
+                                <template #dropdown>
+                                  <el-dropdown-menu class="material-choice-menu">
+                                    <el-dropdown-item v-for="outfit in shotOutfitSelection(appearance.outfits, appearance.unitOutfitId, character.outfitId).options" :key="outfit.value" :command="outfit.value" :aria-current="outfit.selected">
+                                      <CanvasOptionImage :emoji="appearance.emoji" :item="outfit.label === '待分配' ? undefined : canvasImage(canvasOutfit(character.name, outfit.label))" />
+                                      <span>{{ outfit.label }}<UiEmoji v-if="outfit.value === ''" class="follow-unit" emoji="💡" label="跟随单元" /></span>
+                                    </el-dropdown-item>
+                                  </el-dropdown-menu>
+                                </template>
+                              </el-dropdown>
+                            </div>
                           </div>
                           <el-button
                             class="material-toggle"
@@ -646,13 +652,13 @@
                       </div>
                     </VueDraggable>
                     </el-scrollbar>
-                    <ShotPropList v-if="shotDisplay(shot).propReferences.value.length" :key="activeShotVersion(shot).id"
-                      :references="shotDisplay(shot).propReferences.value"
+                    <ShotPropList :key="activeShotVersion(shot).id"
+                      :references="shotDisplay(shot).propReferences"
                       @reveal="(from, to) => shotEditorRefs.get(shot.id)?.revealReference(from, to)" />
                   </div>
                 </section>
 
-                <section class="shot-cell preview-cell">
+                <ShotCell class="preview-cell">
                   <VideoHistory v-if="desktop && videoVisible(shot)" :key="activeShotVersion(shot).id"
                     :id="activeShotVersion(shot).id" :shot="shot" />
                   <template v-else>
@@ -689,7 +695,7 @@
                   <VideoRail v-if="desktop" :ref="el=>setGenerator(shot.id,el)" :key="'rail:'+activeShotVersion(shot).id"
                     :id="activeShotVersion(shot).id" :shot="shot" />
                   <VideoSwitch v-if="desktop" :id="activeShotVersion(shot).id" />
-                </section>
+                </ShotCell>
               </div>
               <GenerateShot v-if="desktop && isShotMounted(shot.id) && !isShotCollapsed(shot)" :key="activeShotVersion(shot).id"
                 :shot="shot" :id="activeShotVersion(shot).id">
@@ -1238,6 +1244,7 @@ import { ProjectFolder, ProjectFolderFilled, ArchiveFolder, HistoryFolder, Histo
 import { normalizeAppState, normalizePromptReview } from './stateNormalization'
 import { reconcileProjects, type ProjectChoice, type ProjectCopy } from './projectMerge'
 import ShotRow from './components/ShotRow.vue'
+import ShotCell from './components/ShotCell.vue'
 import MaterialCard from './components/MaterialCard.vue'
 import ShotStatusInput from './components/ShotStatusInput.vue'
 import ShotOverwriteMenu from './components/ShotOverwriteMenu.vue'
@@ -1343,7 +1350,7 @@ const props = defineProps<{
   repository: LocalRepository
 }>()
 
-const { state, activeEpisode, saveError, saveNow, deferShotSave, replaceState, isReplacing } = useAppState(props.initialState, props.repository)
+const { state, activeEpisode, saveError, saveNow, deferInputSave, replaceState, isReplacing } = useAppState(props.initialState, props.repository)
 const workspaceSidebarTab = ref<'materials' | 'original-script'>('materials')
 const materialLibraryTypes = [
   { id: 'scenes', title: '场景', emoji: '🧭' },
@@ -1623,7 +1630,7 @@ const historyToday = ref(new Date())
 let historyDateTimer: number | undefined
 const reviewRateTexts = ['拉完了', 'NPC', '人上人', '顶级', '夯']
 const reviewNoteCascaderProps = { expandTrigger: 'hover' as const }
-const { feedback, flash, copyWithFeedback, copyReference, copyIcon } = useActionFeedback()
+const { feedback, flash, copyWithFeedback, copyIcon } = useActionFeedback()
 
 type MaterialReferences = { names: string[]; voiceIds: string[] }
 const shotMaterialReferences = new WeakMap<Shot, ComputedRef<MaterialReferences>>()
@@ -3893,9 +3900,9 @@ function createShotDisplay(shot: Shot) {
   const timing = computed(() => outputShotTiming(shot, view.value, translations.value))
   const sceneRows = computed(() => shot.scenes.map(scene => {
     const ep = episodeForShot(shot)
-    const position = desktop && shot.usePositionReference ? formatShotReference(ep,shotIndex(shot),state.episodes) : undefined
+    const position = shot.usePositionReference ? formatShotReference(ep,shotIndex(shot),state.episodes) : undefined
     const name = position || sceneReferenceName(scene)
-    return {scene, thumb:desktop && name ? sceneThumb(name,sceneAssetKey(scene),ep,position) : undefined}
+    return {scene, position, thumb:desktop && name ? sceneThumb(name,sceneAssetKey(scene),ep,position) : undefined}
   }))
   const characterRows = computed(() => shot.characters.map(character => {
     const appearance = characterAppearanceInfo(character, shot)
@@ -3925,7 +3932,7 @@ function createShotDisplay(shot: Shot) {
       const name = formatPromptReferenceName(prepareManualReferenceName(label, text.slice(0, from)))
       if (names.has(name)) return []
       names.add(name)
-      return [{...ref,thumb:desktop && /\.(png|jpe?g)$/i.test(name) ? canvasImage(basename(name)) : undefined}]
+      return [{...ref,name,thumb:desktop && /\.(png|jpe?g)$/i.test(name) ? canvasImage(basename(name)) : undefined}]
     })
   })
   return {
@@ -4023,7 +4030,7 @@ function requestShotDeletion(shot: Shot, versionId = '') {
 }
 
 function updateShotContent(shot: Shot, document: ShotDocument) {
-  deferShotSave()
+  deferInputSave()
   if (translations.value) {
     const used = new Set<string>()
     for (const node of dialogueNodes(document)) {
@@ -4593,11 +4600,6 @@ function handleShotNumberShortcut(event: KeyboardEvent) {
 function shotCopyLabel(shot: Shot) {
   const location = shotLocations.value.get(shot.id)
   return location ? formatShotNumber(location.episode, location.index) + shotDetailSuffix(shot) : '当前'
-}
-
-function copySceneReference(shot: Shot, scene: SceneConfig) {
-  const reference = shot.usePositionReference ? formatShotReference(episodeForShot(shot), shotIndex(shot), state.episodes) : sceneReferenceName(scene)
-  return copyReference(reference, 'scene:' + shot.id + scene.id)
 }
 
 async function copyPrompt(shot: Shot) {

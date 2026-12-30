@@ -4,6 +4,9 @@ export async function testImages(page){
  await toggle.click()
  const studio=page.locator('.image-studio')
  const edit=studio.locator('.image-prompt')
+ await studio.getByRole('button',{name:'图片模型'}).click()
+ await page.locator('.el-dropdown-menu:visible').getByText('Seedream 5.5').click()
+ assert.equal(await studio.locator('.generation-params .settings svg').count(),1)
  await studio.getByRole('button',{name:'图片生成参数'}).click()
  await page.locator('.el-popover:visible .image-parameters').getByText('2K',{exact:true}).click()
  const counts=page.locator('.el-popover:visible .image-parameters [aria-label="生成数量"] .el-segmented__item')
@@ -60,7 +63,7 @@ export async function testImages(page){
  const edited=await page.evaluate(()=>window.imageRequest)
  assert.equal(edited.nodeId,'imgNode')
  assert.ok(edited.settings.prompt.includes('\nabc'),edited.settings.prompt)
- await pay.click()
+ await testSubmit(page,pay)
  await studio.locator('.image-result').nth(1).waitFor()
  await studio.locator('.image-result').last().hover()
  await studio.getByTitle('下载原图').last().click()
@@ -89,4 +92,24 @@ export async function testImages(page){
  assert.ok(next.settings.prompt.includes('小明'))
  await toggle.click()
  console.log('Image studio OK')
+}
+export async function testSubmit(page,button){
+ const group=button.locator('..')
+ const width=(await group.boundingBox()).width
+ await button.hover()
+ assert.equal(await button.evaluate(el=>getComputedStyle(el).color),'rgb(255, 255, 255)')
+ await page.evaluate(()=>window.holdSubmit=true)
+ await button.click()
+ await page.waitForFunction(()=>!!window.releaseSubmit)
+ await button.getByText('提交中').waitFor()
+ assert.ok(await button.isDisabled())
+ assert.equal((await group.boundingBox()).width,width)
+ assert.equal(await group.evaluate(el=>getComputedStyle(el,'::before').animationName),'generation-sheen')
+ await button.hover()
+ await button.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)))
+ assert.deepEqual(await button.evaluate(el=>[getComputedStyle(el).backgroundColor,getComputedStyle(el).color]),
+   ['rgba(0, 0, 0, 0)','rgb(255, 255, 255)'])
+ await page.evaluate(()=>{window.releaseSubmit();delete window.releaseSubmit;delete window.holdSubmit})
+ await button.getByText('提交中').waitFor({state:'hidden'})
+ assert.equal(await group.evaluate(el=>getComputedStyle(el,'::before').animationName),'none')
 }
