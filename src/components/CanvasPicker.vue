@@ -2,13 +2,13 @@
   <el-popconfirm v-if="conflict" virtual-triggering :reference-el="conflict.anchor" :trigger="[]" :visible="true"
     :title="conflict.title" confirm-button-text="覆盖" cancel-button-text="跳过" placement="bottom"
     @confirm="conflict.resolve(true)" @cancel="conflict.resolve(false)" @update:visible="!$event && conflict.resolve(false)" />
-  <el-dialog :model-value="!!missing" title="缺少素材" class="app-modal" width="620px" align-center append-to-body @close="missing=undefined">
+  <el-dialog :model-value="!!missing" title="缺少素材" class="app-modal" width="620px" align-center append-to-body @update:model-value="!$event && clearMissing()">
     <div v-for="item in missing?.items" :key="key(item)" class="canvas-row missing-material">
       <span>{{ item.name }} · {{ item.type==='audio'?'音频':'图片' }}</span>
       <CanvasSources :item="item" />
       <el-button type="primary" link @click="picker=item">{{ unavailable(item)?'关联素材':'更换素材' }}</el-button>
     </div>
-    <template #footer><el-button type="primary" :loading="busy" @click="missing?.retry()">重试</el-button></template>
+    <template #footer><el-button type="primary" @click="missing?.retry()">重试</el-button></template>
   </el-dialog>
   <el-dialog :model-value="!!picker" :title="picker?.reference?'添加参考图':'关联素材 · '+picker?.name" class="app-modal" width="620px" align-center append-to-body @open="search=''" @close="picker=undefined">
     <template v-if="picker">
@@ -37,7 +37,7 @@ import { ref, computed,watch } from 'vue'
 import { key, invoke, report, useCanvas, type LocalFile } from '../canvas'
 import CanvasSources from './CanvasSources.vue'
 import { Search } from '../icons'
-const {conflict,picker,missing,bind,bindCloud,unavailable,nodes,candidates,busy,config}=useCanvas()
+const {conflict,picker,missing,bind,bindCloud,unavailable,nodes,candidates,clearMissing,config}=useCanvas()
 const search=ref(''),sample=ref('')
 watch(picker,()=>sample.value='')
 const choices=computed(()=>nodes.value.filter(n=>n.status==='success' && n.type===picker.value?.type && n.title.toLowerCase().includes(search.value.toLowerCase())))

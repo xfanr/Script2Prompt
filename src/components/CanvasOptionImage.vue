@@ -3,7 +3,7 @@
     <span class="canvas-thumb option-image" :class="{ 'outfit-preview': emoji !== '🧭' }">
       <span class="canvas-face" :class="{empty: !loading && !url}">
         <el-skeleton-item v-if="loading" variant="image" />
-        <el-image v-else-if="url" :src="url" fit="cover" />
+        <el-image v-else-if="url" :src="url" :fit="fit ?? 'cover'" />
         <UiEmoji v-else :emoji="emoji" />
       </span>
     </span>
@@ -17,7 +17,7 @@ import type { UiEmojiName } from '../uiEmoji'
 import UiEmoji from './UiEmoji.vue'
 import CanvasHover from './CanvasHover.vue'
 
-const props = defineProps<{ item?: Material; emoji: UiEmojiName }>()
+const props = defineProps<{ item?: Material; emoji: UiEmojiName; fit?: 'contain' | 'cover' }>()
 const { preview, previewSource } = useCanvas()
 const url = ref('')
 const loading = ref(false)

@@ -370,9 +370,10 @@ exports.media = async (id, range) => {
 }
 exports.setup = async home => {
   cache = require('./mediaCache.cjs')(path.join(app.getPath('temp'),'s2p-preview'),run)
+  const dispatch = require('./canvasQueue.cjs')(command)
   if (existsSync(settingsPath)) folders = JSON.parse(await fs.readFile(settingsPath,'utf8'))
   ipcMain.handle('dreamina', (event, op, data) => {
     if (event.senderFrame.url !== home) throw Error('无效的工作台来源')
-    return command(op, data)
+    return dispatch(op, data)
   })
 }

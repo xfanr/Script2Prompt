@@ -1,4 +1,4 @@
-import { h, computed, inject, provide, reactive, ref, shallowRef, watch, type ComputedRef, type InjectionKey } from 'vue'
+import { h, computed, inject, provide, reactive, ref, shallowReactive, shallowRef, watch, type ComputedRef, type InjectionKey } from 'vue'
 import { ElMessageBox, ElNotification } from 'element-plus'
 import { restoreLiteralShotReferences } from './shotBlocks'
 import type { CanvasProject } from './canvasProject'
@@ -135,10 +135,20 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
   }
   const prefs = ref(readLocal(''))
   function store() { localStorage.setItem(storageKey(project.value!.id),JSON.stringify(prefs.value)) }
-  const operation = ref<{mode:string; shotId?:string}>()
-  const busy = computed(() => !!operation.value)
+  const operation = ref<{mode:string}>()
+  const preparing = ref(0)
+  const busy = computed(() => !!operation.value || preparing.value > 0)
   const picker = ref<Material>()
-  const missing = shallowRef<{ items: Material[]; retry: () => Promise<void> }>()
+  const blocked = shallowReactive(new Map<string,{items:Material[];retry:()=>Promise<void>}>())
+  const missing = computed(() => {
+    if (!blocked.size) return
+    const jobs = [...blocked.values()]
+    const items = new Map(jobs.flatMap(job=>job.items).map(item=>[key(item),item]))
+    return { items:[...items.values()], async retry() {
+      blocked.clear()
+      await Promise.all(jobs.map(job=>job.retry()))
+    }}
+  })
   const grid = ref(!!desktop && localStorage.getItem('s2p.grid') === 'true')
   watch(grid,v => localStorage.setItem('s2p.grid',String(v)))
   const projectId = computed(() => config.value?.projectId)
@@ -211,13 +221,13 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
     }
     const linked = config.value?.materials
     if (!linked) return
-    for (const k of Object.keys(linked)) {
+    for (const [k,link] of Object.entries(linked)) {
       const manualId = prefs.value.bindings[k]
       const f = manualId ? manual.value.find(f=>f.id===manualId) : candidates.value.get(k)?.[0]
-      if (f && (manualId || linked[k].fileHash)) await hash(f,force)
+      if (f && (manualId || link.fileHash)) await hash(f,force)
     }
   }
-  const show = (nodeId:string, id = projectId.value) => invoke<NodeDetail|undefined>('show',{nodeId,projectId:id})
+  const show = (nodeId:string, id = projectId.value, background=false) => invoke<NodeDetail|undefined>('show',{nodeId,projectId:id,background})
   async function remoteLink(nodeId:string, id=projectId.value) {
     const node = await show(nodeId,id)
     const resource = node?.resources.find(r => r.status === 'success')
@@ -256,6 +266,7 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
     finally { operation.value = undefined }
   }
   watch([() => project.value?.id,projectId], () => {
+    blocked.clear()
     loaded.value = false
     nodes.value = []; local.value = []; manual.value = []
     prefs.value = readLocal(project.value?.id ?? '')
@@ -340,23 +351,38 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
     return !!saved && (!loaded.value || nodes.value.some(n => n.nodeId === saved.nodeId))
   }
   const conflict = shallowRef<{anchor:Element;title:string;resolve:(ok:boolean)=>void}>()
-  let trigger: Element | undefined
-  async function verifyRemote(remote: NodeDetail, saved:VideoLink) {
+  // Keep the read, comparison and write of a shared downstream node together.
+  const locks = new Map<string, Promise<void>>()
+  async function exclusive<T>(id:string, work:()=>Promise<T>) {
+    const previous=locks.get(id)
+    let release!:()=>void
+    const turn=new Promise<void>(resolve=>{release=resolve})
+    locks.set(id,turn)
+    if(previous) await previous
+    try { return await work() }
+    finally {
+      release()
+      if(locks.get(id)===turn)locks.delete(id)
+    }
+  }
+  async function verifyRemote(remote: NodeDetail, saved:VideoLink, trigger?:Element) {
     if (remote.type !== 'video' || remote.generation?.writebackSupported === false) throw Error('该节点无法安全写回')
     if (signature(remote.title,remote.generation)!==saved.signature) {
-      const anchor=trigger?.isConnected ? trigger : document.querySelector('.brand-tools')!
-      const ok=await new Promise<boolean>(resolve=>{
-        conflict.value={anchor,title:'即梦中的「'+remote.title+'」已修改，确认覆盖？',resolve}
+      await exclusive('confirmation',async()=>{
+        const anchor=trigger?.isConnected ? trigger : document.querySelector('.brand-tools')!
+        const ok=await new Promise<boolean>(resolve=>{
+          conflict.value={anchor,title:'即梦中的「'+remote.title+'」已修改，确认覆盖？',resolve}
+        })
+        conflict.value=undefined
+        if (!ok) throw Error('已保留云端修改')
       })
-      conflict.value=undefined
-      if (!ok) throw Error('已保留云端修改')
     }
   }
   async function replace(c:CanvasProject,old:Link,next:Link) {
     const source=await show(old.nodeId,c.projectId)
     if (!source) return
     const linked=Object.values(c.nodes).filter(v=>source.downstreamNodeIds.includes(v.nodeId))
-    for (const saved of linked) {
+    for (const saved of linked) await exclusive(saved.nodeId,async()=>{
       const remote=await show(saved.nodeId,c.projectId)
       if (!remote?.generation) throw Error('无法读取关联视频')
       await verifyRemote(remote,saved)
@@ -368,17 +394,27 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
       const check=await show(saved.nodeId,c.projectId)
       if (!check?.upstreamNodeIds.includes(next.nodeId) || check.upstreamNodeIds.includes(old.nodeId)) throw Error('素材引用更新失败，已保留旧节点')
       saved.signature=signature(remote.title,updated)
-    }
+    })
   }
-  type Uploaded = {nodeId?:string;resourceId:string;mediaType:Media}
-  async function upload(c:CanvasProject,item:Material,resource?:Uploaded) {
+  type Uploaded = {resourceId:string;mediaType:Media}
+  const uploads=new Map<string,Promise<void>>()
+  function upload(c:CanvasProject,item:Material,batch=false) {
+    const id=c.projectId+':'+key(item)
+    const pending=uploads.get(id)
+    if(pending)return pending
+    const task=syncMaterial(c,item,batch).finally(()=>uploads.delete(id))
+    uploads.set(id,task)
+    return task
+  }
+  async function syncMaterial(c:CanvasProject,item:Material,batch:boolean) {
     const f=file(item), k=key(item), old=c.materials[k]
     if (!f) { if (old) return; throw Error('请关联「'+item.name+'」') }
-    const fileHash=resource && hashes[f.id] || await hash(f)
+    const fileHash=hashes[f.id] || await hash(f)
     if (old && (old.fileHash===fileHash || (!old.fileHash && !prefs.value.bindings[k]))) return
-    const params={projectId:c.projectId,title:item.name,id:f.id}
-    const uploaded=resource?.nodeId ? {nodeId:resource.nodeId,resourceId:resource.resourceId}
-      : await invoke<Link>(resource?'attach':'upload',{...params,resource})
+    const params={projectId:c.projectId,title:item.name,id:f.id,batch}
+    const resource=await invoke<Uploaded>('upload',{...params,defer:true})
+    if(config.value!==c || file(item)?.id!==f.id)throw Error('项目或素材已变更，请重试')
+    const uploaded=await invoke<Link>('attach',{...params,resource})
     const next={nodeId:uploaded.nodeId,resourceId:uploaded.resourceId,fileHash}
     if (old && !Object.entries(c.materials).some(([other,l])=>other!==k && l.nodeId===old.nodeId)) await replace(c,old,next)
     c.materials[k]=next
@@ -396,13 +432,15 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
     return signature(plan(shot).title,currentSettings(c,shot))
   }
   type SyncProgress = (done:number,total:number)=>void
-  async function submit(c:CanvasProject,shot:Shot,retry:()=>Promise<void>,progress:SyncProgress,history?:(node:NodeDetail)=>void) {
+  async function submit(c:CanvasProject,shot:Shot,anchor:Element,retry:()=>Promise<void>,progress:SyncProgress,history?:(node:NodeDetail)=>void) {
     const value=plan(shot)
     if (value.missing) throw Error('还有 '+value.missing+' 行译文未填写')
     const refs=references(value.prompt)
     const id=activeShotVersion(shot).id
     const saved=c.nodes[id]
-    const ids=new Set(refs.map(item=>link(item)?.nodeId).filter((v):v is string=>!!v))
+    const originalSignature=saved?.signature
+    const original = new Map(refs.map(item=>[key(item),link(item)]))
+    const ids=new Set([...original.values()].map(l=>l?.nodeId).filter((v):v is string=>!!v))
     if(saved)ids.add(saved.nodeId)
     const [details]=await Promise.all([
       ids.size ? invoke<NodeDetail[]>('details',{projectId:c.projectId,ids:[...ids]}) : [],
@@ -413,6 +451,7 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
     let lookup=!loaded.value
     for(const item of refs){
       const k=key(item),l=c.materials[k]
+      if(l!==original.get(k))continue
       if(!l){
         if(!prefs.value.bindings[k])lookup=true
         continue
@@ -427,93 +466,86 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
     if(config.value!==c || activeShotVersion(shot).id!==id || plan(shot)!==value)throw Error('分镜已切换或修改，请重试')
     const absent=refs.filter(unavailable)
     if (absent.length) {
-      missing.value = { items: absent, retry }
+      blocked.set(id,{items:absent,retry})
       return false
     }
-    missing.value = undefined
+    blocked.delete(id)
     validateVideo(models.value,currentSettings(c,shot),refs)
     const pending=refs.filter(item=>state(item)!=='已关联画布')
     let done=0
     progress(done,pending.length)
-    const fresh=pending.filter(item=>!link(item))
-    const replacements=pending.filter(item=>link(item))
-    for(let i=0;i<fresh.length;i+=2){
-      // Only one upload in a pair may write a node. Attach the other after both files finish.
-      const pair=fresh.slice(i,i+2)
-      const results=await Promise.allSettled(pair.map((item,index)=>invoke<Uploaded>('upload',{
-        projectId:c.projectId,title:item.name,id:file(item)!.id,defer:index===1
-      })))
-      if(config.value!==c)throw Error('项目已切换，请重试')
-      for(const [index,result] of results.entries()){
-        if(result.status==='rejected')continue
-        await upload(c,pair[index],result.value)
-        progress(++done,pending.length)
-      }
-      const failed=results.find(r=>r.status==='rejected')
-      if(failed)throw failed.reason
-    }
-    for(const item of replacements){
+    const results=await Promise.allSettled(pending.map(async item=>{
       await upload(c,item)
       progress(++done,pending.length)
-    }
-    if (config.value!==c || activeShotVersion(shot).id!==id || plan(shot)!==value) throw Error('分镜已切换或修改，请重试')
-    const title=value.title, params=settings(c,value,id)
-    const sig=signature(title,params)
-    const remote=saved && (replacements.length ? await show(saved.nodeId,c.projectId) : byId.get(saved.nodeId))
-    if (remote) {
-      history?.(remote)
-      if (signature(remote.title,remote.generation)===sig) {
-        saved.signature=sig
-        return true
+    }))
+    const failed=results.find(result=>result.status==='rejected')
+    if(failed)throw failed.reason
+    return exclusive(saved?.nodeId ?? id,async()=>{
+      if (config.value!==c || activeShotVersion(shot).id!==id || plan(shot)!==value) throw Error('分镜已切换或修改，请重试')
+      const title=value.title, params=settings(c,value,id)
+      const sig=signature(title,params)
+      const remote=saved && (pending.length || saved.signature!==originalSignature ? await show(saved.nodeId,c.projectId) : byId.get(saved.nodeId))
+      if (remote) {
+        history?.(remote)
+        if (signature(remote.title,remote.generation)===sig) {
+          saved.signature=sig
+          return true
+        }
+        await verifyRemote(remote,saved,anchor)
       }
-      await verifyRemote(remote,saved)
-    }
-    const result=await invoke<NodeDetail>('video',{projectId:c.projectId,nodeId:remote?.nodeId,title,settings:params})
-    c.nodes[id]={nodeId:result.nodeId,signature:sig}
-    nodes.value=[...nodes.value.filter(n=>n.nodeId!==result.nodeId),result]
-    return true
+      const result=await invoke<NodeDetail>('video',{projectId:c.projectId,nodeId:remote?.nodeId,title,settings:params})
+      if(remote) saved.signature=sig
+      else c.nodes[id]={nodeId:result.nodeId,signature:sig}
+      nodes.value=[...nodes.value.filter(n=>n.nodeId!==result.nodeId),result]
+      return true
+    })
   }
   async function syncShot(shot:Shot, anchor:Element, retry:()=>Promise<void>, progress:SyncProgress=()=>{}, history?:(node:NodeDetail)=>void) {
     const c=config.value!
     const id=activeShotVersion(shot).id
-    trigger = anchor
-    operation.value = {mode:hasNode(shot)?'update':'create',shotId:shot.id}
+    preparing.value++
     try {
-      if (!await submit(c,shot,retry,progress,history)) return
+      if (!await submit(c,shot,anchor,retry,progress,history)) return
       return c.nodes[id]
-    } finally { operation.value=undefined; trigger=undefined }
+    } finally { preparing.value-- }
   }
-  async function batch(items: Material[], mode:string) {
-    if (busy.value) return
+  async function batch(items: Material[], mode:string):Promise<void> {
+    if (operation.value) return
     if (!connected.value) { configure(); return }
     const c=config.value!
     operation.value = {mode}
-    let count=0, skipped=0
-    const failed:string[]=[]
+    let count=0, skipped=0, done=0
+    const failed:Material[]=[]
+    const errors:string[]=[]
     const progress=ref('正在检查素材')
     const note=items.length>1 ? ElNotification({message:()=>h('span',progress.value),duration:0,position:'bottom-left',showClose:true,customClass:'app-notification'}) : null
     try {
       await refreshMaterials()
-      for (const [index,item] of items.entries()) {
-        if (config.value!==c) break
-        progress.value='正在处理 '+(index+1)+' / '+items.length
+      if(config.value!==c)return
+      progress.value='正在处理 0 / '+items.length
+      await Promise.all(items.map(async item=>{
         try {
-          if (state(item)==='已关联画布') { skipped++;continue }
+          if (state(item)==='已关联画布') { skipped++;return }
           if (unavailable(item)) throw Error(state(item))
-          await upload(c,item)
+          await upload(c,item,true)
           count++
         } catch(e) {
-          failed.push(item.name+' · '+errorText(e))
-        }
-      }
-      const summary='完成 '+count+' 项，跳过 '+skipped+' 项'
-      if (failed.length>1) await ElMessageBox.alert(failed.join('\n'),summary+'，未完成 '+failed.length+' 项',{customClass:'canvas-errors',confirmButtonText:'知道了'})
-      else if (failed.length) notify.warning(failed[0])
-      else notify.success(items.length===1 ? (count ? '已同步到即梦画布' : '画布节点已是最新') : summary)
-    } catch(e) { report(e) }
-    finally { note?.close(); operation.value=undefined; trigger=undefined }
+          failed.push(item)
+          errors.push(item.name+' · '+errorText(e))
+        } finally { progress.value='正在处理 '+(++done)+' / '+items.length }
+      }))
+    } catch(e) { report(e);return }
+    finally { note?.close(); operation.value=undefined }
+    if(config.value!==c)return
+    const summary='完成 '+count+' 项，跳过 '+skipped+' 项'
+    if(failed.length){
+      const retry=await ElMessageBox.confirm(errors.join('\n'),summary+'，失败 '+failed.length+' 项',{
+        customClass:'canvas-errors',confirmButtonText:'仅重试失败项',cancelButtonText:'关闭',
+      }).then(()=>true,()=>false)
+      if(retry && config.value===c)await batch(failed,mode)
+    } else notify.success(items.length===1 ? (count ? '已同步到即梦画布' : '画布节点已是最新') : summary)
   }
-  const api={imageModels,loadImageModels,upload,project,refreshEpoch,conflict,activeId:computed(()=>project.value?.id),account,version,models,nodes,config,connected,prefs,busy,operation,picker,missing,grid,refreshAccount,refresh,refreshLocal,preview,previewSource,
+  const api={imageModels,loadImageModels,upload,project,refreshEpoch,conflict,activeId:computed(()=>project.value?.id),account,version,models,nodes,config,connected,prefs,busy,operation,picker,missing,clearMissing:()=>blocked.clear(),grid,refreshAccount,refresh,refreshLocal,preview,previewSource,
     hashes,file,link,state,bind,bindCloud,applyFile,rename,hasNode,plan,currentSettings,currentSignature,syncShot,configure,show,open,batch,readLocal,storageKey,candidates,unavailable,store}
   provide(canvasKey,api)
   return api

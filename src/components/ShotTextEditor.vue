@@ -8,14 +8,14 @@
     virtual-triggering
     :placement="sideTimingPanel ? 'right-start' : 'bottom-start'"
     :show-arrow="false"
-    :width="activePrecision ? 352 : activeToken ? 300 : 224"
+    :width="activePrecision ? 352 : presetEditor && insertion ? 224 : 320"
     :append-to="presetEditor ? dialogHost : undefined"
     :popper-class="activePrecision ? 'shot-token-popover shot-timing-popover' : 'shot-token-popover'"
     @show="focusPopover(true)"
   >
     <div ref="popoverContent" role="dialog" :tabindex="activePrecision ? -1 : undefined"
-      :aria-label="activeFirstFrame ? '首帧设置' : activePrecision ? '分镜时长' : insertion ? '插入分镜内容' : '引用内容'"
-      @keydown.esc.stop.prevent="abandonBlock" @focusout="saveReferenceOnFocusOut">
+      :aria-label="activeFirstFrame ? '首帧设置' : activePrecision ? '分镜时长' : pickerTitle"
+      @keydown.esc.stop.prevent="abandonBlock">
       <div v-if="activeFirstFrame" class="shot-reference-editor">
         <div class="shot-reference-entry">
           <strong>首帧</strong>
@@ -43,56 +43,61 @@
           <el-button :icon="ArrowDown" title="下移镜头" aria-label="下移镜头" text type="primary" :disabled="shotIndex >= shotGroups.length - 1" @click="moveCameraShot(1)" />
         </template>
       </ShotLineTimingFields>
-      <div v-else-if="insertion" class="shot-insert-picker"
+      <div v-else class="shot-insert-picker" :class="{ 'prop-picker': !presetEditor || activeToken }"
         @keydown.up.prevent="focusNeighbor($event, -1)" @keydown.down.prevent="focusNeighbor($event, 1)">
-        <template v-if="!presetEditor">
-          <el-input ref="referenceInput" v-model="referenceQuery" class="shot-insert-search" :prefix-icon="Search" clearable
-            placeholder="搜索素材" aria-label="搜索素材" @keydown.enter.stop.prevent="referenceName && insertReference(referenceName)"
-            @keydown.down.stop.prevent="focusNeighbor($event, 1)">
-            <template #suffix>
-              <el-button :icon="AddIcon" text :disabled="!referenceName" aria-label="添加道具" title="添加道具"
-                @click="insertReference(referenceName)" />
-            </template>
-          </el-input>
-          <div v-if="matchingReferences.length" class="shot-token-options shot-insert-scroll" role="group" aria-label="素材">
-            <button v-for="name in matchingReferences" :key="name" type="button" :title="name" @click="insertReference(name)">
-              <UiEmoji emoji="📌" /><span>{{ name }}</span>
-            </button>
+        <template v-if="activeToken || !presetEditor">
+          <div class="prop-picker-heading">
+            <strong>{{ pickerTitle }}</strong>
+            <el-tooltip v-if="!presetsOnly" content="在输出的素材引用前显示道具名" placement="top">
+              <label><el-switch v-model="showReferencePrefix" size="small" aria-label="显示名称"
+                @change="activeToken && applyReference()" />显示名称</label>
+            </el-tooltip>
           </div>
-          <div class="shot-insert-divider" role="separator" />
+          <el-input ref="referenceInput" v-model="referenceQuery" :prefix-icon="Search" clearable
+            :placeholder="activeToken ? '搜索道具' : presetsOnly ? '搜索预设' : '搜索道具、镜头、预设'"
+            aria-label="搜索" @keydown.enter.stop.prevent="confirmQuery" />
+          <div class="prop-results" :key="presetsOnly ? 'presets' : 'props'">
+            <div class="prop-options" role="group" :aria-label="presetsOnly ? '预设片段' : pickerTitle"
+              @keydown.left.prevent="focusNeighbor($event, -1)" @keydown.right.prevent="focusNeighbor($event, 1)">
+              <template v-if="!presetsOnly">
+                <button v-for="{ name, item } in matchingReferences" :key="name" type="button" :title="name"
+                  :aria-pressed="name === activeToken?.tokens[0].label" @click="applyReference(name)">
+                  <CanvasOptionImage v-if="item" :item="item" emoji="📌" fit="contain" />
+                  <span v-else class="prop-placeholder"><UiEmoji emoji="📌" /></span>
+                  <span class="prop-label">{{ name }}</span>
+                  <el-icon v-if="name === activeToken?.tokens[0].label" class="prop-check"><Check /></el-icon>
+                </button>
+                <button v-if="newName" type="button" class="prop-new" :title="newName" @click="applyReference(newName)">
+                  <span class="prop-placeholder"><el-icon><AddIcon /></el-icon></span>
+                  <span class="prop-label">{{ activeToken ? '改用' : '添加' }}「{{ newName }}」</span>
+                </button>
+              </template>
+              <template v-if="insertion && (presetsOnly || query)">
+                <button v-for="preset in matchingPresets" :key="preset.id" type="button" :disabled="!insertion.presetLine"
+                  :title="insertion.presetLine ? preset.title : '请在正文空行插入'" @click="insertPreset(preset)">
+                  <span class="prop-placeholder"><UiEmoji emoji="🎞️" /></span>
+                  <span class="prop-label">{{ preset.title }}</span>
+                </button>
+              </template>
+            </div>
+            <span v-if="presetsOnly && !matchingPresets.length" class="prop-empty">暂无匹配预设</span>
+            <span v-if="!presetsOnly && !matchingReferences.length && !newName && !referenceQuery.trim()" class="prop-empty">输入名称添加道具</span>
+          </div>
         </template>
-        <div class="shot-token-options">
-          <button v-if="insertion.canAddFirstFrame" type="button" @click="insertFirstFrame">
-            <UiEmoji emoji="🎬" /><span>插入首帧</span>
+        <div v-if="insertion" class="shot-insert-actions">
+          <button v-if="!presetEditor" type="button" :disabled="!insertion.canAddFirstFrame" aria-label="插入首帧"
+            :title="insertion.canAddFirstFrame ? '插入首帧' : '请在分镜开头插入首帧'" @click="insertFirstFrame">
+            <UiEmoji emoji="🎬" />首帧
           </button>
-          <button type="button" :disabled="insertion.timeLineStart === null" :title="insertion.timeLineStart === null ? '可在没有镜头块的正文行添加' : undefined"
-            @click="startPrecision"><UiEmoji emoji="⏰" /><span>添加镜头块</span></button>
-        </div>
-        <div v-if="shotPresets.length" class="shot-token-options shot-insert-scroll" role="group" aria-label="预设片段">
-          <button v-for="preset in shotPresets" :key="preset.id" type="button" :disabled="!insertion.presetLine"
-            :title="insertion.presetLine ? preset.title : '请在正文空行插入'" @click="insertPreset(preset)">
-            <UiEmoji emoji="🎞️" /><span>{{ preset.title }}</span>
-          </button>
-        </div>
-      </div>
-      <div v-else-if="activeToken" class="shot-reference-editor">
-        <div class="shot-reference-entry">
-          <label :for="referenceInputId">引用内容</label>
-          <div class="shot-reference-search-row">
-            <el-input :id="referenceInputId" ref="referenceInput" v-model="referenceQuery" class="shot-insert-search" :prefix-icon="Search" clearable
-              placeholder="搜索素材" @input="referenceFilter = $event" @keydown.enter.stop.prevent="saveReference(true)"
-              @keydown.down.prevent="popoverContent?.querySelector<HTMLButtonElement>('.shot-token-options button')?.focus()" />
-            <el-switch v-model="showReferencePrefix" inline-prompt size="default" active-text="显示" inactive-text="隐藏"
-              aria-label="道具前缀" title="在分镜输出的引用前显示素材名称" @mousedown.prevent />
-          </div>
-        </div>
-        <div v-if="matchingReferences.length" class="shot-token-options shot-insert-options" role="group" aria-label="选择素材">
-          <button v-for="name in matchingReferences" :key="name" type="button" :aria-pressed="name === referenceName"
-            @click="referenceQuery = name" @keydown.up.prevent="focusNeighbor($event, -1)" @keydown.down.prevent="focusNeighbor($event, 1)">
-            <UiEmoji emoji="📌" /><span>{{ name }}</span>
+          <button type="button" :disabled="insertion.timeLineStart === null" aria-label="添加镜头块"
+            :title="insertion.timeLineStart === null ? '可在没有镜头块的正文行添加' : '添加镜头块'"
+            @click="startPrecision"><UiEmoji emoji="⏰" />镜头块</button>
+          <button v-if="!presetEditor" type="button" :aria-pressed="presetsOnly" :disabled="!insertion.presetLine"
+            :title="!shotPresets.length ? '暂无预设' : !insertion.presetLine ? '请在正文空行插入' : '预设'"
+            @click="presetsOnly = !presetsOnly; referenceQuery = ''; referenceInput?.focus()">
+            <UiEmoji emoji="🎞️" />预设
           </button>
         </div>
-        <ShotBlockActions remove-label="断开" show-abandon @abandon="abandonBlock" @remove="detachToken" />
       </div>
     </div>
   </el-popover>
@@ -113,12 +118,12 @@ const setDocument = StateEffect.define<ShotDocument>()
 
 <script setup lang="ts">
 import { useActionFeedback } from '../useActionFeedback'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watchEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watchEffect } from 'vue'
 import type { InputInstance } from 'element-plus'
 import { EditorState, Prec, StateField, Transaction } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, drawSelection, keymap, placeholder, type DecorationSet } from '@codemirror/view'
 import { defaultKeymap, history, historyField, historyKeymap, invertedEffects, isolateHistory, redoDepth, undo, undoDepth } from '@codemirror/commands'
-import { AddIcon, ArrowDown, ArrowUp, Search } from '../icons'
+import { AddIcon, ArrowDown, ArrowUp, Check, Search } from '../icons'
 import { editContent, fromRows, rowsOf, selectedContent, setDialogueNotes } from '../shotEditing'
 import { notify } from '../notification'
 import { createId as newLineId } from '../defaults'
@@ -131,6 +136,8 @@ import { shotTextTokens, type ShotTextCharacter, type ShotTextToken } from '../s
 import { type ResolvedTimingSegment } from '../timing'
 import { DIALOGUE_SPEECH_RATES, SHOT_CAMERA_GROUPS, type CharacterAsset, type ShotCameraPreset, type ShotCameraSettings, type ShotPreset } from '../types'
 import { uiEmojiSources } from '../uiEmoji'
+import { desktop, image as canvasImage, basename } from '../canvas'
+import CanvasOptionImage from './CanvasOptionImage.vue'
 import UiEmoji from './UiEmoji.vue'
 import ShotLineTimingFields from './ShotLineTimingFields.vue'
 
@@ -156,9 +163,8 @@ const host = ref<HTMLElement>()
 const dialogHost = computed(() => host.value?.closest<HTMLElement>('.el-dialog') ?? undefined)
 const referenceInput = ref<InputInstance>()
 const insertAnchor = ref<HTMLElement>()
-const referenceInputId = useId()
 const popoverContent = ref<HTMLElement>()
-const activeToken = shallowRef<{ token: ShotTextToken; anchor: HTMLElement }>()
+const activeToken = shallowRef<{ tokens: ShotTextToken[]; anchor: HTMLElement }>()
 const activePrecision = shallowRef<{
   lineStart: number
   anchor: HTMLElement
@@ -169,20 +175,25 @@ const activeFirstFrame = computed(() => activePrecision.value?.lineStart === 0 &
 const sideTimingPanel = computed(() => activePrecision.value && !activeFirstFrame.value && !props.presetEditor)
 const insertion = shallowRef<{ from: number; to: number; canAddFirstFrame: boolean; timeLineStart: number | null; presetLine?: { from: number; to: number }; position: { left: string; top: string } }>()
 const referenceQuery = ref('')
-const referenceFilter = ref('')
+const presetsOnly = ref(false)
+const query = computed(() => referenceQuery.value.trim().toLowerCase())
+const matchingPresets = computed(() => props.shotPresets.filter(preset => preset.title.toLowerCase().includes(query.value)))
+const pickerTitle = computed(() => activeToken.value ? '更换道具' : '插入内容')
 const showReferencePrefix = ref(true)
-const referenceName = computed(() => {
-  const name = referenceQuery.value.trim()
-  return /[\[\]\r\n]/.test(name) ? '' : name
+const choices = computed(() => {
+  const current = activeToken.value?.tokens[0].label
+  const options = props.referenceChoices?.() ?? []
+  const names = current ? [...new Set([current, ...options])] : options
+  return names.map(name => ({ name, item: desktop ? canvasImage(basename(name)) : undefined }))
 })
-const matchingReferences = computed(() => {
-  const token = activeToken.value?.token
-  const choices = props.referenceChoices?.() ?? []
-  const available = token ? [...new Set([token.label, ...choices])] : choices
-  const query = token ? referenceFilter.value : referenceQuery.value
-  return available.filter(name => name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+const matchingReferences = computed(() => choices.value.filter(({ name }) => name.toLowerCase().includes(query.value)))
+const newName = computed(() => {
+  const name = referenceQuery.value.trim()
+  return /[\[\]\r\n]/.test(name) || choices.value.some(choice => choice.name === name) ? '' : name
 })
 const fields = computed(() => projectDocument(props.modelValue))
+const hiddenPrefixes = computed(() => new Set(fields.value.inlineBlocks
+  .filter(block => block.kind === 'reference' && block.showPrefix === false).map(block => block.from)))
 const editorText = computed(() => fields.value.text)
 const source = computed(() => ({
   ...shotTextTokens(editorText.value, props.characters, fields.value.inlineBlocks, props.keywordPattern),
@@ -254,7 +265,7 @@ class TokenWidget extends WidgetType {
     const { token, selected } = this
     element.className = 'shot-editor-token manual-reference' + (selected ? ' is-selected' : '')
     element.dataset.tokenStart = String(token.from)
-    element.setAttribute('aria-label', '选择素材 ' + token.label)
+    element.setAttribute('aria-label', '更换道具 ' + token.label)
     element.lastElementChild!.textContent = token.label
     return true
   }
@@ -457,7 +468,7 @@ onMounted(() => {
         if (!token) return false
         const anchor = view.dom.querySelector<HTMLElement>('[data-token-start="' + token.from + '"]')
         if (!anchor) return false
-        openToken(token, anchor)
+        openToken([token], anchor)
         return true
       } }, ...defaultKeymap, ...historyKeymap]),
       EditorView.updateListener.of(update => {
@@ -546,21 +557,20 @@ function openClickedToken(event: MouseEvent) {
     return
   }
   if (activeToken.value?.anchor === anchor) {
-    saveReference(true)
+    closeToken(true)
     return
   }
   const token = editor.state.field(decorated).input.tokens.find(token => token.from === Number(anchor.dataset.tokenStart))
-  if (token) openToken(token, anchor)
+  if (token) openToken([token], anchor)
 }
 
-function openToken(token: ShotTextToken, anchor: HTMLElement) {
+function openToken(tokens: ShotTextToken[], anchor: HTMLElement) {
   closeToken()
+  const token = tokens[0]
   editor!.dispatch({ selection: { anchor: token.from, head: token.to } })
-  activeToken.value = { token, anchor }
-  referenceQuery.value = token.label
-  referenceFilter.value = ''
-  showReferencePrefix.value = !fields.value.inlineBlocks.some(block =>
-    block.kind === 'reference' && block.from === token.from && block.showPrefix === false)
+  activeToken.value = { tokens, anchor }
+  referenceQuery.value = ''
+  showReferencePrefix.value = !hiddenPrefixes.value.has(token.from)
   void focusPopover()
 }
 
@@ -569,13 +579,18 @@ async function focusPopover(onlyIfOutside = false) {
   if (onlyIfOutside && popoverContent.value?.contains(document.activeElement)) return
   if (activePrecision.value) popoverContent.value?.focus({ preventScroll: true })
   else if (activeToken.value || (insertion.value && !props.presetEditor)) referenceInput.value?.focus()
-  else if (insertion.value) popoverContent.value?.querySelector<HTMLButtonElement>('.shot-insert-options button:not(:disabled)')?.focus()
+  else if (insertion.value) popoverContent.value?.querySelector<HTMLButtonElement>('.shot-insert-picker button:not(:disabled)')?.focus()
 }
 
-function focusNeighbor(event: Event, offset: -1 | 1) {
-  const buttons = Array.from(popoverContent.value!.querySelectorAll<HTMLButtonElement>('.shot-token-options button:not(:disabled)'))
-  const index = buttons.indexOf(event.target as HTMLButtonElement)
-  buttons[index + offset]?.focus()
+function focusNeighbor(event: KeyboardEvent, offset: -1 | 1) {
+  const buttons = Array.from(popoverContent.value!.querySelectorAll<HTMLButtonElement>('.shot-insert-picker button:not(:disabled)'))
+  const target = event.target as HTMLElement
+  const index = buttons.indexOf(target as HTMLButtonElement)
+  const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown'
+  const step = vertical && target.closest('.prop-options') ? 3 : 1
+  const next = index < 0 ? (offset > 0 ? 0 : buttons.length - 1) : index + offset * step
+  if (next < 0) referenceInput.value?.focus()
+  else buttons[next]?.focus()
 }
 
 function closeToken(focus = false) {
@@ -586,6 +601,7 @@ function closeToken(focus = false) {
   activeToken.value = undefined
   activePrecision.value = undefined
   insertion.value = undefined
+  presetsOnly.value = false
   if (focus) editor?.focus()
 }
 
@@ -597,20 +613,13 @@ function abandonBlock() {
   while (undoDepth(editor.state) > timing.initialUndoDepth) undo(editor)
 }
 
-function saveReferenceOnFocusOut(event: FocusEvent) {
-  if (!activeToken.value || !(event.target as HTMLElement).closest('.shot-reference-editor')) return
-  if (event.relatedTarget instanceof Node && popoverContent.value?.contains(event.relatedTarget)) return
-  saveReference()
-}
-
 watchEffect(onCleanup => {
   if (!activeToken.value && !insertion.value && !activePrecision.value) return
   const closeOnOutsideClick = (event: PointerEvent) => {
     const target = event.target as Node
     const anchor = activePrecision.value?.anchor ?? activeToken.value?.anchor
     if (anchor?.contains(target) || popoverContent.value?.contains(target)) return
-    if (activeToken.value) saveReference()
-    else closeToken()
+    closeToken()
   }
   document.addEventListener('pointerdown', closeOnOutsideClick)
   onCleanup(() => document.removeEventListener('pointerdown', closeOnOutsideClick))
@@ -695,20 +704,34 @@ function toggleFirstFrame(enabled: boolean) {
   commitContent(fromRows(rows))
 }
 
-function detachToken() {
-  const { token } = activeToken.value!
-  replaceRange(token, [token.label])
-}
-
-function saveReference(focus = false) {
-  const { token } = activeToken.value!
-  const originalPrefix = !fields.value.inlineBlocks.some(block =>
-    block.kind === 'reference' && block.from === token.from && block.showPrefix === false)
-  if (!referenceName.value || (referenceName.value === token.label && showReferencePrefix.value === originalPrefix)) {
-    closeToken(focus)
+function confirmQuery(event: Event) {
+  if (event instanceof KeyboardEvent && event.isComposing) return
+  if (presetsOnly.value) {
+    if (insertion.value?.presetLine && matchingPresets.value.length) insertPreset(matchingPresets.value[0])
     return
   }
-  insertReference(referenceName.value, token, showReferencePrefix.value, focus)
+  const name = referenceQuery.value.trim() || matchingReferences.value[0]?.name
+  if (name && (newName.value || choices.value.some(choice => choice.name === name))) applyReference(name)
+}
+
+function applyReference(name?: string) {
+  const { state } = editor!
+  const tokens = activeToken.value?.tokens ?? [{ ...insertion.value!, label: '' }]
+  let content = state.field(contentField)
+  // Work backwards so earlier offsets stay valid and all edits undo together.
+  for (const token of [...tokens].reverse()) {
+    const value = name ?? token.label
+    const hidden = activeToken.value && name
+      ? hiddenPrefixes.value.has(token.from)
+      : !showReferencePrefix.value
+    const insert: ShotDocument = [{ type: 'reference', value, showPrefix: hidden ? false : undefined }]
+    content = editContent(content, editRange(state, token), insert, props.timingCharacterNames)
+  }
+  if (!name) commitContent(content)
+  else {
+    commitContent(content, tokens[0].from + name.length + 2)
+    closeToken(true)
+  }
 }
 
 function openInsertion(view: EditorView, from: number, to: number) {
@@ -727,6 +750,7 @@ function openInsertion(view: EditorView, from: number, to: number) {
   if (!coordinates) return
   closeToken()
   referenceQuery.value = ''
+  showReferencePrefix.value = true
   const inFirstFrame = firstFrame && comments && line.from < firstFrameBodyStart(comments.timingText, overrides)
   const presetLine = props.shotPresets.length && blankLine && !insideComment && !inFirstFrame
     ? { from: line.from, to: line.to } : undefined
@@ -767,10 +791,6 @@ function startPrecision() {
   row.header = { ...row.header, type: 'shot', hidden: undefined }
   commitContent(fromRows(rows), range.from)
   closeToken(true)
-}
-
-function insertReference(name: string, range: { from: number; to: number } = insertion.value!, showPrefix = true, focus = true) {
-  replaceRange(range, [{ type: 'reference', value: name, showPrefix: showPrefix ? undefined : false }], focus)
 }
 
 function sourceJson(document: ShotDocument) {
@@ -827,13 +847,7 @@ function moveCameraShot(step: -1 | 1) {
   editor!.focus()
 }
 
-function revealReference(from: number, to: number) {
-  if (!editor) return
-  editor.dispatch({ selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: 'center' }) })
-  editor.focus()
-}
-
-defineExpose({ hasSelection, applyAdjustment, copySource, revealReference })
+defineExpose({ hasSelection, applyAdjustment, copySource, openToken })
 
 function pasteShotContent(view: EditorView, content: ShotDocument) {
   const { state } = view
@@ -893,12 +907,5 @@ function pasteShotContent(view: EditorView, content: ShotDocument) {
     missingVoices.size && '音色 ID「' + [...missingVoices].join('、') + '」',
   ].filter(Boolean).join('，'))
   return true
-}
-
-function replaceRange(range: { from: number; to: number }, insert: ShotDocument, focus = true) {
-  const { state } = editor!
-  const content = editContent(state.field(contentField), editRange(state, range), insert, props.timingCharacterNames)
-  commitContent(content, range.from + projectDocument(insert).text.length)
-  closeToken(focus)
 }
 </script>

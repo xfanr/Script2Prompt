@@ -1441,8 +1441,7 @@ h3,
   gap: 6px;
 }
 
-.material-library-search-row .el-input__wrapper,
-.shot-insert-search .el-input__wrapper {
+.material-library-search-row .el-input__wrapper {
   padding: 0 10px;
   background: var(--el-fill-color);
   box-shadow: 0 0 0 1px var(--el-border-color-lighter) inset;
@@ -1511,24 +1510,6 @@ h3,
 }
 
 .material-episode-filter .el-icon { flex: none; }
-
-.shot-insert-search.el-input {
-  --el-input-height: 28px;
-}
-
-.shot-insert-search .el-input__wrapper {
-  height: var(--el-input-height);
-  padding-inline-end: 4px;
-  border-radius: var(--el-border-radius-base);
-}
-
-.shot-insert-search .el-input__suffix .el-button {
-  width: 22px;
-  height: 22px;
-  margin-inline-start: 4px;
-  padding: 0;
-  color: var(--el-text-color-secondary);
-}
 
 .material-library-folder:focus-visible {
   outline: 2px solid var(--el-color-primary);
@@ -2412,83 +2393,117 @@ h3,
 }
 
 .shot-reference-editor { gap: 8px; }
-.shot-reference-entry label { color: var(--el-text-color-primary); font-weight: 600; }
-.shot-reference-search-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
-.shot-reference-editor .shot-insert-options { margin-top: 0; }
-
-.shot-reference-entry .shot-insert-search .el-input__wrapper {
-  padding-inline-end: 10px;
-}
-
-.shot-reference-entry .shot-insert-search .el-input__wrapper.is-focus {
-  box-shadow: 0 0 0 1px var(--el-input-focus-border-color) inset;
-}
-
-.shot-token-options {
-  display: grid;
-  max-height: min(300px, 45vh);
-  overflow: auto;
-  gap: 2px;
-}
-
-.shot-insert-options {
-  margin-top: 6px;
-}
-
 .shot-insert-picker {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.shot-insert-picker.prop-picker { height: min(408px, calc(100vh - 60px)); }
+
+.prop-picker-heading,
+.prop-picker-heading label,
+.shot-insert-actions {
+  display: flex;
+  align-items: center;
   gap: 6px;
 }
 
-.shot-insert-divider {
-  border-top: 1px solid var(--el-border-color-lighter);
+.prop-picker-heading {
+  justify-content: space-between;
+  color: var(--el-text-color-primary);
+  min-height: 26px;
 }
 
-.shot-insert-scroll {
-  --shot-insert-option-height: 32px;
-  grid-auto-rows: var(--shot-insert-option-height);
-  max-height: min(calc(5 * var(--shot-insert-option-height) + 8px), 32vh);
-}
-
-.shot-insert-scroll button > span:last-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.shot-token-options button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: var(--el-border-radius-base);
-  background: transparent;
+.prop-picker-heading label {
   color: var(--el-text-color-regular);
-  font: inherit;
-  text-align: start;
+  font-size: var(--el-font-size-small);
   cursor: pointer;
 }
 
-.shot-token-options button > span:last-child {
-  overflow-wrap: anywhere;
+.prop-results {
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  scrollbar-gutter: stable;
+  margin-inline-end: -8px;
+  padding-inline-end: 2px;
 }
 
-.shot-token-options button:not(:disabled):is([aria-pressed='true'], :hover, :focus-visible) {
+.prop-results:hover { scrollbar-color: var(--el-border-color) transparent; }
+
+.prop-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.shot-insert-picker button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--el-text-color-regular);
+  font: inherit;
+  cursor: pointer;
+}
+
+.shot-insert-picker button:disabled { color: var(--el-text-color-disabled); cursor: not-allowed; }
+.shot-insert-picker button:focus-visible { outline: 1px solid var(--el-color-primary); outline-offset: -1px; }
+.shot-insert-picker button:not(:disabled):hover { background: var(--el-fill-color-light); }
+.shot-insert-picker button[aria-pressed="true"] { color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
+
+.prop-options button {
+  position: relative;
+  flex-direction: column;
+  padding: 4px;
+  gap: 4px;
+  font-size: var(--el-font-size-small);
+}
+
+.prop-options .option-image,
+.prop-options .prop-placeholder { width: 100%; }
+.prop-options .option-image .canvas-face,
+.prop-options .prop-placeholder {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  min-height: 0;
+  border-radius: 6px;
   background: var(--el-fill-color-light);
+  box-sizing: border-box;
 }
-
-.shot-token-options button:disabled {
-  color: var(--el-text-color-disabled);
-  cursor: not-allowed;
+.prop-options .option-image .el-image img { object-position: center; }
+.prop-options button[aria-pressed="true"] :is(.canvas-face, .prop-placeholder) { outline: 1px solid var(--el-color-primary); }
+.prop-options .prop-check {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--el-color-primary);
+  color: var(--el-color-white);
 }
-
-.shot-token-options button:focus-visible {
-  outline: 1px solid var(--el-color-primary);
-  outline-offset: -1px;
+.prop-options .prop-new { color: var(--el-color-primary); }
+.prop-new .prop-placeholder { border: 1px dashed var(--el-color-primary-light-5); }
+.prop-label { max-width: 100%; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prop-empty { display: block; margin-top: 32px; color: var(--el-text-color-secondary); text-align: center; }
+.prop-picker .shot-insert-actions { border-top: 1px solid var(--el-border-color-lighter); padding-top: 10px; }
+.shot-insert-actions button {
+  flex: 1;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+  background: var(--el-fill-color-light);
+  font-size: var(--el-font-size-small);
 }
+.shot-insert-actions button:not(:disabled):hover { background: var(--el-fill-color); }
 
 .timing-popover-anchor {
   position: fixed;
@@ -2618,6 +2633,8 @@ h3,
   margin-top: 8px;
 }
 
+.shot-prop-row.scrollable .shot-prop-grid { padding-bottom: 12px; }
+
 .shot-prop-grid {
   display: grid;
   grid-auto-flow: column;
@@ -2678,6 +2695,8 @@ h3,
   line-height: 1;
 }
 
+.scene-name-row { gap: 0; }
+
 .shot-reference-name-label {
   min-width: 0;
   overflow: hidden;
@@ -2689,15 +2708,6 @@ h3,
   flex: 1;
   height: 100%;
   padding: 0 4px;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-
-.shot-prop-item:is(:hover, :focus-within) {
-  background: var(--el-fill-color);
 }
 
 .material-labels {

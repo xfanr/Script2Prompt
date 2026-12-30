@@ -92,7 +92,7 @@ import {Loading} from '@element-plus/icons-vue'
 import type {Episode,Shot,ShotDetailVersion} from '../types'
 import {continuousEpisodes,formatShotNumber} from '../shotNumber'
 import {shotVersionLetter} from '../shotVersions'
-import {useCanvas} from '../canvas'
+import {invoke,useCanvas,type NodeDetail} from '../canvas'
 import {useGeneration,stages} from '../videoGeneration'
 import type {DownloadItem} from '../videoDownloads'
 import {ShotVideoIcon,CloseIcon} from '../icons'
@@ -142,12 +142,21 @@ watch([range,refresh,canvas.connected],async ([list,,connected],_,cleanup)=>{
   let stopped=false
   cleanup(()=>{stopped=true})
   loading.value=true
-  for(const {id} of list){
-    if(stopped)return
-    if(!c.nodes[id])continue
-    const remote=await gen.history(c,id).catch(()=>undefined)
-    if(!stopped && !remote)errors.add(id)
+  const linked=list.filter(row=>c.nodes[row.id])
+  const requests=[]
+  for(let i=0;i<linked.length;i+=10){
+    const rows=linked.slice(i,i+10)
+    const ids=rows.map(row=>c.nodes[row.id].nodeId)
+    requests.push(invoke<NodeDetail[]>('details',{projectId:c.projectId,ids,background:true}).catch(()=>[]).then(nodes=>{
+      if(stopped)return
+      rows.forEach(({id},index)=>{
+        const node=nodes.find(n=>n.nodeId===ids[index])
+        if(node)gen.mergeHistory(c,id,node)
+        else errors.add(id)
+      })
+    }))
   }
+  await Promise.all(requests)
   if(!stopped)loading.value=false
 })
 const rows=computed(()=>range.value.flatMap(row=>{

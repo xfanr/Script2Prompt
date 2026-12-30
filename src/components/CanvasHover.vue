@@ -28,7 +28,7 @@ const menuOptions: Partial<Options> = {
     name: 'menuEdge', enabled: true, phase: 'beforeRead',
     fn({ state }) {
       const trigger = state.elements.reference as HTMLElement
-      const menu = trigger.closest('.el-dropdown__popper')!
+      const menu = trigger.closest('.el-dropdown__popper, .shot-token-popover')!
       const bounds = menu.getBoundingClientRect()
       state.rects.reference.x += bounds.left - trigger.getBoundingClientRect().left
       state.rects.reference.width = bounds.width

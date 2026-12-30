@@ -31,21 +31,25 @@ export function useVideoDownloads(canvas:ReturnType<typeof useCanvas>) {
     if(!tasks.length)return
     if(multiple) Object.assign(batch,{running:true,completed:0,total:tasks.length,failed:0,stop:false})
     for(const {k} of tasks) states.set(k,'等待下载')
-    for(const {item,k} of tasks){
-      if(multiple && batch.stop){states.delete(k);continue}
-      states.set(k,'下载中')
-      try{
-        const name=await invoke<string>('downloadVideo',{...dest,title:item.title,resourceId:item.resourceId})
-        localStorage.setItem(k,name)
-        states.set(k,'已下载')
-        if(!multiple)notifyAction('已下载 · '+name,'打开目录',openDirectory)
-      }catch(e){
-        states.set(k,'下载失败')
-        if(multiple)batch.failed++
-        else notify.error(item.title+' 下载失败 · '+errorText(e))
+    const remaining=tasks.values()
+    async function worker(){
+      for(const {item,k} of remaining){
+        if(multiple && batch.stop){states.delete(k);continue}
+        states.set(k,'下载中')
+        try{
+          const name=await invoke<string>('downloadVideo',{...dest,batch:multiple,title:item.title,resourceId:item.resourceId})
+          localStorage.setItem(k,name)
+          states.set(k,'已下载')
+          if(!multiple)notifyAction('已下载 · '+name,'打开目录',openDirectory)
+        }catch(e){
+          states.set(k,'下载失败')
+          if(multiple)batch.failed++
+          else notify.error(item.title+' 下载失败 · '+errorText(e))
+        }
+        if(multiple) batch.completed++
       }
-      if(multiple) batch.completed++
     }
+    await Promise.all(Array.from({length:Math.min(tasks.length,4)},worker))
     if(multiple){
       batch.running=false
       const message=(batch.stop?'已停止，':'')+'成功下载 '+(batch.completed-batch.failed)+' 条视频'

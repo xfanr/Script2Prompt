@@ -15,7 +15,7 @@ type Job = NonNullable<VersionVideo['task']>
 type Prepared = {references:{nodeId:string;resourceId:string}[];quote:Quote;projectId:string;nodeId:string;signature:string;files:string}
 type Progress = {stage:number;sync?:string;prepared?:Prepared;failure?:'提交前中断'|'待查询生成结果'|'生成失败';error?:string;summary?:string;started?:number}
 type Result = {state:string;quote?:Quote;submissionOutcome?:string;message?:string;resources?:{state:string;resourceId:string;message?:string}[]}
-export const stages=['','同步中','报价中','报价就绪','提交中','生成中','等待同步']
+export const stages=['','同步中','报价中','报价就绪','提交中','生成中']
 
 function snapshotOf(shot:Shot, v:VersionVideo, group:EpisodeGroup):VideoSnapshot {
   const detail=JSON.parse(JSON.stringify(shotDetailFields(shot)))
@@ -87,7 +87,7 @@ export function provideGeneration(canvas:ReturnType<typeof useCanvas>,groups:()=
   async function history(c:CanvasProject,id:string) {
     const saved=c.nodes[id]
     if (!saved) return
-    const remote=await canvas.show(saved.nodeId,c.projectId)
+    const remote=await canvas.show(saved.nodeId,c.projectId,true)
     if (!remote) return
     mergeHistory(c,id,remote)
     return remote
@@ -164,11 +164,6 @@ export function provideGeneration(canvas:ReturnType<typeof useCanvas>,groups:()=
       activeShotVersion(shot).id===id && canvas.currentSignature(c,shot)===prepared.signature && materialKey(shot)===prepared.files
   }
 
-  // Serialise node writes across shots. Only preparation can enter this queue.
-  const queue: Array<()=>void>=[]
-  watch([canvas.busy,canvas.missing],()=>{
-    while(queue.length && !canvas.busy.value && !canvas.missing.value)queue.shift()!()
-  })
   async function prepare(shot:Shot,anchor:Element) {
     const c=canvas.config.value
     if (!c || !canvas.connected.value) return canvas.configure()
@@ -176,17 +171,11 @@ export function provideGeneration(canvas:ReturnType<typeof useCanvas>,groups:()=
     const v=videoRecord(c,id)
     if (progress[id]?.stage) return
     if (v.task) return waitForVideo(c,id)
-    if (canvas.busy.value) {
-      progress[id]={stage:6}
-      queue.push(()=>{
-        delete progress[id]
-        if(canvas.config.value===c && activeShotVersion(shot).id===id)void prepare(shot,anchor)
-      })
-      return
-    }
     progress[id]={stage:1,sync:'检查'}
     try {
-      const saved=await canvas.syncShot(shot,anchor,()=>prepare(shot,anchor),(done,total)=>{
+      const saved=await canvas.syncShot(shot,anchor,async()=>{
+        if(canvas.config.value===c && activeShotVersion(shot).id===id)await prepare(shot,anchor)
+      },(done,total)=>{
         progress[id].sync=done<total ? done+'/'+total : '同步'
       },node=>mergeHistory(c,id,node))
       if (!saved) {progress[id]={stage:0,failure:'提交前中断',error:'缺少素材'};return}
@@ -235,7 +224,7 @@ export function provideGeneration(canvas:ReturnType<typeof useCanvas>,groups:()=
       progress[id]={stage:0,failure:'提交前中断',summary:'提交失败',error:errorText(e)}
     }
   }
-  const api={progress,downloads,changed,restore,playing,covers,history,prepare,submit,valid}
+  const api={progress,downloads,changed,restore,playing,covers,history,mergeHistory,prepare,submit,valid}
   provide(generationKey,api)
   return api
 }

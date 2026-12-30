@@ -9,7 +9,7 @@
     </el-scrollbar>
     <VideoTimer v-if="job?.started" :started="job.started"/>
     <button v-else ref="tile" class="prepare-video" :title="hint" :aria-label="hint"
-      :disabled="job?.stage!==3 && (!!job?.stage || (canvas.busy.value && !canvas.operation.value?.shotId && !record?.task))"
+      :disabled="job?.stage!==3 && !!job?.stage"
       :class="{ready:job?.stage===3,failed:job?.error}" @click="job?.stage===3 ? delete gen.progress[id] : prepare()">
       <el-icon v-if="job?.stage===3"><CheckCorrectIcon/></el-icon>
       <el-icon v-else-if="job?.stage" class="is-loading"><Loading/></el-icon>
@@ -39,7 +39,6 @@ const job=computed(()=>gen.progress[props.id])
 const missing=computed(()=>job.value?.error==='缺少素材')
 const label=computed(()=>{
   const stage=job.value?.stage
-  if(stage===6)return '等待'
   if(stage===1)return job.value?.sync
   if(stage)return stage===3?'就绪':stages[stage]
   if(record.value?.task)return '查询'

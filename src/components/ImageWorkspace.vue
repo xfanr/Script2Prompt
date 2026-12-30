@@ -283,11 +283,13 @@ async function prepare(){
   stage.value='同步中'
   try{
     const projectId=c.projectId
-    for(const r of d.refs)if(!r.resourceId){
+    const uploads=await Promise.allSettled(d.refs.filter(r=>!r.resourceId).map(async r=>{
       await invoke('imageFile',{id:r.fileId})
       const uploaded=await invoke<{resourceId:string}>('upload',{projectId,title:r.name,id:r.fileId,defer:true})
       r.resourceId=uploaded.resourceId
-    }
+    }))
+    const failed=uploads.find(result=>result.status==='rejected')
+    if(failed)throw failed.reason
     const refs=d.refs.map(r=>r.nodeId?'node:'+r.nodeId:'res:'+r.resourceId)
     const prompt=d.prompt.split(/(\{\{ref:[\w-]+\}\})/).map(part=>{
       const i=d.refs.findIndex(r=>part==='{{ref:'+r.id+'}}')
@@ -335,13 +337,20 @@ function openFolder(){
   if(!prefs.value.folder)return canvas.configure()
   void invoke('openImages',{folder:prefs.value.folder}).catch(report)
 }
-async function download(b:ImageBatch,items:Result[]){
+async function download(b:ImageBatch,items:Result[]):Promise<void>{
   const folder=prefs.value.folder
   if(!folder)return canvas.configure()
-  try{
-    for(const r of items)await invoke('downloadImage',{projectId:c.projectId,resourceId:r.resourceId,folder,title:filename(b,r)})
-    notifyAction('已下载 '+items.length+' 张图片','打开目录',openFolder)
-  }catch(e){report(e)}
+  const results=await Promise.allSettled(items.map(r=>invoke('downloadImage',{
+    projectId:c.projectId,resourceId:r.resourceId,folder,title:filename(b,r),batch:items.length>1
+  })))
+  if(items.length===1 && results[0].status==='rejected')return report(results[0].reason)
+  const failed=items.filter((_,i)=>results[i].status==='rejected')
+  if(failed.length){
+    const message='已下载 '+(items.length-failed.length)+' 张图片，失败 '+failed.length+' 张'
+    notifyAction(message,'仅重试失败项',()=>download(b,failed),'warning')
+    return
+  }
+  notifyAction('已下载 '+items.length+' 张图片','打开目录',openFolder)
 }
 const adopting=ref<Result>(),destination=ref(''),saving=ref(false)
 const adoptOpen=computed({get:()=>!!adopting.value,set:v=>{if(!v)adopting.value=undefined}})

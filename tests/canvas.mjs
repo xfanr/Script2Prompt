@@ -20,7 +20,7 @@ try {
     const files=['林晚.png','林晚.mp3','A.jpg','a.png'].map((name,i)=>({name,type:i===1?'audio':'image',id:String(i),url:name}))
     const nodes=new Map()
     const writes=[],progress=[]
-    let active=0,peak=0,lists=0,details=0,failAudio=false
+    let active=0,peak=0,lists=0,details=0,failAudio=false,replacing=false
     const uploads=[]
     const model={model:'seedance_2.5',displayName:'即梦 Seedance 2.5',modes:[{name:'m2v',flags:[
       {flag:'--duration',min:4,max:15},{flag:'--ratio',values:['9:16']},{flag:'--resolution',values:['720p']},
@@ -46,14 +46,16 @@ try {
           if(x.defer)return {resourceId:'asset'+x.id,mediaType:files[x.id].type}
         }
         case 'attach': {
-          const node={nodeId:'file'+x.id,resourceId:'asset'+x.id,title:x.title,type:files[x.id].type,status:'success'}
+          const node={nodeId:(replacing?'new':'file')+x.id,resourceId:'asset'+x.id,title:x.title,type:files[x.id].type,status:'success'}
           node.resources=[{resourceId:node.resourceId,status:'success'}]
           nodes.set(node.nodeId,node)
           return node
         }
+        case 'removeUnused': return nodes.delete(x.nodeId)
         case 'video': {
           const node={nodeId:x.nodeId||'video'+writes.length,title:x.title,generation:x.settings,type:'video',resources:[]}
           nodes.set(node.nodeId,node)
+          node.upstreamNodeIds=[...x.settings.prompt.matchAll(/\{\{node:([^}]+)\}\}/g)].map(m=>m[1])
           writes.push(node)
           return node
         }
@@ -94,7 +96,7 @@ try {
     check(canvas.missing.value?.items[0].name === '缺少的图' && !writes.length,'missing material dialog')
     plan.prompt = prompt
     const creating = canvas.missing.value.retry()
-    check(canvas.operation.value?.mode === 'create' && canvas.operation.value.shotId === shot.id, 'creation loading')
+    check(canvas.busy.value, 'creation loading')
     await creating
     check(!canvas.missing.value, "retry did not dismiss missing materials")
     check(writes[0].generation.prompt==='{{node:file0}}{{node:file1}}{{node:file0}}[字面量.png]','reference order')
@@ -107,7 +109,7 @@ try {
     writes[0].generation.prompt='手动修改'
     plan.duration=6
     const update=sync()
-    check(canvas.operation.value?.mode === 'update' && canvas.operation.value.shotId === shot.id, 'update loading')
+    check(canvas.busy.value, 'update loading')
     await new Promise(resolve=>setTimeout(resolve,20))
     check(canvas.conflict.value,'conflict not detected')
     canvas.conflict.value.resolve(false)
@@ -131,10 +133,9 @@ try {
     check(canvas.link(voice).nodeId === saved.nodeId, 'voice re-link')
     const other={...shot,id:'shot-2',detailVersions:[{id:'b',detail:null}]}
     const first=gen.prepare(shot,document.body)
-    void gen.prepare(other,document.body)
-    check(gen.progress.b.stage===6,'second shot should queue')
-    await first
-    await new Promise(resolve=>setTimeout(resolve,30))
+    const second=gen.prepare(other,document.body)
+    check(gen.progress.a.stage===1 && gen.progress.b.stage===1,'independent shots must start together')
+    await Promise.all([first,second])
     check(gen.progress.a.stage===3 && gen.progress.b.stage===3,'both quotes ready')
     nodes.delete('file0')
     nodes.delete('file1')
@@ -145,6 +146,38 @@ try {
     failAudio=false
     await sync()
     check(uploads.join(',')==='0,1,1','retry only failed audio')
+    nodes.delete('file0')
+    nodes.delete('file1')
+    uploads.length=0
+    await Promise.all([sync(), canvas.syncShot(other,document.body,sync)])
+    check(uploads.sort().join(',')==='0,1','shared image and audio should upload only once')
+    nodes.delete('file0')
+    nodes.delete('file1')
+    failAudio=true
+    uploads.length=0
+    const batch=canvas.batch([image('林晚'),voice],'upload')
+    await new Promise(resolve=>setTimeout(resolve,150))
+    const retry=[...document.querySelectorAll('.canvas-errors button')].find(button=>button.textContent.includes('仅重试失败项'))
+    check(retry && canvas.link(image('林晚')) && !canvas.link(voice),'batch keeps successful items and offers retry')
+    failAudio=false
+    retry.click()
+    await batch
+    check(uploads.join(',')==='0,1,1' && canvas.link(voice),'batch retries only failed item')
+    plan.prompt=prompt+'[未关联.png]'
+    await sync()
+    plan.prompt=prompt
+    await canvas.syncShot(other,document.body,sync)
+    check(canvas.missing.value?.items[0].name==='未关联','other shot left missing dialog intact')
+    await canvas.missing.value.retry()
+    check(!canvas.missing.value,'missing retry clears dialog')
+    replacing=true
+    const config=project.value.dreamina
+    const target=config.nodes.a.nodeId
+    nodes.get('file0').downstreamNodeIds=nodes.get('file1').downstreamNodeIds=[target]
+    canvas.hashes['0']='changed0'
+    canvas.hashes['1']='changed1'
+    await Promise.all([canvas.upload(config,image('林晚')),canvas.upload(config,voice)])
+    check(nodes.get(target).generation.prompt==='{{node:new0}}{{node:new1}}{{node:new0}}[字面量.png]','shared downstream keeps both replacements')
     project.value.dreamina.images=[{nodeId:'generated'}]
     nodes.set('generated',{nodeId:'generated',type:'image',title:'测试服装',status:'success'})
     nodes.set('draft',{nodeId:'draft',type:'image',title:'图片生成-002',status:'success'})
