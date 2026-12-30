@@ -35,7 +35,8 @@ module.exports = function canvasQueue(command) {
   function enqueue(op, data) {
     const group = op === 'upload' && !data.defer ? 'write' : groups[op] ?? op
     const rank = data?.background ? 4 : data?.batch ? 3 : priority[op] ?? 1
-    const node = (group === 'write' || op === 'generate') && data?.nodeId
+    const node = op === 'downloadImage' ? 'image:'+data.projectId+':'+data.resourceId
+      : (group === 'write' || op === 'generate') && data?.nodeId
     return new Promise((resolve,reject) => {
       const next = waiting.findIndex(job => job.rank > rank)
       waiting.splice(next < 0 ? waiting.length : next, 0, {op,data,rank,group,node,resolve,reject})
@@ -43,7 +44,7 @@ module.exports = function canvasQueue(command) {
     })
   }
   return function dispatch(op, data) {
-    if (['wait','local','hash','bind','pick','folder','drop','imageFile','videoCover','saveVideoCover','saveFrame','clipboardImage','open','openVideos','openImages','openMaterials'].includes(op)) return command(op,data)
+    if (['wait','local','hash','bind','pick','folder','drop','imageFile','videoCover','saveVideoCover','saveFrame','clipboardImage','open','openVideos','openCreations','openMaterials'].includes(op)) return command(op,data)
     if ((op === 'details' || op === 'resources') && data.ids.length > 10) {
       const batches = []
       for (let i=0; i<data.ids.length; i+=10) batches.push(enqueue(op,{...data,ids:data.ids.slice(i,i+10)}))

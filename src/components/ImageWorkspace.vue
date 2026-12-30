@@ -6,7 +6,7 @@
       <el-select v-model="filter" placeholder="生成状态" clearable>
         <el-option v-for="(label,value) in statuses" :key="value" :value="value" :label="label"/>
       </el-select>
-      <el-button text :icon="FolderConversion" @click="openFolder">打开图片目录</el-button>
+      <el-button text :icon="FolderConversion" @click="openFolder">打开创作目录</el-button>
     </header>
     <el-scrollbar ref="scroll" class="results">
       <el-empty v-if="!records.length" :image-size="80" :description="query||filter?'没有匹配的图片':'输入画面描述，或从左侧点击素材开始创作'"/>
@@ -24,7 +24,7 @@
           <template v-if="b.state==='pending'">
             <VideoTimer v-for="i in b.settings.count" :key="i" :started="b.started"/>
           </template>
-          <ImageResult v-for="r in visible(b)" :key="r.resourceId" :project-id="config.projectId" :result="r"
+          <ImageResult v-for="r in visible(b)" :key="r.resourceId" :project-id="config.projectId" :result="r" :title="filename(b,r)"
             @reference="add({id:r.resourceId,resourceId:r.resourceId,name:filename(b,r)})"
             @adopt="adopting=r;destination=''" @download="download(b,[r])" @discard="discard([r])"/>
         </div>
@@ -50,7 +50,7 @@
           <el-button class="add-image" :icon="AddIcon" aria-label="添加参考图"/>
           <template #dropdown><el-dropdown-menu>
             <el-dropdown-item @click="local">本地图片</el-dropdown-item>
-            <el-dropdown-item @click="choose(false)">画布图片与截帧</el-dropdown-item>
+            <el-dropdown-item @click="choose(false)">画布图片与截取画面</el-dropdown-item>
           </el-dropdown-menu></template>
         </el-dropdown>
         <el-scrollbar class="ref-rail">
@@ -117,7 +117,7 @@
           <el-option v-for="name in group.names" :key="name" :label="name" :value="name"/>
         </el-option-group>
       </el-select>
-      <el-text v-if="destination" type="warning">将保存到素材目录，替换同名图片并更新引用该素材的分镜。</el-text>
+      <el-text v-if="destination" type="warning">已下载的原图将移至素材目录，未下载的将直接保存到素材目录。确认后会替换同名图片并更新相关分镜。</el-text>
       <template #footer>
         <el-button link @click="createMaterial('characters')">新建角色</el-button>
         <el-button link @click="createMaterial('scenes')">新建场景</el-button>
@@ -133,7 +133,7 @@ import {VueDraggable} from 'vue-draggable-plus'
 import type {ImagePreset} from '../types'
 import {ArrowDown,AddIcon,CloseIcon,Search,FolderConversion,WriteIcon,MoreOneIcon,JimengIcon,ReplaceFileIcon} from '../icons'
 import {useCanvas,desktop,invoke,specFor,ratioBox,report,image,basename,type Material,type LocalFile,type CanvasProject} from '../canvas'
-import {defaultImageOptions,type ImageBatch,type ImageOptions,type ImageRef,type ImageDraft} from '../canvasProject'
+import {defaultImageOptions,imageTitle,nextImageNumber,type ImageBatch,type ImageOptions,type ImageRef,type ImageDraft} from '../canvasProject'
 import {notify,notifyAction,notifyUndo} from '../notification'
 import UiEmoji from './UiEmoji.vue'
 import ImagePrompt from './ImagePrompt.vue'
@@ -159,10 +159,14 @@ const statuses={pending:'生成中',done:'已完成',failed:'生成失败',unkno
 const query=ref(''),filter=ref(''),view=ref('')
 const scroll=ref<{setScrollTop:(v:number)=>void}>(),editor=ref<InstanceType<typeof ImagePrompt>>()
 const visible=(b:ImageBatch)=>b.results.filter(r=>!r.discarded)
-const filename=(b:ImageBatch,r:Result)=>b.title+'-'+String(b.results.indexOf(r)+1).padStart(2,'0')
+const filename=(b:ImageBatch,r:Result)=>imageTitle(b.firstNumber+b.results.indexOf(r))
+function sourceNames(b:ImageBatch,r:Result){
+  const legacy=/^图片生成-\d+$/.test(b.title) ? b.title+'-'+String(b.results.indexOf(r)+1).padStart(2,'0') : undefined
+  return {title:filename(b,r),legacy}
+}
 const plain=(b:ImageDraft)=>b.prompt.replace(/\{\{ref:([\w-]+)\}\}/g,(_,id)=>b.refs.find(r=>r.id===id)?.name??'')
 const records=computed(()=>(c.images??[]).filter(b=>(!b.results.length||visible(b).length) && (!filter.value||filter.value===b.state)
-  && [b.title,plain(b),...b.refs.map(r=>r.name)].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())))
+  && [b.title,plain(b),...b.refs.map(r=>r.name),...b.results.map(r=>filename(b,r))].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())))
 const bottom=()=>nextTick(()=>scroll.value?.setScrollTop(1e8))
 onMounted(bottom)
 watch(()=>records.value.at(-1)?.state,()=>{if(props.active)void bottom()})
@@ -271,7 +275,7 @@ function edit(b:ImageBatch,quote=false){
   c.imageDraft={settings:{...b.settings},prompt:b.prompt,refs:b.refs.map(r=>({...r})),nodeId:draft.value.nodeId}
   if(quote)void nextTick(prepare)
 }
-const title=()=> '图片生成-'+String((c.images?.length??0)+1).padStart(3,'0')
+const firstNumber=computed(()=>nextImageNumber(c.images))
 async function prepare(){
   if(!connected.value)return canvas.configure()
   const d=draft.value
@@ -297,7 +301,7 @@ async function prepare(){
     }).join('')
     const {count,...options}=d.settings
     const settings={...options,mode:mode.value,refs,prompt,outputCount:count}
-    const saved=await invoke<{nodeId:string;signature:string}>('image',{projectId,title:title(),nodeId:d.nodeId,settings})
+    const saved=await invoke<{nodeId:string;signature:string}>('image',{projectId,title:imageTitle(firstNumber.value),nodeId:d.nodeId,settings})
     d.nodeId=saved.nodeId
     stage.value='报价中'
     const quote=await invoke<Quote>('quote',{projectId,nodeId:d.nodeId})
@@ -310,7 +314,7 @@ async function submit(){
   stage.value='提交中'
   prepared.value=undefined
   const submitId=crypto.randomUUID()
-  const b:ImageBatch={...JSON.parse(JSON.stringify(draft.value)),nodeId:p.nodeId,title:title(),started:Date.now(),submitId,results:[],state:'pending'}
+  const b:ImageBatch={...JSON.parse(JSON.stringify(draft.value)),nodeId:p.nodeId,firstNumber:firstNumber.value,title:imageTitle(firstNumber.value),started:Date.now(),submitId,results:[],state:'pending'}
   try{
     const result=await invoke<{state:string;message?:string;quote?:Quote}>('generate',{...p,submitId,projectId:c.projectId,kind:'image'})
     if(result.state==='repriced' && result.quote){
@@ -335,13 +339,13 @@ function discard(items:Result[]){
 }
 function openFolder(){
   if(!prefs.value.folder)return canvas.configure()
-  void invoke('openImages',{folder:prefs.value.folder}).catch(report)
+  void invoke('openCreations',{folder:prefs.value.folder}).catch(report)
 }
 async function download(b:ImageBatch,items:Result[]):Promise<void>{
   const folder=prefs.value.folder
   if(!folder)return canvas.configure()
-  const results=await Promise.allSettled(items.map(r=>invoke('downloadImage',{
-    projectId:c.projectId,resourceId:r.resourceId,folder,title:filename(b,r),batch:items.length>1
+  const results=await Promise.allSettled(items.map(r=>invoke<{exists:boolean}>('downloadImage',{
+    projectId:c.projectId,resourceId:r.resourceId,folder,...sourceNames(b,r),batch:items.length>1
   })))
   if(items.length===1 && results[0].status==='rejected')return report(results[0].reason)
   const failed=items.filter((_,i)=>results[i].status==='rejected')
@@ -350,7 +354,9 @@ async function download(b:ImageBatch,items:Result[]):Promise<void>{
     notifyAction(message,'仅重试失败项',()=>download(b,failed),'warning')
     return
   }
-  notifyAction('已下载 '+items.length+' 张图片','打开目录',openFolder)
+  const existing=results.filter(r=>r.status==='fulfilled' && r.value.exists).length
+  const message=existing===items.length ? '已下载，无需重复下载' : '已下载 '+(items.length-existing)+' 张图片'+(existing?'，跳过 '+existing+' 张':'')
+  notifyAction(message,'打开目录',openFolder)
 }
 const adopting=ref<Result>(),destination=ref(''),saving=ref(false)
 const adoptOpen=computed({get:()=>!!adopting.value,set:v=>{if(!v)adopting.value=undefined}})
@@ -369,7 +375,8 @@ async function adopt(name:string){
   const r=adopting.value!
   saving.value=true
   try{
-    const f=await invoke<LocalFile>('downloadImage',{folder,projectId:c.projectId,resourceId:r.resourceId,title:name,adopt:true,overwrite:true})
+    const batch=c.images!.find(b=>b.results.includes(r))!
+    const f=await invoke<LocalFile>('downloadImage',{folder,projectId:c.projectId,resourceId:r.resourceId,...sourceNames(batch,r),adoptAs:name})
     const item=image(name)
     await canvas.bind(item,f)
     await canvas.upload(c,item)

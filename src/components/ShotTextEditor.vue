@@ -136,7 +136,8 @@ import { shotTextTokens, type ShotTextCharacter, type ShotTextToken } from '../s
 import { type ResolvedTimingSegment } from '../timing'
 import { DIALOGUE_SPEECH_RATES, SHOT_CAMERA_GROUPS, type CharacterAsset, type ShotCameraPreset, type ShotCameraSettings, type ShotPreset } from '../types'
 import { uiEmojiSources } from '../uiEmoji'
-import { desktop, image as canvasImage, basename } from '../canvas'
+import { desktop, image as canvasImage, basename, useCanvas } from '../canvas'
+import { formatPromptReferenceName, prepareManualReferenceName } from '../prompt'
 import CanvasOptionImage from './CanvasOptionImage.vue'
 import UiEmoji from './UiEmoji.vue'
 import ShotLineTimingFields from './ShotLineTimingFields.vue'
@@ -195,8 +196,28 @@ const fields = computed(() => projectDocument(props.modelValue))
 const hiddenPrefixes = computed(() => new Set(fields.value.inlineBlocks
   .filter(block => block.kind === 'reference' && block.showPrefix === false).map(block => block.from)))
 const editorText = computed(() => fields.value.text)
+const canvas = desktop ? useCanvas() : undefined
+const parsed = computed(() => shotTextTokens(editorText.value, props.characters, fields.value.inlineBlocks, props.keywordPattern))
+const propNames = computed(() => parsed.value.tokens.map(({ label, from }) => {
+  const name = formatPromptReferenceName(prepareManualReferenceName(label, editorText.value.slice(0, from)))
+  return /\.(png|jpe?g)$/i.test(name) ? basename(name) : ''
+}))
+// Moving a reference while typing doesn't change its image.
+const previewNames = computed<string[]>(previous => {
+  const names = [...new Set(propNames.value.filter(Boolean))]
+  return previous && names.length === previous.length && names.every((name,i) => name === previous[i]) ? previous : names
+})
+const thumbnails = shallowRef(new Map<string, string>())
+if (canvas) watchEffect(async onCleanup => {
+  let active = true
+  onCleanup(() => { active = false })
+  const entries = await Promise.all(previewNames.value.map(async name =>
+    [name, await canvas.preview(canvasImage(name)).catch(() => '')] as const))
+  if (active) thumbnails.value = new Map(entries)
+})
 const source = computed(() => ({
-  ...shotTextTokens(editorText.value, props.characters, fields.value.inlineBlocks, props.keywordPattern),
+  ...parsed.value,
+  images: canvas ? propNames.value.map(name => thumbnails.value.get(name)) : [],
   activePrecisionLine: activePrecision.value?.lineStart,
   firstFrame: props.timing.firstFrame,
   precision: props.timing.rows.filter(row => !row.hidden),
@@ -239,11 +260,11 @@ const blockHistory = invertedEffects.of(transaction =>
     ? [setDocument.of(transaction.startState.field(contentField))] : [])
 
 class TokenWidget extends WidgetType {
-  constructor(readonly token: ShotTextToken, readonly selected: boolean) { super() }
+  constructor(readonly token: ShotTextToken, readonly selected: boolean, readonly image?: string) { super() }
 
   eq(other: TokenWidget) {
     return this.token.from === other.token.from && this.token.to === other.token.to
-      && this.token.label === other.token.label && this.selected === other.selected
+      && this.token.label === other.token.label && this.selected === other.selected && this.image === other.image
   }
 
   toDOM() {
@@ -255,7 +276,7 @@ class TokenWidget extends WidgetType {
     icon.className = 'ui-emoji shot-editor-token-icon'
     icon.alt = ''
     icon.draggable = false
-    icon.src = uiEmojiSources['📌']
+    icon.onerror = () => { icon.src = uiEmojiSources['📌'] }
     element.append(icon, document.createElement('span'))
     this.updateDOM(element)
     return element
@@ -264,6 +285,9 @@ class TokenWidget extends WidgetType {
   updateDOM(element: HTMLElement) {
     const { token, selected } = this
     element.className = 'shot-editor-token manual-reference' + (selected ? ' is-selected' : '')
+    const icon = element.firstElementChild as HTMLImageElement
+    const src = this.image || uiEmojiSources['📌']
+    if (icon.getAttribute('src') !== src) icon.src = src
     element.dataset.tokenStart = String(token.from)
     element.setAttribute('aria-label', '更换道具 ' + token.label)
     element.lastElementChild!.textContent = token.label
@@ -276,11 +300,13 @@ class PrecisionWidget extends WidgetType {
     readonly lineStart: number,
     readonly label: string,
     readonly selected: boolean,
+    readonly commented: boolean,
     readonly firstFrame = false,
   ) { super() }
 
   eq(other: PrecisionWidget) {
-    return this.lineStart === other.lineStart && this.label === other.label && this.selected === other.selected && this.firstFrame === other.firstFrame
+    return this.lineStart === other.lineStart && this.label === other.label && this.selected === other.selected
+      && this.firstFrame === other.firstFrame && this.commented === other.commented
   }
 
   toDOM() {
@@ -315,6 +341,7 @@ class PrecisionWidget extends WidgetType {
     const emojiSource = uiEmojiSources[this.firstFrame ? '🎬' : '⏰']
     if (icon.getAttribute('src') !== emojiSource) icon.src = emojiSource
     element.className = 'shot-editor-token precision-timing-token' + (this.firstFrame ? ' first-frame-token' : '') + (this.selected ? ' is-selected' : '')
+    element.classList.toggle('script-note', this.commented)
     element.dataset.precisionLine = String(this.lineStart)
     element.title = '点击编辑，Shift + 点击可从此块开始选取'
     element.setAttribute('aria-label', this.firstFrame ? this.label : `镜头块 ${this.label}`.trim())
@@ -338,20 +365,22 @@ function makeDecorations(input: TokenSource, state: EditorState) {
   const marks = input.marks.map(mark => Decoration.mark({
     class: mark.className,
   }).range(mark.from, mark.to))
-  const tokens = input.tokens.map(token => Decoration.replace({
-    widget: new TokenWidget(token, state.selection.ranges.some(range => range.from <= token.from && range.to >= token.to)),
+  const tokens = input.tokens.map((token, i) => Decoration.replace({
+    widget: new TokenWidget(token, state.selection.ranges.some(range => range.from <= token.from && range.to >= token.to), input.images[i]),
   }).range(token.from, token.to))
+  const notes = input.marks.filter(mark => mark.className === 'script-note')
   const durations = input.precision.map(row => {
+    const commented = notes.some(note => note.from < row.lineStart && row.lineStart < note.to)
     const selected = input.activePrecisionLine === row.lineStart || timingBlockSelected(state, row.lineStart)
     const label = shotTimingLabel({ startTenths: row.requestedStartTenths, tenths: row.requestedTenths, camera: row.camera }, true)
     return Decoration.widget({
-      widget: new PrecisionWidget(row.lineStart, label, selected), side: -1, block: true,
+      widget: new PrecisionWidget(row.lineStart, label, selected, commented), side: -1, block: true,
     }).range(row.lineStart)
   })
   if (input.firstFrame) {
     const selected = input.activePrecisionLine === 0 || timingBlockSelected(state, 0)
     durations.push(Decoration.widget({
-      widget: new PrecisionWidget(0, '首帧', selected, true), side: -1, block: true,
+      widget: new PrecisionWidget(0, '首帧', selected, false, true), side: -1, block: true,
     }).range(0))
   }
   return { input, decorations: Decoration.set([...marks, ...tokens, ...durations], true), atomic: Decoration.set(tokens, true) }

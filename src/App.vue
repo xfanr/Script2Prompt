@@ -26,16 +26,12 @@
       <div class="workspace">
         <header v-if="workspaceView !== 'preparation'" class="workspace-header" :class="{ 'is-library': workspaceView === 'library' }">
           <div class="workspace-header-left">
-            <button v-if="workspaceView === 'editor'" type="button" class="brand-home" title="返回主页" aria-label="返回主页" @click="returnToLibrary">
-              <WorkspaceBrand :pending-results="pendingResults" />
-            </button>
-            <WorkspaceBrand v-else :pending-results="pendingResults" />
-            <nav v-if="workspaceView === 'editor' && activeEpisode" class="stage-page-title" aria-label="剧集导航">
-              <el-button :icon="ProjectSettingIcon" text circle title="项目设置" aria-label="项目设置" @click="openProjectSettings(activeProject!)" />
-              <el-button :icon="Notebook" text circle title="项目数据" aria-label="项目数据" @click="openGroupSummary(activeEpisode.groupId)" />
+            <WorkspaceBrand v-if="workspaceView === 'library'" :pending-results="pendingResults" />
+            <ProjectNavigation v-else-if="activeEpisode && activeProject" :project="activeProject" @back="returnToLibrary"
+              @data="openGroupSummary" @settings="openProjectSettings" v-slot="{ title }">
               <el-dropdown :persistent="false" class="stage-group-switch" trigger="click" popper-class="stage-title-switch-dropdown" @command="switchActiveEpisodeGroup">
                 <button class="stage-title-switch-trigger" type="button" :title="activeProject?.title" aria-label="切换剧本">
-                  <span>{{ headerProjectTitle }}</span>
+                  <span>{{ title }}</span>
                 </button>
                 <template #dropdown>
                   <el-dropdown-menu>
@@ -110,18 +106,7 @@
                 </template>
               </el-badge>
               <button class="stage-title-switch-trigger stage-episode-nav" type="button" title="下一集" aria-label="下一集" :disabled="!relativeEpisodes.next" @click="switchRelativeEpisode(1)"><el-icon><GoEnd /></el-icon></button>
-              <el-dropdown :persistent="false" class="dialogue-episode-dropdown" trigger="hover" @command="openDialogueDialog">
-                <el-button :icon="DialogueTabIcon" text circle title="台词" aria-label="台词" @click="openDialogueDialog(activeEpisode)" />
-                <template #dropdown>
-                  <el-dropdown-menu class="dialogue-episode-menu">
-                    <template v-for="group in dialogueEpisodeGroups" :key="group[0].id">
-                      <el-dropdown-item v-for="(episode, index) in group" :key="episode.id" :style="{ gridColumnStart: index % 4 + 1 }"
-                        :command="episode" :aria-current="episode.id === activeEpisode.id">{{ episode.title }}</el-dropdown-item>
-                    </template>
-                  </el-dropdown-menu>
-                </template>
-              </el-dropdown>
-            </nav>
+            </ProjectNavigation>
           </div>
           <nav v-if="workspaceView === 'library'" class="project-section-menu workbench-menu workbench-switch-menu" aria-label="项目分类">
             <el-button v-for="section in projectSections" :key="section.id" size="large" text :icon="projectSection === section.id ? section.filledIcon : section.icon" :aria-pressed="projectSection === section.id" @click="selectProjectSection(section.id)">{{ section.title }}</el-button>
@@ -224,22 +209,33 @@
         </main>
 
         <ScriptPreparationWorkspace v-else-if="workspaceView === 'preparation' && preparationGroup?.preparation"
-          v-model="preparationBatch" :state="state" :group-id="preparationGroup.id" :group-title="preparationGroup.title"
+          v-model="preparationBatch" :state="state" :group-id="preparationGroup.id"
           :applied-episode="preparationEpisode" :applied-characters="preparationGroup.characters ?? preparationEpisode?.characters ?? []" :saving="preparationSaving"
           @close="leavePreparation" @apply="applyPreparation" @add-material="openPreparationMaterialAdd" @edit-character="openPreparationCharacterEdit" @edit-scene="openPreparationSceneEdit">
-          <template #brand><WorkspaceBrand :pending-results="pendingResults" /></template>
+          <template #brand="{ close }">
+            <ProjectNavigation :project="preparationGroup" back-label="返回工作区" @back="close" @data="openGroupSummary" @settings="openProjectSettings" />
+          </template>
         </ScriptPreparationWorkspace>
         <div v-else class="workspace-body">
         <aside class="sidebar">
           <el-tabs v-model="workspaceSidebarTab" class="panel episode-panel material-library-panel workspace-sidebar-tabs" aria-label="工作区侧栏">
-            <el-tab-pane label="素材库" name="materials">
-              <div class="material-library-search-row">
-                <el-input v-model="materialLibrarySearch" :prefix-icon="Search" clearable placeholder="搜索素材" aria-label="搜索素材库" />
-                <template v-if="desktop">
-                  <el-button :icon="RefreshOneIcon" circle text title="刷新目录和画布" :loading="canvasOperation?.mode === 'refresh'" :disabled="canvasBusy" @click="canvas.refresh().catch(canvasError)" />
-                  <el-button :icon="Upload" circle text title="同步筛选范围内的素材" :loading="canvasOperation?.mode === 'upload'" :disabled="canvasBusy" @click="syncVisibleMaterials" />
+            <div class="material-library-search-row">
+              <el-input v-if="workspaceSidebarTab === 'materials'" v-model="materialLibrarySearch" :prefix-icon="Search" clearable placeholder="搜索素材" aria-label="搜索素材库" />
+              <el-input v-else v-model="scriptSearch" :prefix-icon="Search" clearable placeholder="搜索原文" aria-label="搜索剧本原文" />
+              <el-button v-if="desktop" :icon="RefreshOneIcon" circle text title="刷新目录和画布" aria-label="刷新目录和画布" :loading="canvasOperation?.mode === 'refresh'" :disabled="canvasBusy" @click="canvas.refresh().catch(canvasError)" />
+              <el-dropdown :persistent="false" v-if="activeEpisode" class="dialogue-episode-dropdown" trigger="hover" placement="right-start" @command="openDialogueDialog">
+                <el-button :icon="DialogueIcon" text circle title="台词" aria-label="台词" @click="openDialogueDialog(activeEpisode)" />
+                <template #dropdown>
+                  <el-dropdown-menu class="dialogue-episode-menu">
+                    <template v-for="(group, column) in dialogueEpisodeGroups" :key="group[0].id">
+                      <el-dropdown-item v-for="(episode, index) in group" :key="episode.id" :style="{ gridColumn: column + 1, gridRow: index + 1 }"
+                        :command="episode" :aria-current="episode.id === activeEpisode.id">{{ episode.title }}</el-dropdown-item>
+                    </template>
+                  </el-dropdown-menu>
                 </template>
-              </div>
+              </el-dropdown>
+            </div>
+            <el-tab-pane label="素材库" name="materials">
               <div class="material-library-filters" role="group" aria-label="素材筛选">
                 <SidebarEpisodeFilter v-model="materialLibraryEpisodeId" :episodes="activeGroupEpisodes" />
                 <el-dropdown v-if="desktop" trigger="click" placement="bottom-start" @command="materialLibraryType = $event">
@@ -269,7 +265,7 @@
                   </h3>
                   <div v-if="desktop && canvasGrid" class="canvas-grid" :class="{ 'character-grid': section.id === 'characters' }">
                     <CanvasThumb v-for="item in canvasCards[section.id].filter(x=>!imagesOpen || x.type==='image')" :key="mediaKey(item)" :item="item"
-                      :reference-index="imagesOpen?imageIndex(item):undefined" @reference="studio?.reference(item)"
+                      :fit="section.id === 'props' ? 'contain' : 'cover'" :reference-index="imagesOpen?imageIndex(item):undefined" @reference="studio?.reference(item)"
                       :label="section.id === 'characters' ? '服装图片' : section.title + '图片'" />
                   </div>
                   <div v-else-if="imagesOpen" class="material-library-cards">
@@ -319,9 +315,6 @@
               </el-scrollbar>
             </el-tab-pane>
             <el-tab-pane label="剧本原文" name="original-script" lazy>
-              <div class="material-library-search-row">
-                <el-input v-model="scriptSearch" :prefix-icon="Search" clearable placeholder="搜索原文" aria-label="搜索剧本原文" />
-              </div>
               <div class="material-library-filters">
                 <SidebarEpisodeFilter v-model="scriptScope" :episodes="activeGroupEpisodes" />
               </div>
@@ -1186,6 +1179,7 @@ import { computed, h, nextTick, onMounted, onUnmounted, ref, shallowReactive, sh
 import { VueDraggable } from 'vue-draggable-plus'
 import { ClickOutside as vClickOutside, type InputInstance } from 'element-plus'
 import brandIconUrl from './assets/brand.png'
+import ProjectNavigation from './components/ProjectNavigation.vue'
 import WorkspaceBrand from './components/WorkspaceBrand.vue'
 import DialogueResultEditor from './components/DialogueResultEditor.vue'
 import WebDavSettingsDialog from './components/WebDavSettingsDialog.vue'
@@ -1200,7 +1194,7 @@ import { activePromptProfile, cloneGlobalConfig, mergeGlobalConfigs, normalizeGl
 import { resolveShotColors, shotKeywordPattern } from './shotAppearance'
 import { closeDraft } from './closeDraft'
 import { ElMessageBox, ElRadioGroup, ElRadioButton, type CascaderValue, type DropdownInstance } from 'element-plus'
-import { AddIcon, ArrowDown, Check, SquareIcon, CheckCorrectIcon, CircleCheckFilled, CloseBold, Coin, DataAnalysis, SettingComputerIcon, DataLine, Delete, DialogueTabIcon, CreationTabIcon, Download, Grape, Location, MainCharacter, ScriptAnalysisIcon, Microphone, Moon, MoreFilled, Mute, Notebook, NextEpisodeUnit, OverwriteIcon, Position, PositionReference, PreviousEpisodeUnit, Search, Setting, Sort, Sunny, Upload, User, WarningFilled, WriteIcon } from './icons'
+import { AddIcon, ArrowDown, Check, SquareIcon, CheckCorrectIcon, CircleCheckFilled, CloseBold, Coin, DataAnalysis, SettingComputerIcon, DataLine, Delete, DialogueTabIcon, CreationTabIcon, Download, Grape, Location, MainCharacter, ScriptAnalysisIcon, Microphone, Moon, MoreFilled, Mute, NextEpisodeUnit, OverwriteIcon, Position, PositionReference, PreviousEpisodeUnit, Search, Setting, Sort, Sunny, Upload, User, WarningFilled, WriteIcon } from './icons'
 import { englishLines } from './englishTiming'
 import { initializeEnglish, languageOptions, spokenLines } from './translations'
 import { expandDialogueRules, applyDialogueReplacementRules, createOutputReplacer, extractDialogueText, replaceDialogueText, replacementRuleError } from './dialogue'
@@ -1243,7 +1237,7 @@ import { characterAssetsFor as assetsFor, initializeSharedCharacters, characterA
 import { compareCharacterAssets, episodeCharacterUnits, extendCharacterScopes, mapCharacterUnitReferences, pruneCharacterScopes, referencedCharacterNames } from './characterScopes'
 import { formatPromptReferences } from './prompt'
 import { firstFrameBodyStart, hasFirstFrame, parseShotComments } from './firstFrame'
-import { DeleteCharacterIcon, GoStart, GoEnd, OutfitDescriptionIcon, PointBalanceIcon, ProjectCardSettingIcon, ProjectSettingIcon } from './icons'
+import { DeleteCharacterIcon, GoStart, GoEnd, OutfitDescriptionIcon, PointBalanceIcon, ProjectCardSettingIcon, DialogueIcon } from './icons'
 import { ProjectFolder, ProjectFolderFilled, ArchiveFolder, HistoryFolder, HistoryFolderFilled, MoreOneIcon } from './icons'
 import { normalizeAppState, normalizePromptReview } from './stateNormalization'
 import { reconcileProjects, type ProjectChoice, type ProjectCopy } from './projectMerge'
@@ -1792,10 +1786,6 @@ const historicalGroupIds = computed(() => new Set(sortedArchivedEpisodeGroups.va
   .map((group) => group.id)))
 const activeGroupId = computed(() => activeEpisode.value?.groupId)
 const activeProject = computed(() => state.episodeGroups.find(group => group.id === activeGroupId.value))
-const headerProjectTitle = computed(() => {
-  const chars = Array.from(activeProject.value?.title ?? '')
-  return chars.length > 6 ? chars.slice(0, 6).join('') + '…' : activeProject.value?.title
-})
 const translations = computed(() => activeProject.value?.dialogueLanguage === 'en' ? activeProject.value.translations : undefined)
 watch(translations, table => {
   if (table) initializeEnglish(state.episodes.filter(ep => ep.groupId === activeGroupId.value))
@@ -2094,14 +2084,6 @@ function imageIndex(item:CanvasMaterial){
   const link=canvas.link(item),file=canvas.file(item)
   return (canvas.config.value?.imageDraft?.refs.findIndex(r=>(!!file && r.fileId===file.id) || (!!link && r.resourceId===link.resourceId))??-1)+1
 }
-function syncVisibleMaterials() {
-  const items = new Map<string,CanvasMaterial>()
-  for (const section of materialLibrarySections.value) for (const item of canvasCards.value[section.id] as CanvasMaterial[]) {
-    items.set(mediaKey(item), item)
-    if (item.voice) items.set(mediaKey(canvasAudio(item.voice)),canvasAudio(item.voice))
-  }
-  void canvas.batch([...items.values()],'upload')
-}
 const projectCards = computed(() => {
   const groups = projectSection.value === 'projects'
     ? sortedEpisodeGroups.value
@@ -2118,8 +2100,8 @@ const projectCards = computed(() => {
       title: group.title,
       fullName: group.fullName.trim(),
       dateRange: production.dates.length ? `${production.dates[0].slice(2)} ~ ${production.dates[production.dates.length - 1].slice(2)}` : '未设置制作日期',
-      originalNumbers: episodes.map(formatEpisodeSummaryNumber).join(', '),
-      contacts: episodes.filter(episode => episode.contactPerson).map(episode => `${formatEpisodeSummaryNumber(episode)} · ${episode.contactPerson}`),
+      originalNumbers: episodes.map(episode => episode.title).join(', '),
+      contacts: episodes.filter(episode => episode.contactPerson).map(episode => `${episode.title} · ${episode.contactPerson}`),
       splitNumbers: splits.map(number => String(number).padStart(2, '0')).join(', '),
       splitCount: splits.length,
       totalCost: production.totalCost,
@@ -2222,7 +2204,7 @@ const materialDialogConfirmText = computed(() => materialDialogMode.value === 'a
 const shouldShowMaterialCharacters = computed(() => materialDialogKind.value === 'characters')
 const shouldShowMaterialScenes = computed(() => materialDialogKind.value === 'scenes')
 const groupSummarySubtitle = computed(() => {
-  const episodeNumbers = groupSummaryEpisodes.value.map(formatEpisodeSummaryNumber).join('/')
+  const episodeNumbers = groupSummaryEpisodes.value.map(episode => episode.title).join('/')
   return `${episodeNumbers || '无'}，共${groupSummaryEpisodes.value.length}集`
 })
 const groupSummaryStats = computed(() => summarizeEpisodeGroup(groupSummaryEpisodes.value))
@@ -2236,7 +2218,7 @@ const groupSummaryRows = computed(() => groupSummaryEpisodes.value.map((episode)
     id: episode.id,
     isSummary: false,
     episode,
-    episodeNumber: formatEpisodeSummaryNumber(episode),
+    episodeNumber: episode.title,
     title: episode.title,
     total: summary.total,
     drawTotal: summary.drawTotal,
@@ -2357,11 +2339,6 @@ function formatSummaryProductionDate() {
 function formatMonthDayWithSeparator(value: string) {
   const [, month, day] = value.split('-')
   return `${month}-${day}`
-}
-
-function formatEpisodeSummaryNumber(episode: Episode) {
-  const number = parseEpisodeNumber(episode.title)
-  return number ? pad2(number) : episode.title
 }
 
 function openGlobalDialog() {

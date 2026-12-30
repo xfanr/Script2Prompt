@@ -1,14 +1,16 @@
 <template>
   <el-scrollbar v-if="items.length" ref="scrollbar" class="shot-prop-row" :class="{ scrollable: items.length > 3 }" view-class="shot-prop-grid" role="group" aria-label="引用道具" @wheel="scrollProps">
     <div v-for="(reference, index) in items" :key="reference.name" class="shot-material-control shot-prop-item">
-      <CanvasThumb v-if="reference.thumb" :item="reference.thumb" label="道具图片" compact><UiEmoji emoji="📌" /></CanvasThumb>
+      <button type="button" :class="reference.thumb ? 'shot-prop-thumb' : 'shot-reference-emoji'"
+        :aria-label="'更换道具「' + reference.label + '」'" title="更换道具"
+        @click.stop="emit('edit', props.references.value[index].tokens, $event.currentTarget as HTMLElement)">
+        <CanvasThumb v-if="reference.thumb" :item="reference.thumb" label="道具图片" compact passive><UiEmoji emoji="📌" /></CanvasThumb>
+        <UiEmoji v-else emoji="📌" />
+      </button>
       <span class="shot-reference-name shot-prop-control" :title="reference.label + ' · 双击复制道具名'"
         @dblclick.stop.prevent="copyWithFeedback(basename(reference.name), reference.name)">
-        <span v-if="!reference.thumb" class="shot-reference-emoji"><UiEmoji emoji="📌" /></span>
         <span class="shot-reference-name-label" :class="{ 'action-success': feedback === reference.name }">{{ reference.label }}</span>
       </span>
-      <el-button class="material-toggle" :icon="WriteIcon" :aria-label="'修改道具引用「' + reference.label + '」'"
-        title="修改道具引用" @click="emit('edit', references.value[index].tokens, $event.currentTarget as HTMLElement)" />
     </div>
   </el-scrollbar>
 </template>
@@ -19,7 +21,6 @@ import type { ScrollbarInstance } from 'element-plus'
 import type { ShotTextToken } from '../shotTextTokens'
 import CanvasThumb from './CanvasThumb.vue'
 import { basename, type Material } from '../canvas'
-import { WriteIcon } from '../icons'
 import { useActionFeedback } from '../useActionFeedback'
 import UiEmoji from './UiEmoji.vue'
 

@@ -36,10 +36,17 @@ export type ImageRef=z.infer<typeof imageRef>
 const imageDraft=z.object({prompt:z.string(),refs:z.array(imageRef),settings:imageOptions,nodeId:id.optional()})
 export type ImageDraft=z.infer<typeof imageDraft>
 const imageBatch=imageDraft.extend({
+  firstNumber:z.number().int().positive().optional(),
   nodeId:id,submitId:id,title:id,started:z.number(),state:z.enum(['pending','done','failed','unknown']),
   error:z.string().optional(),results:z.array(z.object({resourceId:id,discarded:z.boolean().optional(),adopted:z.string().optional()})),
 })
-export type ImageBatch=z.infer<typeof imageBatch>
+export type ImageBatch=z.infer<typeof imageBatch> & {firstNumber:number}
+export function nextImageNumber(images: ImageBatch[] = []) {
+  const last=images.at(-1)
+  return last ? last.firstNumber+Math.max(last.settings.count,last.results.length) : 1
+}
+export const imageTitle = (number:number) => '图片-创作-'+String(number).padStart(3,'0')
+
 export const canvasSchema = z.object({
   projectId: id, spaceId: id, model: id, ratio: id, resolution: id,
   materials: z.record(z.string(), z.object({
@@ -47,7 +54,11 @@ export const canvasSchema = z.object({
   })),
   imageDefaults:imageOptions.optional(),
   imageDraft:imageDraft.optional(),
-  images:z.array(imageBatch).optional(),
+  images:z.array(imageBatch).transform(batches=>{
+    const images:ImageBatch[]=[]
+    for(const b of batches) images.push({...b,firstNumber:b.firstNumber ?? nextImageNumber(images)})
+    return images
+  }).optional(),
   videos: z.record(z.string(), video).optional(),
   nodes: z.record(z.string(), z.object({ nodeId: id, signature: id })),
 })

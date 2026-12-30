@@ -1,11 +1,11 @@
 <template>
   <div ref="root" class="canvas-thumb" :class="{referenced:referenceIndex}" @dragover.prevent @drop.stop.prevent="drop">
-    <el-popover ref="popup" :disabled="compact && item.type==='audio'" placement="right" :width="item.type === 'audio' ? 320 : 260" :show-after="280" :persistent="false" @before-enter="visible = true">
+    <el-popover ref="popup" :disabled="compact && item.type==='audio'" :placement="compact ? 'left' : 'right'" :width="item.type === 'audio' ? 320 : 260" :show-after="280" :persistent="false" @before-enter="visible = true">
       <template #reference>
-        <div class="canvas-face" :class="{empty:!url && !link(item)}" :aria-label="item.name" role="button" tabindex="0"
-          @click.stop="select" @keydown.enter.stop.prevent="select" @keydown.space.stop.prevent="select">
+        <div class="canvas-face" :class="{empty:!url && !link(item)}" :aria-label="item.name" :role="passive ? undefined : 'button'" :tabindex="passive ? undefined : 0"
+          @click="!passive && select()" @keydown.enter.stop.prevent="select" @keydown.space.stop.prevent="select">
             <el-skeleton-item v-if="loading" variant="image" />
-            <el-image v-else-if="url && item.type==='image'" :src="url" fit="cover">
+            <el-image v-else-if="url && item.type==='image'" :src="url" :fit="fit ?? 'cover'">
               <template #placeholder><el-skeleton-item variant="image" /></template>
             </el-image>
             <el-icon v-else-if="source && !url && item.type==='image'" title="预览不可用，请点击素材库的「刷新目录和画布」"><WarningFilled /></el-icon>
@@ -40,7 +40,7 @@ import { onMounted,onUnmounted,ref,watch,computed } from 'vue'
 import { AddIcon, WarningFilled, VoiceFilled } from '../icons'
 import { useCanvas, audio, desktop, report, type Material } from '../canvas'
 import { notify } from '../notification'
-const props=defineProps<{item:Material;label:string;compact?:boolean;referenceIndex?:number}>()
+const props=defineProps<{item:Material;label:string;compact?:boolean;passive?:boolean;fit?:'cover'|'contain';referenceIndex?:number}>()
 const emit=defineEmits(['reference'])
 const popup=ref<{hide:()=>void}>()
 function select(){

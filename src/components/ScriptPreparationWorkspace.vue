@@ -1,18 +1,12 @@
 <template>
   <section class="preparation-workspace" aria-label="剧本">
-    <header class="preparation-projectbar">
-      <slot name="brand" />
-      <div class="preparation-header-main">
-        <div class="stage-page-title">
-          <el-button class="workspace-back-button" :icon="HomeBackIcon" aria-label="返回工作区" title="返回工作区" @click="closeWorkspace" />
-          <span class="preparation-project-title" :title="groupTitle">{{ groupTitle }}</span>
-        </div>
-        <nav class="preparation-header-menu stage-header workbench-menu" aria-label="剧本操作">
-          <el-button size="large" text :icon="PreparationScriptImportIcon" @click="importVisible = true">导入剧本</el-button>
-          <el-button size="large" text :icon="PreparationCharacterImportIcon" @click="characterImportVisible = true">导入角色</el-button>
-        </nav>
-        <el-button class="workspace-back-button preparation-exit-button" :icon="CloseIcon" aria-label="退出剧本处理" title="退出剧本处理" @click="closeWorkspace" />
-      </div>
+    <header class="workspace-header preparation-projectbar">
+      <div class="workspace-header-left"><slot name="brand" :close="closeWorkspace" /></div>
+      <nav class="preparation-header-menu stage-header workbench-menu" aria-label="剧本操作">
+        <el-button size="large" text :icon="PreparationScriptImportIcon" @click="importVisible = true">导入剧本</el-button>
+        <el-button size="large" text :icon="PreparationCharacterImportIcon" @click="characterImportVisible = true">导入角色</el-button>
+      </nav>
+      <el-button class="workspace-back-button preparation-exit-button" :icon="CloseIcon" aria-label="退出剧本处理" title="退出剧本处理" @click="closeWorkspace" />
     </header>
     <div class="preparation-layout">
       <aside class="sidebar preparation-tree" aria-label="单元目录">
@@ -393,7 +387,7 @@ import {
 import { analyzeScript, initialUnitScene, legacyEpisodeUnits, outfitOptions, parseCharacterBiographies, parseCharacterNames, preparationLinks, preparationPending, preparationUnsplitShots, unitTimings, setPreparedUnitScript, stripScriptMetadata } from '../scriptPreparation'
 import { normalizeSplitScriptText, organizeScriptText } from '../episodeScript'
 import { detectCharacters } from '../prompt'
-import { HomeBackIcon, AddIcon, ArrowDown, CharacterNameListIcon, Check, CloseIcon, Delete, NextEpisodeUnit, PreviousEpisodeUnit, OrganizeScriptIcon, PreparationCharacterIcon, PreparationCharacterImportIcon, PreparationDialogueIcon, PreparationScriptImportIcon, PreparationShotIcon, WarningFilled, WriteIcon } from '../icons'
+import { AddIcon, ArrowDown, CharacterNameListIcon, Check, CloseIcon, Delete, NextEpisodeUnit, PreviousEpisodeUnit, OrganizeScriptIcon, PreparationCharacterIcon, PreparationCharacterImportIcon, PreparationDialogueIcon, PreparationScriptImportIcon, PreparationShotIcon, WarningFilled, WriteIcon } from '../icons'
 import EnglishDialoguePane from './EnglishDialoguePane.vue'
 import { missingLines, prepareLines } from '../translations'
 import PreparationShotExchange from './PreparationShotExchange.vue'
@@ -410,7 +404,7 @@ import type { AppState, CharacterAsset, Episode, PreparedEpisode, PreparedUnit, 
 
 const { feedback, flash, copyIcon, copyWithFeedback } = useActionFeedback()
 const batch = defineModel<ScriptPreparation>({ required: true })
-const props = defineProps<{ state: AppState; groupId: string | null; groupTitle: string; appliedEpisode?: Episode; appliedCharacters: CharacterAsset[]; saving: boolean }>()
+const props = defineProps<{ state: AppState; groupId: string | null; appliedEpisode?: Episode; appliedCharacters: CharacterAsset[]; saving: boolean }>()
 const emit = defineEmits<{
   close: []
   apply: [documents?: ReadonlyMap<string, ShotDocument>]
@@ -992,29 +986,8 @@ function setShotOutfit(characterId: string, outfitId: string) {
   color: var(--el-text-color-primary);
 }
 .preparation-projectbar {
-  display: grid;
-  grid-template-columns: var(--preparation-sidebar-width) minmax(0, 1fr);
-  column-gap: calc(2 * var(--preparation-layout-gutter));
-  padding-inline-end: var(--preparation-layout-gutter);
-  align-items: center;
-  height: 68px;
-  background: var(--el-bg-color);
+  grid-area: auto;
   flex-shrink: 0;
-}
-.preparation-header-main {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-}
-.preparation-header-main .stage-page-title { margin-left: 0; }
-.preparation-projectbar > :slotted(.sidebar-brand) {
-  width: 100%;
-  height: 100%;
-  padding: 0 16px;
-}
-.stage-page-title > .preparation-project-title {
-  flex-shrink: 1;
-  padding-inline: 4px;
 }
 .preparation-exit-button { justify-self: end; }
 .secondary {
@@ -1530,7 +1503,7 @@ function setShotOutfit(characterId: string, outfitId: string) {
     min-height: 68px;
     padding-block: 6px;
   }
-  .preparation-header-main { grid-template-columns: minmax(0, 1fr) auto; }
+  .workspace-header.preparation-projectbar { grid-template-columns: minmax(0, 1fr) auto; }
   .preparation-header-menu {
     grid-column: 1 / -1;
     grid-row: 2;

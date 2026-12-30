@@ -166,7 +166,7 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
   const cloud = computed(() => {
     const map = new Map<string,NodeInfo[]>()
     const generated = new Set(config.value?.images?.map(b=>b.nodeId))
-    for (const node of nodes.value) if (!generated.has(node.nodeId) && node.nodeId!==config.value?.imageDraft?.nodeId && !/^图片生成-\d+$/.test(node.title) && node.status === 'success' && (node.type === 'image' || node.type === 'audio')) {
+    for (const node of nodes.value) if (!generated.has(node.nodeId) && node.nodeId!==config.value?.imageDraft?.nodeId && !/^(?:图片生成-\d+$|(?:图片|音频|视频)-(?:创作-\d+$|截取-))/.test(node.title) && node.status === 'success' && (node.type === 'image' || node.type === 'audio')) {
       const k = key({name:basename(node.title),type:node.type})
       if (!map.has(k)) map.set(k,[])
       map.get(k)!.push(node)

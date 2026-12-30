@@ -11,7 +11,7 @@
           <el-button v-if="changed" :icon="UndoIcon" round size="small" title="还原生成时的分镜内容，可撤销"
             @click="gen.restore(shot,record,current.snapshot!)">快照</el-button>
           <el-button :icon="CameraIcon" round size="small" :loading="capturing" :disabled="!ready || seeking"
-            title="截取当前画面，保存到画布和本地素材目录" @click="capture">截帧</el-button>
+            title="截取当前画面，保存到画布和本地创作目录" @click="capture">截取</el-button>
           <el-button :icon="Download" round size="small" :loading="downloading" aria-label="下载视频" @click="gen.downloads.run([item])">下载</el-button>
           <el-button :icon="Delete" circle size="small" title="丢弃" aria-label="丢弃视频" @click="discard"/>
         </div>
@@ -80,7 +80,7 @@ async function capture(){
   const {projectId}=config.value
   const {resourceId,title}=item.value
   const time=video.currentTime
-  let name=title+'-'+String(Math.round(time*1000)).padStart(6,'0')
+  let name='图片-截取-'+title+'-'+String(Math.round(time*1000)).padStart(6,'0')
   while(canvas.nodes.value.some(n=>n.type==='image' && n.title===name))name+='+'
   capturing.value=true
   try{
@@ -111,9 +111,9 @@ async function capture(){
         if(canvas.config.value?.projectId===projectId){
           canvas.nodes.value=[...canvas.nodes.value,{nodeId,title:saved.title,type:'image',status:'success'}]
         }
-        notifyAction('已保存到画布和本地 · '+saved.title+'.png','打开目录',()=>void invoke('openMaterials',{folder}).catch(report))
+        notifyAction('已保存到画布和创作目录 · '+saved.title+'.png','打开目录',()=>void invoke('openCreations',{folder}).catch(report))
       }catch(e){
-        notifyAction('截帧已保存到本地，上传失败 · '+errorText(e),'重试上传',upload,'warning')
+        notifyAction('截取画面已保存到创作目录，上传失败 · '+errorText(e),'重试上传',upload,'warning')
       }
     }
     await upload()

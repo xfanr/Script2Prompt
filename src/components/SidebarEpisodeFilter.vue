@@ -1,7 +1,7 @@
 <template>
   <el-dropdown :persistent="false" trigger="click" placement="bottom-start" :max-height="320" @command="scope = $event">
     <el-button text class="material-library-filter material-episode-filter" :aria-label="`筛选分集：${selected?.title ?? rangeLabel}`">
-      <span class="material-episode-filter-label">{{ number ? String(number).padStart(2, '0') : selected?.title ?? rangeLabel }}</span>
+      <span class="material-episode-filter-label">{{ selected?.title ?? rangeLabel }}</span>
       <el-icon><ArrowDown /></el-icon>
     </el-button>
     <template #dropdown>
@@ -18,12 +18,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { ArrowDown } from '../icons'
-import { episodeNumber } from '../episodeContacts'
 import type { Episode } from '../types'
 
 const props = defineProps<{ episodes: Episode[] }>()
 const scope = defineModel<string>({ required: true })
 const selected = computed(() => props.episodes.find(ep => ep.id === scope.value))
-const number = computed(() => episodeNumber(selected.value?.title ?? ''))
 const rangeLabel = computed(() => scope.value === 'nearby' ? '邻集' : '全集')
 </script>

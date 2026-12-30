@@ -147,14 +147,14 @@ export async function runTests() {
 
   await test('Custom and cleared shot colors survive settings downloads', () => {
     const state = createInitialState(config)
-    const savedConfig = { ...config, appearance: { shotColors: { dialogue: '#FFECCE', 'character-with-voice': '#DBECFE', 'shot-block': '#AABBCC', 'manual-reference': null, 'note-text': null, selection: null, context: '#ebedf0', 'voice-marker': 'invalid' } } }
+    const savedConfig = { ...config, appearance: { shotColors: { 'editor-background': '#FFECCE', 'character-with-voice': '#DBECFE', 'character-without-voice': '#DBECFE', 'shot-block': '#AABBCC', 'manual-reference': null, 'note-text': null, selection: null, 'phone-voice-marker': null, 'voice-marker': 'invalid' } } }
     state.globalConfig = normalizeGlobalConfig(savedConfig)!
     const colors = state.globalConfig.appearance.shotColors
-    assert(canonicalJson(colors) === '{"character-with-voice":"#dbecfe","manual-reference":null,"note-text":null,"selection":null,"shot-block":"#aabbcc"}', 'saved colors were not normalized')
+    assert(canonicalJson(colors) === '{"editor-background":"#ffecce","note-text":null,"phone-voice-marker":null,"selection":null}', 'saved colors were not normalized')
     const palette = resolveShotColors(colors)
-    assert(palette['character-with-voice'] === '#dbecfe' && palette['editor-text'] === '#303133', 'default or custom color changed')
-    assert(palette['manual-reference'] === 'transparent' && palette['note-text'] === 'inherit', 'cleared fill or text still has a color override')
-    assert(palette.selection === 'Highlight' && palette['selection-text'] === 'HighlightText', 'cleared selection did not use system colors')
+    assert(palette['editor-background'] === '#ffecce' && palette['editor-text'] === '#303133', 'default or custom color changed')
+    assert(palette['phone-voice-marker'] === 'transparent' && palette['note-text'] === 'inherit', 'cleared fill or text still has a color override')
+    assert(palette.selection === '#e5efff', 'cleared selection did not use the light default')
 
     const files = buildDataFiles(state)
     const settings = files.get('settings.json')!

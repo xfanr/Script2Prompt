@@ -11,7 +11,7 @@
             <div class="shot-appearance-picker">
               <el-color-picker :model-value="overrides[rule.key] === undefined ? rule.defaultColor : overrides[rule.key]" :predefine="predefinedColors" color-format="hex" size="small"
                 popper-class="shot-appearance-color-picker" :aria-label="rule.label" @change="updateColor(rule, $event)" />
-              <span class="shot-color-sample" :style="sampleStyle(rule)"><UiEmoji v-if="'emoji' in rule" :emoji="rule.emoji" />{{ rule.sample }}</span>
+              <span class="shot-color-sample" :style="sampleStyle(rule)">{{ rule.sample }}</span>
             </div>
           </td>
         </tr>
@@ -30,7 +30,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { resolveShotColors, shotColorRules, type ShotColors } from '../shotAppearance'
-import UiEmoji from './UiEmoji.vue'
 
 type ColorRule = typeof shotColorRules[number]
 const overrides = defineModel<ShotColors>({ required: true })
@@ -54,7 +53,7 @@ function sampleStyle(rule: ColorRule) {
   const palette = colors.value
   const color = palette[rule.key]
   return {
-    color: rule.key === 'selection' ? palette['selection-text'] : rule.kind === 'text' && color !== 'inherit' ? color : palette['editor-text'],
+    color: rule.kind === 'text' && color !== 'inherit' ? color : palette['editor-text'],
     backgroundColor: rule.kind === 'fill' ? color : palette['editor-background'],
   }
 }
@@ -100,10 +99,6 @@ function sampleStyle(rule: ColorRule) {
   padding: 2px 6px;
   font-size: var(--el-font-size-small);
   line-height: 1.5;
-}
-
-.shot-color-sample .ui-emoji {
-  margin-inline-end: 0.25em;
 }
 
 :global(.shot-appearance-color-picker .el-color-predefine__colors) {

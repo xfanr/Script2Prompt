@@ -2,7 +2,7 @@ const { app, dialog, shell, ipcMain, net } = require('electron')
 const { execFile } = require('node:child_process')
 const { randomUUID, createHash } = require('node:crypto')
 const fs = require('node:fs/promises')
-const { createReadStream, existsSync } = require('node:fs')
+const { createReadStream, existsSync, renameSync, statSync } = require('node:fs')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 
@@ -53,15 +53,14 @@ async function list(args, nodes = false) {
   } while (true)
 }
 
-function register(file) {
+function register(file, id) {
   const ext = path.extname(file).slice(1).toLowerCase()
   const type = Object.keys(fileTypes).find(kind => fileTypes[kind].includes(ext))
   if (!type) return
-  return { ...mediaLink(file), name: path.basename(file), type }
+  return { ...mediaLink(file,id), name: path.basename(file), type }
 }
 
-function mediaLink(file) {
-  const id = createHash('sha256').update(file).digest('hex')
+function mediaLink(file, id = createHash('sha256').update(file).digest('hex')) {
   files.set(id, file)
   return { id, url: 's2p://workbench/media/' + id }
 }
@@ -75,6 +74,29 @@ async function scan(folder, force) {
   return directory.files
 }
 
+async function creationDir(root) {
+  const dir=path.join(root,'创作')
+  if (existsSync(dir)) return dir
+  const old=path.join(root,'图片')
+  if (Object.values(folders).includes(root) && statSync(old,{throwIfNoEntry:false})?.isDirectory()) {
+    renameSync(old,dir)
+    for (const [id,file] of Object.entries(folders)) {
+      if (file.startsWith(old+path.sep)) {
+        folders[id]=path.join(dir,path.relative(old,file))
+        files.set(id,folders[id])
+      }
+    }
+    await fs.writeFile(settingsPath, JSON.stringify(folders))
+  } else await fs.mkdir(dir,{recursive:true})
+  return dir
+}
+
+async function fileHash(file) {
+  const hash=createHash('sha256')
+  for await (const data of createReadStream(file)) hash.update(data)
+  return hash.digest('hex')
+}
+
 async function pick(type) {
   const { filePaths } = await dialog.showOpenDialog(type ? {
     properties: ['openFile'], filters: [{name: type === 'image' ? '图片' : '音频', extensions: fileTypes[type]}],
@@ -84,7 +106,7 @@ async function pick(type) {
   if (type) return register(file)
   await fs.mkdir(path.join(file, '素材'), {recursive:true})
   await fs.mkdir(path.join(file, '视频'), {recursive:true})
-  await fs.mkdir(path.join(file, '图片'), {recursive:true})
+  await creationDir(file)
   const id = randomUUID()
   folders[id] = file
   await fs.writeFile(settingsPath, JSON.stringify(folders))
@@ -134,8 +156,9 @@ async function command(op, x) {
     case 'bind': return saveBinding(x.id)
     case 'local': {
       const folder = folders[x.folder]
+      if (folder && existsSync(folder)) await creationDir(folder)
       const manual = []
-      for (const id of x.ids) if (folders[id] && existsSync(folders[id])) manual.push(register(folders[id]))
+      for (const id of x.ids) if (folders[id] && existsSync(folders[id])) manual.push(register(folders[id],id))
       return { path: folder, manual, files: folder ? await scan(path.join(folder,'素材'),x.force) : [] }
     }
     case 'hash': {
@@ -143,9 +166,7 @@ async function command(op, x) {
       const {size,mtimeMs} = await fs.stat(file)
       const cached = hashes.get(x.id)
       if (!x.force && cached?.size===size && cached.mtimeMs===mtimeMs) return cached.value
-      const hash = createHash('sha256')
-      for await (const data of createReadStream(file)) hash.update(data)
-      const value = hash.digest('hex')
+      const value = await fileHash(file)
       hashes.set(x.id,{size,mtimeMs,value})
       return value
     }
@@ -261,20 +282,58 @@ async function command(op, x) {
     case 'downloadImage': {
       const root=folders[x.folder]
       if (!root) throw Error('请先选择项目目录')
-      if (!x.title || /[<>:"/\\|?*\x00-\x1f]/.test(x.title)) throw Error('文件名包含不可用字符')
-      const dir=path.join(root,x.adopt?'素材':'图片')
-      await fs.mkdir(dir,{recursive:true})
-      const cached=await cache.fill(x,'preview.png')
-      const handle=await fs.open(cached,'r')
-      const {buffer}=await handle.read(Buffer.alloc(12),0,12,0)
-      await handle.close()
-      const ext=buffer[0]===255 && buffer[1]===216 ? '.jpg' : buffer.toString('ascii',8,12)==='WEBP' ? '.webp' : '.png'
-      if(x.adopt && ext==='.webp')throw Error('请将 WebP 转为 PNG 或 JPG 后关联')
-      let name=x.title
-      if (!x.adopt) while (existsSync(path.join(dir,name+ext))) name+='+'
-      const file=path.join(dir,name+ext)
-      await fs.copyFile(cached,file,x.adopt && x.overwrite ? 0 : fs.constants.COPYFILE_EXCL)
-      return x.adopt ? register(file) : path.basename(file)
+      const {title:name,legacy,adoptAs}=x
+      if (!/^图片-创作-\d{3,}$/.test(name) || (legacy && !/^图片生成-\d+-\d+$/.test(legacy)) ||
+          (adoptAs !== undefined && (!adoptAs || /[<>:"/\\|?*\x00-\x1f]/.test(adoptAs)))) throw Error('文件名包含不可用字符')
+      const dir=await creationDir(root)
+      const records=path.join(app.getPath('userData'),'creation-downloads')
+      const key=createHash('sha256').update(JSON.stringify([root,x.projectId,x.resourceId])).digest('hex')
+      const record=path.join(records,key+'.json')
+      const saved=existsSync(record) && JSON.parse(await fs.readFile(record,'utf8'))
+      let source, ext
+      if (saved) {
+        const file=path.join(dir,path.basename(saved.name))
+        if (existsSync(file) && await fileHash(file)===saved.hash) source=file
+      }
+      if (source && !adoptAs) return {name:saved.name,exists:true}
+      let cached
+      if (source) ext=path.extname(source)
+      else {
+        cached=await cache.fill(x,'preview.png')
+        const handle=await fs.open(cached,'r')
+        const {buffer}=await handle.read(Buffer.alloc(12),0,12,0)
+        await handle.close()
+        ext=buffer[0]===255 && buffer[1]===216 ? '.jpg' : buffer.toString('ascii',8,12)==='WEBP' ? '.webp' : '.png'
+        const hash=await fileHash(cached)
+        // Match legacy downloads by content before treating them as this result.
+        const candidates=[path.join(dir,name+ext)]
+        if (legacy) candidates.push(path.join(dir,legacy+ext),path.join(root,'图片',legacy+ext))
+        for (const file of candidates) {
+          if (existsSync(file) && await fileHash(file)===hash) { source=file; break }
+        }
+        if (!adoptAs) {
+          let target=source ?? candidates[0]
+          if (!source) {
+            let suffix=''
+            while (existsSync(target)) target=path.join(dir,name+(suffix+='+')+ext)
+            await fs.copyFile(cached,target,fs.constants.COPYFILE_EXCL)
+          }
+          const filename=path.basename(target)
+          if(path.dirname(target)===dir){
+            await fs.mkdir(records,{recursive:true})
+            await fs.writeFile(record,JSON.stringify({name:filename,hash}))
+          }
+          return {name:filename,exists:!!source}
+        }
+      }
+      if (ext==='.webp') throw Error('请将 WebP 转为 PNG 或 JPG 后关联')
+      const materials=path.join(root,'素材')
+      await fs.mkdir(materials,{recursive:true})
+      const target=path.join(materials,adoptAs+ext)
+      if (source) await fs.rename(source,target)
+      else await fs.copyFile(cached,target)
+      if (saved) await fs.unlink(record)
+      return register(target)
     }
     case 'frameSource': return mediaLink(await cache.fill(x,'preview.mp4')).url
     case 'cacheVideo': await cache.fill(x,'preview.mp4'); return
@@ -287,23 +346,24 @@ async function command(op, x) {
       await cache.fill(x,'cover.jpg',Buffer.from(x.image.slice(23),'base64'))
       return
     case 'saveFrame':
-    case 'openImages':
+    case 'openCreations':
     case 'openMaterials':
     case 'openVideos':
     case 'downloadVideo': {
       const root = folders[x.folder]
       if (!root) throw Error('请先选择项目目录')
-      const dir = path.join(root,op==='openImages' ? '图片' : op==='saveFrame' || op==='openMaterials' ? '素材' : '视频')
-      await fs.mkdir(dir,{recursive:true})
-      if (op==='openImages' || op === 'openVideos' || op==='openMaterials') {
+      const creation=op==='openCreations' || op==='saveFrame'
+      const dir=creation ? await creationDir(root) : path.join(root,op==='openMaterials' ? '素材' : '视频')
+      if (!creation) await fs.mkdir(dir,{recursive:true})
+      if (op==='openCreations' || op === 'openVideos' || op==='openMaterials') {
         const error = await shell.openPath(dir)
         if (error) throw Error(error)
         return
       }
       if (op==='saveFrame') {
-        if (!/^[0-9A-Za-z_-]+-[0-9]{6,}\+*$/.test(x.title)) throw Error('截帧名称无效')
+        if (!/^图片-截取-[0-9A-Za-z_-]+-[0-9]{6,}\+*$/.test(x.title)) throw Error('截取画面名称无效')
         const bytes=Buffer.from(x.png)
-        if (bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a') throw Error('截帧图片无效')
+        if (bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a') throw Error('截取画面无效')
         let name=x.title
         for (;;) {
           const file=path.join(dir,name+'.png')

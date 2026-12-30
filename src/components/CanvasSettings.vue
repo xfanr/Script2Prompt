@@ -12,7 +12,7 @@
     <el-text v-if="draft.projectId && account && draft.spaceId!==account.spaceId" type="warning">请切换回关联画布的即梦空间</el-text>
   </el-form-item>
   <el-form-item label="项目目录">
-    <el-input readonly :model-value="folder.path" placeholder="自动创建「素材」「视频」「图片」文件夹" @click="choose">
+    <el-input readonly :model-value="folder.path" placeholder="自动创建「素材」「创作」「视频」文件夹" @click="choose">
       <template #append><el-button :icon="FolderConversion" aria-label="选择目录" @click.stop="choose" /></template>
     </el-input>
   </el-form-item>

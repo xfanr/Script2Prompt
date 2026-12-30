@@ -147,8 +147,7 @@ function episodeSelectionLabel(usage: PointUsageRecord) {
       group = { id: resolved.groupId, title: resolved.groupTitle, episodes: [] }
       groups.set(resolved.groupId, group)
     }
-    const title = resolved.episodeTitle.replace(/^第\s*(\d+)\s*集$/, '$1')
-    group.episodes.push(`${title}${resolved.deleted ? '（已删除）' : ''}`)
+    group.episodes.push(`${resolved.episodeTitle}${resolved.deleted ? '（已删除）' : ''}`)
   }
   return [...groups.values()].map((group) => `《${group.title}》${group.episodes.join('/')}`).join('；')
 }

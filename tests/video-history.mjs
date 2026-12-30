@@ -19,7 +19,10 @@ try{
     imageDraft:draft,images:[{...draft,state:'done',started:1,submitId:'t',title:'图片生成-001',nodeId:'n',
       results:[{resourceId:'r1',discarded:true},{resourceId:'r2',adopted:'客厅'}]}]}
   const imported=normalizeAppState(JSON.parse(JSON.stringify(state)),defaults)
-  assert.deepEqual(imported.episodeGroups[0].dreamina.images,group.dreamina.images)
+  assert.deepEqual(imported.episodeGroups[0].dreamina.images,[{...group.dreamina.images[0],firstNumber:1}])
+  const {nextImageNumber,imageTitle}=await server.ssrLoadModule('/src/canvasProject.ts')
+  assert.equal(imageTitle(nextImageNumber(imported.episodeGroups[0].dreamina.images)),'图片-创作-003')
+  assert.equal(imageTitle(1001),'图片-创作-1001')
   const files=new Map([...buildDataFiles(state)].map(([path,f])=>[path,parseDataFile(JSON.stringify(f),path)]))
   const restored=mergeDownloadedFiles(createInitialState(defaults),files)
   assert.deepEqual(restored.episodeGroups.find(g=>g.id===group.id).dreamina.imageDraft,draft)

@@ -181,7 +181,10 @@ try {
     project.value.dreamina.images=[{nodeId:'generated'}]
     nodes.set('generated',{nodeId:'generated',type:'image',title:'测试服装',status:'success'})
     nodes.set('draft',{nodeId:'draft',type:'image',title:'图片生成-002',status:'success'})
+    const titles=['图片-创作-002','图片-截取-15-1-2A-008533']
+    for(const title of titles)nodes.set(title,{nodeId:title,type:'image',title,status:'success'})
     await canvas.refresh()
+    check(titles.every(title=>!canvas.link(image(title))),'creation or capture auto-linked')
     check(!canvas.link(image('测试服装')) && !canvas.link(image('图片生成-002')),'generation history auto-linked')
     app.unmount()
   })

@@ -2,7 +2,7 @@ import { defineComponent, h, type Component } from 'vue'
 import {
   ListCheckbox, AddFour, AllApplication, ListTwo, Attention, Baby, Camera, Optimize, Square, CheckCorrect, CheckOne, CheckSmall, CircleRightUp, CityOne,
   Close as ParkClose, CloseSmall, Copy, Creative, Crown, DataArrival, SettingComputer, Delete as ParkDelete, Airplay, Refresh as ParkRefresh, RefreshOne, Down, DownloadTwo,
-  FileMusic as ParkFileMusic, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Left, Lightning, ListView, Local, Logout, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
+  FileMusic as ParkFileMusic, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Left, Lightning, ListView, Local, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
   FolderConversion as ParkFolderConversion, Peoples, Pause, PlayOne, PlaybackProgress, Plus as ParkPlus, ReduceUser, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingOne, SettingTwo,
   Slide, SlideTwo, SortTwo, SplitTurnDownRight as ParkSplitTurnDownRight, SubtractSelection, SubtractSelectionOne, SunOne, Switch as ParkSwitch, Sync,
   Text as ParkText, VideoTwo, Undo, Up, UploadTwo, User as ParkUser, VipOne, Voice, VoiceOff, Wallet, Write,
@@ -34,7 +34,6 @@ export const ArrowDown = icon(Down)
 export const ArrowUp = icon(Up)
 export const ArrowLeft = icon(Left)
 export const ArrowRight = icon(Right)
-export const HomeBackIcon = icon(Logout)
 export const PointBalanceIcon = icon(Lightning, 'filled', headerIconFill)
 export const JimengIcon = defineComponent({
   name: 'JimengIcon',
@@ -95,14 +94,13 @@ export const Moon = icon(ParkMoon)
 export const MoreFilled = icon(More, 'filled')
 export const MoreOneIcon = icon(MoreOne)
 export const Mute = icon(VoiceOff)
-export const Notebook = icon(Slide, 'filled', headerIconFill)
 export const Plus = icon(AddFour)
 export const Position = icon(Outdoor)
 export const Refresh = icon(Sync)
 export const UndoIcon = icon(Undo)
 export const Search = icon(ParkSearch)
 export const Setting = icon(SettingTwo)
-export const ProjectSettingIcon = icon(SettingOne, 'filled', headerIconFill)
+export const DialogueIcon = icon(Message)
 export const ProjectCardSettingIcon = icon(SettingOne)
 export const Share = icon(CircleRightUp)
 export const Sort = icon(SortTwo)

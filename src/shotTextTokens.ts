@@ -42,7 +42,8 @@ export function shotTextTokens(text: string, characters: ShotTextCharacter[], bl
   }
 
   for (const { from, to, label } of shotReferenceRanges(text, blocks)) {
-    if (overlaps(from, to)) continue
+    // Explicit references keep their widget inside comments. Plain brackets stay text.
+    if (!blocks && overlaps(from, to)) continue
     tokens.push({ from, to, label })
     excluded.push({ from, to })
   }
