@@ -1,11 +1,11 @@
 import { defineComponent, h, type Component } from 'vue'
 import {
   ListCheckbox, AddFour, AllApplication, ListTwo, Attention, Baby, Camera, Optimize, Square, CheckCorrect, CheckOne, CheckSmall, CircleRightUp, CityOne,
-  Close as ParkClose, CloseSmall, Copy, Creative, Crown, DataArrival, SettingComputer, Delete as ParkDelete, Airplay, Refresh as ParkRefresh, RefreshOne, Down, DownloadTwo,
+  Close as ParkClose, CloseSmall, ClearFormat, Copy, Creative, Crown, DataArrival, SettingComputer, Delete as ParkDelete, Airplay, Refresh as ParkRefresh, RefreshOne, Down, DownloadTwo,
   FileMusic as ParkFileMusic, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Left, Lightning, ListView, Local, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
   FolderConversion as ParkFolderConversion, Peoples, Pause, PlayOne, PlaybackProgress, Plus as ParkPlus, ReduceUser, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingOne, SettingTwo,
   Slide, SlideTwo, SortTwo, SplitTurnDownRight as ParkSplitTurnDownRight, SubtractSelection, SubtractSelectionOne, SunOne, Switch as ParkSwitch, Sync,
-  Text as ParkText, VideoTwo, Undo, Up, UploadTwo, User as ParkUser, VipOne, Voice, VoiceOff, Wallet, Write,
+  Text as ParkText, VideoOne, VideoTwo, Undo, Up, UploadTwo, User as ParkUser, VipOne, Voice, VoiceOff, Wallet, Write,
 } from '@icon-park/vue-next'
 import '@icon-park/vue-next/styles/index.css'
 
@@ -25,6 +25,7 @@ const headerIconFill = 'url(#workbench-header-gradient)'
 export const PromptTextIcon = icon(ParkText)
 export const CreationTabIcon = icon(Optimize, 'filled', headerIconFill)
 export const CameraIcon = icon(Camera)
+export const ShotCameraIcon = icon(VideoOne, 'filled', headerIconFill)
 export const ShotVideoIcon = icon(VideoTwo)
 export const MaterialListIcon = icon(ListTwo)
 export const MaterialGridIcon = icon(AllApplication)
@@ -58,6 +59,7 @@ export const CopyDocument = icon(Copy)
 export const CrownFilled = icon(Crown, 'filled')
 export const DataAnalysis = icon(SlideTwo)
 export const DataLine = icon(Slide)
+export const ClearIcon = icon(ClearFormat)
 export const Delete = icon(ParkDelete)
 export const DeleteCharacterIcon = icon(ReduceUser)
 export const DocumentCopy = icon(RightSmallUp)

@@ -177,6 +177,26 @@ async page => {
   await button('演出时长').hover()
   await page.locator('.adjust-duration:visible').getByText('2.5',{exact:true}).click()
   check((await read())[3].content[0].duration===2.5,'implicit action was not adjusted')
+  await editor.focus()
+  await press('Control+a')
+  await paste([shot('中景', say('甲', 1)), shot('近景', ...Array.from({ length: 12 }, (_, i) => say(i % 2 ? '甲' : '乙', 2)))])
+  const panel = page.locator('.shot-timing-popover:visible')
+  let shortHeight
+  for (const i of [0, 1]) {
+    await editor.locator('[data-precision-line]').nth(i).click()
+    await panel.waitFor()
+    const layout = await panel.evaluate(el => {
+      const list = el.querySelector('.shot-timing-list .el-scrollbar__wrap')
+      const title = el.querySelector('.shot-performance header')
+      const top = title.getBoundingClientRect().top
+      list.scrollTop = 100
+      return { height: el.offsetHeight, scroll: list.scrollTop, fixed: top === title.getBoundingClientRect().top }
+    })
+    if (!i) shortHeight = layout.height
+    check(layout.height === shortHeight && layout.scroll === i * 100 && layout.fixed, 'only the timing list should scroll')
+    await panel.locator('[role="dialog"]').first().press('Escape')
+    await panel.waitFor({ state: 'hidden' })
+  }
   await page.evaluate(() => { delete navigator.clipboard })
   return 'Shot editor checks passed'
 }

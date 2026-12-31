@@ -8,14 +8,14 @@
     virtual-triggering
     :placement="sideTimingPanel ? 'right-start' : 'bottom-start'"
     :show-arrow="false"
-    :width="activePrecision ? 352 : presetEditor && insertion ? 224 : 320"
+    :width="activePrecision ? (activeFirstFrame ? 352 : 920) : presetEditor && insertion ? 224 : 320"
     :append-to="presetEditor ? dialogHost : undefined"
     :popper-class="activePrecision ? 'shot-token-popover shot-timing-popover' : 'shot-token-popover'"
     @show="focusPopover(true)"
   >
     <div ref="popoverContent" role="dialog" :tabindex="activePrecision ? -1 : undefined"
       :aria-label="activeFirstFrame ? '首帧设置' : activePrecision ? '分镜时长' : pickerTitle"
-      @keydown.esc.stop.prevent="abandonBlock">
+      @paste="pasteCameraSettings" @keydown.esc.stop.prevent="abandonBlock">
       <div v-if="activeFirstFrame" class="shot-reference-editor">
         <div class="shot-reference-entry">
           <strong>首帧</strong>
@@ -32,15 +32,22 @@
         <ShotBlockActions remove-label="移除" switch-label="分镜" @remove="removeTimeBlock(0)"
           @switch-block="toggleFirstFrame(false)" />
       </div>
-      <ShotLineTimingFields v-else-if="activeTimingRow" :key="activeTimingRow.lineStart" :row="activeTimingRow" :translations="translations" :voices="voices" :camera-presets="cameraPresets"
+      <ShotLineTimingFields v-else-if="activeTimingRow" :index="shotIndex" :key="activeTimingRow.lineStart" :row="activeTimingRow" :translations="translations" :voices="voices" :camera-presets="cameraPresets"
         :characters="characters" :preset-editor="presetEditor" :allow-first-frame="!presetEditor && activeTimingRow.lineStart === 0"
         @change="savePrecision" @tone-change="saveDialogueNotes" @camera-change="saveShotCamera"
         @set-first-frame="toggleFirstFrame(true)"
         @remove="removeTimeBlock(activeTimingRow.lineStart)">
-        <template v-if="!presetEditor">
-          <el-button v-bind="copyIcon('camera:' + shotIndex)" title="复制当前镜头源码" aria-label="复制当前镜头源码" text type="primary" @click="copyCameraShot" />
-          <el-button :icon="ArrowUp" title="上移镜头" aria-label="上移镜头" text type="primary" :disabled="shotIndex <= 0" @click="moveCameraShot(-1)" />
-          <el-button :icon="ArrowDown" title="下移镜头" aria-label="下移镜头" text type="primary" :disabled="shotIndex >= shotGroups.length - 1" @click="moveCameraShot(1)" />
+        <template v-if="!presetEditor" #settings>
+          <el-button v-bind="copyIcon('settings:' + shotIndex)" size="small" text
+            title="复制镜头设置，选中目标镜头后按 Ctrl+V" @click="copyCameraSettings">复制</el-button>
+        </template>
+        <template v-if="!presetEditor" #default>
+          <el-button v-bind="copyIcon('camera:' + shotIndex)" size="small" text @mousedown.stop
+            title="复制镜头整段，在空白行按 Ctrl+V" @click="copyCameraShot">复制整段</el-button>
+        </template>
+        <template v-if="!presetEditor" #move>
+          <el-button :icon="ArrowUp" title="上移镜头" aria-label="上移镜头" text :disabled="shotIndex <= 0" @click="moveCameraShot(-1)" />
+          <el-button :icon="ArrowDown" title="下移镜头" aria-label="下移镜头" text :disabled="shotIndex >= shotGroups.length - 1" @click="moveCameraShot(1)" />
         </template>
       </ShotLineTimingFields>
       <div v-else class="shot-insert-picker" :class="{ 'prop-picker': !presetEditor || activeToken }"
@@ -127,7 +134,7 @@ import { AddIcon, ArrowDown, ArrowUp, Check, Search } from '../icons'
 import { editContent, fromRows, rowsOf, selectedContent, setDialogueNotes } from '../shotEditing'
 import { notify } from '../notification'
 import { createId as newLineId } from '../defaults'
-import { dialogueNodes, projectDocument, type ShotDocument, type TimedNode } from '../shotDocument'
+import { cameraSchema, dialogueNodes, projectDocument, type ShotDocument, type TimedNode } from '../shotDocument'
 import { readShotClipboard } from '../shotClipboard'
 import ShotBlockActions from './ShotBlockActions.vue'
 import { firstFrameBodyStart, hasFirstFrame, parseShotComments } from '../firstFrame'
@@ -524,6 +531,7 @@ onMounted(() => {
           return true
         },
         paste(event, view) {
+          if (pasteCameraSettings(event)) return true
           if (props.presetEditor) return false
           const data = readShotClipboard(event.clipboardData?.getData('text/plain') ?? '')
           if (!data) return false
@@ -860,6 +868,30 @@ const shotGroups = computed(() => {
 const shotIndex = computed(() => source.value.precision.findIndex(row => row.lineStart === activePrecision.value?.lineStart))
 
 const { copyWithFeedback, copyIcon } = useActionFeedback()
+const cameraClipboardPrefix = 'Script2Prompt:camera:'
+function copyCameraSettings() {
+  return copyWithFeedback(cameraClipboardPrefix + JSON.stringify(activeTimingRow.value!.camera ?? {}), 'settings:' + shotIndex.value)
+}
+
+function pasteCameraSettings(event: ClipboardEvent) {
+  const text = event.clipboardData?.getData('text/plain')
+  if (!text?.startsWith(cameraClipboardPrefix)) return false
+  event.preventDefault()
+  if (!activeTimingRow.value || activeFirstFrame.value) {
+    notify.warning('请先选中目标镜头块')
+    return true
+  }
+  let camera: ShotCameraSettings
+  try {
+    camera = cameraSchema.parse(JSON.parse(text.slice(cameraClipboardPrefix.length)))
+  } catch {
+    notify.warning('镜头设置格式无效')
+    return true
+  }
+  saveShotCamera(Object.keys(camera).length ? camera : undefined)
+  return true
+}
+
 function copyCameraShot() {
   return copyWithFeedback(sourceJson(shotGroups.value[shotIndex.value]), 'camera:' + shotIndex.value)
 }

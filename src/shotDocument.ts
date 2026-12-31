@@ -14,7 +14,7 @@ export type EditorProjection = {
 const lineText = z.string().regex(/^[^\r\n]*$/)
 const speed = z.literal([4, 5, 6, 7, 8])
 const duration = z.number().nonnegative()
-const camera = z.strictObject({
+export const cameraSchema = z.strictObject({
   scale: lineText.optional(), composition: lineText.optional(), angle: lineText.optional(),
   movement: lineText.optional(), text: z.string().optional(),
 })
@@ -41,7 +41,7 @@ const part = z.union([lineText, z.discriminatedUnion('type', partNodes)])
 const paragraph = z.strictObject({ type: z.literal('paragraph'), content: z.array(part) })
 const line = z.union([lineText, z.discriminatedUnion('type', [...partNodes, paragraph])])
 const shot = z.strictObject({
-  type: z.literal(['shot', 'firstFrame']), content: z.array(line), camera: camera.optional(),
+  type: z.literal(['shot', 'firstFrame']), content: z.array(line), camera: cameraSchema.optional(),
   hidden: z.literal(true).optional(), keepOnEmpty: z.literal(true).optional(), tenths: z.int().nonnegative().optional(),
 })
 const nodes = [...partNodes, paragraph, shot] as const
