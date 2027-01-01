@@ -1,3 +1,4 @@
+import { shortEpisodeTitle } from './episodeContacts'
 import { createId } from './defaults'
 import type { Episode, EpisodeGroup, EpisodeProductionData, PointEpisodeReference, PointInvoice, PointUsageRecord } from './types'
 
@@ -66,8 +67,7 @@ export function formatPointInvoiceExport(source: PointInvoice, episodes: Episode
       }
       row.date = row.date < usage.date ? row.date : usage.date
       row.points += usage.points / usage.episodes.length
-      const match = /^(?:第\s*)?(\d+)(?:\s*集)?$/.exec(resolved.episodeTitle.trim())
-      const title = match ? String(Number(match[1])).padStart(2, '0') : resolved.episodeTitle
+      const title = shortEpisodeTitle(resolved.episodeTitle)
       row.episodes.set(reference.episodeId, `${title}${resolved.deleted ? '（已删除）' : ''}`)
     }
   }

@@ -33,13 +33,9 @@
         </el-form-item>
       </section>
     </div>
-    <section v-if="$slots.details" class="outfit-library">
-      <header class="character-editor-section-heading">
-        <h3 class="character-editor-section-title">服装列表</h3>
-        <AddOutfitButton icon-only :names="outfitNames" @add="addOutfit" />
-      </header>
-      <el-scrollbar ref="tabs" height="172px" view-class="outfit-list" aria-label="服装列表">
-        <div v-for="card in outfitCards" :key="card.id" class="outfit-row" :class="{ selected: card.id === activeOutfitId }">
+    <CharacterOutfitPicker v-if="$slots.details" v-model="activeOutfitId" :outfits="outfitOptions" :assignment-units="assignmentUnits"
+      :can-undo="!!previousUnits" @assign="assign" @undo="undoAssignment" @add="addOutfit" v-slot="{index}">
+      <template v-for="card in [outfitCards[index]]" :key="card.id">
           <el-input v-if="editingOutfit?.id === card.id" :ref="el => renameInput = el as InputInstance" v-model="renameDraft" aria-label="服装名称"
             @blur="finishRename" @keydown.enter.stop.prevent="finishRename" @keydown.esc.stop.prevent="editingOutfit = null" />
           <template v-else>
@@ -49,30 +45,20 @@
               <el-button :icon="Delete" text size="small" :disabled="outfitCards.length === 1 || hasExternalUnits(card)" :title="outfitCards.length === 1 ? '至少保留一套服装' : hasExternalUnits(card) ? '此服装仍用于本次范围外的单元' : '删除服装'" aria-label="删除服装" @click="remove(card.id)" />
             </div>
           </template>
-        </div>
-      </el-scrollbar>
-    </section>
-    <section v-if="$slots.details" class="character-outfit-assignment">
-      <header class="character-editor-section-heading">
-        <h3 class="character-editor-section-title">单元分配</h3>
-        <el-button :icon="UndoIcon" text size="small" aria-label="撤销分配" title="撤销分配" :disabled="!previousUnits" @click="undoAssignment" />
-        <el-link v-if="assignmentUnits.length > 4 && unassignedUnits.length" underline="never" @click="pendingOnly = !pendingOnly">{{ pendingOnly ? '显示全部' : '只看待配' }}</el-link>
-        <el-link type="primary" underline="never" href="#" :disabled="!unassignedUnits.length" @click.prevent="assign(unassignedUnits.map(unitKey))">全选待分配</el-link>
-      </header>
-      <CharacterUnitAssignment :units="visibleUnits" :active-outfit-id="activeOutfitId" hide-controls
-        class="has-fixed-rows" @assign-units="assign" />
-    </section>
+      </template>
+    </CharacterOutfitPicker>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watchPostEffect } from 'vue'
-import type { InputInstance, ScrollbarInstance } from 'element-plus'
+import { computed, nextTick, reactive, ref } from 'vue'
+import type { InputInstance } from 'element-plus'
 import { createId, DEFAULT_OUTFIT_NAME } from '../defaults'
 import { useDraftUndo } from '../notification'
-import { Delete, WriteIcon, UndoIcon } from '../icons'
+import { Delete, WriteIcon } from '../icons'
 import AddOutfitButton from './AddOutfitButton.vue'
 import InlineDescription from './InlineDescription.vue'
+import CharacterOutfitPicker from './CharacterOutfitPicker.vue'
 import CharacterUnitAssignment from './CharacterUnitAssignment.vue'
 import type { CharacterOutfit } from '../types'
 
@@ -101,8 +87,6 @@ const assignmentUnits = computed(() => props.units.map(unit => {
   const outfit = assignedOutfit(unit)
   return { id: unitKey(unit), label: unit.label, note: unit.voiceOnly ? '仅音色' : outfit ? outfitLabel(outfit) : '待分配', pending: !outfit && !unit.voiceOnly, disabled: unit.voiceOnly, outfitId: unit.voiceOnly ? undefined : outfit?.id }
 }))
-const pendingOnly = ref(false)
-const visibleUnits = computed(() => pendingOnly.value && unassignedUnits.value.length ? assignmentUnits.value.filter(unit => unit.pending) : assignmentUnits.value)
 const hasIncompleteSingle = computed(() => outfits.value.length < 2 && unassignedUnits.value.length > 0)
 const editingOutfit = ref<CharacterOutfit | null>(null)
 const renameDraft = ref('')
@@ -110,11 +94,6 @@ const renameInput = ref<InputInstance>()
 
 const outfitOptions = computed(() => outfitCards.value.map(card => ({ id: card.id, note: outfitLabel(card) })))
 const outfitNames = computed(() => outfitOptions.value.map(option => option.note))
-const tabs = ref<ScrollbarInstance>()
-watchPostEffect(() => {
-  const index = outfitCards.value.findIndex(card => card.id === activeOutfitId.value)
-  tabs.value?.wrapRef?.querySelectorAll('.outfit-row')[index]?.scrollIntoView({ block: 'nearest' })
-})
 defineExpose({ renameDirty: computed(() => !!editingOutfit.value && renameDraft.value !== editingOutfit.value.note), hasIncompleteSingle, assignedUnits: singleUnits, singleOutfitId: computed(() => singleOutfit.id) })
 const sameUnit = (a: Unit, b: Unit) => a.episodeId === b.episodeId && a.unitNumber === b.unitNumber
 const unitKey = (unit: Unit) => `${unit.episodeId}:${unit.unitNumber}`

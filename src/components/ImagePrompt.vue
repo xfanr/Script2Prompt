@@ -15,7 +15,7 @@
 <script setup lang="ts">
 import {ref,watch,onMounted} from 'vue'
 import {CloseIcon,Plus} from '../icons'
-import type {ImageDraft,ImageRef} from '../canvasProject'
+import {imagePromptParts,type ImageDraft,type ImageRef} from '../canvasProject'
 const props=defineProps<{draft:ImageDraft;urls:Record<string,string>}>()
 defineEmits(['choose'])
 const editor=ref<HTMLElement>()
@@ -23,20 +23,21 @@ const menu=ref(false)
 let target:Range|undefined
 function chip(item:ImageRef){
   const tag=document.createElement('span')
+  tag.className='shot-editor-token manual-reference'
   tag.dataset.ref=item.id
   tag.contentEditable='false'
   const img=document.createElement('img')
   if(props.urls[item.id])img.src=props.urls[item.id]
-  tag.append(img,item.name)
+  img.className='shot-editor-token-icon'
+  const label=document.createElement('span')
+  label.textContent=item.name
+  tag.append(img,label)
   return tag
 }
 function render(){
   const el=editor.value!
   el.replaceChildren()
-  for(const part of props.draft.prompt.split(/(\{\{ref:[\w-]+\}\})/)){
-    const item=props.draft.refs.find(r=>part==='{{ref:'+r.id+'}}')
-    if(part)el.append(item?chip(item):part)
-  }
+  for(const part of imagePromptParts(props.draft))el.append(typeof part==='string'?part:chip(part))
   menu.value=false
 }
 onMounted(render)
@@ -90,10 +91,10 @@ function newline(e:KeyboardEvent){
 defineExpose({render,insert})
 </script>
 <style scoped>
-.image-prompt{white-space:pre-wrap;overflow-wrap:anywhere;min-height:76px;max-height:24vh;overflow:auto;outline:none;line-height:1.8;cursor:text;user-select:text}
+.image-prompt{white-space:pre-wrap;overflow-wrap:anywhere;min-height:76px;max-height:24vh;overflow:auto;outline:none;font-size:14px;line-height:22px;cursor:text;user-select:text}
 .image-prompt:empty:before{content:attr(data-placeholder);color:var(--el-text-color-placeholder)}
-.image-prompt :deep([data-ref]){display:inline-flex;align-items:center;gap:4px;vertical-align:middle;padding:1px 6px 1px 2px;border-radius:6px;background:var(--el-color-primary-light-9);color:var(--el-color-primary)}
-.image-prompt :deep(img),.mention-option .el-image{width:22px;height:22px;object-fit:cover;border-radius:4px}
+.image-prompt :deep([data-ref]){cursor:text}
+.mention-option .el-image{width:22px;height:22px;object-fit:cover;border-radius:4px}
 .mention-option{width:100%;justify-content:flex-start;margin:0}
 .mention-option .el-image{margin-right:8px}
 .canvas-row{justify-content:space-between}

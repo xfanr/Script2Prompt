@@ -12,8 +12,8 @@ export function clearInteriorSplitEpisodeNumbers(episodes: Episode[]) {
   })
 }
 
-export function consecutiveEpisodeGroups(episodes: Episode[]) {
-  const ranges: Episode[][] = []
+export function consecutiveEpisodeGroups<T extends {title:string;groupId?:string|null}>(episodes: T[]) {
+  const ranges: T[][] = []
   episodes.forEach((episode) => {
     const previousRange = ranges[ranges.length - 1]
     const previous = previousRange?.[previousRange.length - 1]
@@ -26,6 +26,18 @@ export function consecutiveEpisodeGroups(episodes: Episode[]) {
     }
   })
   return ranges
+}
+
+export function episodeMenuOptions<T extends {label:string}>(options:T[]) {
+  const episodes = options.map(option=>({title:option.label, option})).sort((a,b)=>episodeNumber(a.title)-episodeNumber(b.title))
+  return consecutiveEpisodeGroups(episodes).reverse().flatMap((group,column)=>
+    group.map(({option},row)=>({...option, episodeCell: (row+1)+' / '+(column+1)})))
+}
+
+// Element Plus renders the option slot inside the grid item.
+export function vEpisodeCell(el:HTMLElement, {value}:{value?:string}) {
+  const item = el.closest<HTMLElement>('.el-cascader-node')
+  if (item) item.style.gridArea = value ?? ''
 }
 
 export function episodePreviewRanges(episodes: Episode[]) {

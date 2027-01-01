@@ -7,6 +7,18 @@ import App from './App.vue'
 import { loadInitialGlobalConfig } from './config'
 import { LocalRepository } from './storage'
 
+let previewPress: PointerEvent | undefined
+document.addEventListener('pointerdown',event=>{
+  if(event.target instanceof HTMLImageElement && event.target.matches('.el-image-viewer__img')) previewPress=event
+},true)
+document.addEventListener('click',event=>{
+  const start=previewPress
+  previewPress=undefined
+  if(start && start.target===event.target && Math.hypot(event.clientX-start.clientX,event.clientY-start.clientY)<5){
+    (event.target as HTMLElement).closest('.el-image-viewer__wrapper')?.querySelector<HTMLElement>('.el-image-viewer__close')?.click()
+  }
+},true)
+
 async function bootstrap() {
   try {
     const initialGlobalConfig = await loadInitialGlobalConfig()

@@ -122,7 +122,7 @@ async function test(){
   await invoke('downloadVideo',{...failed,folder,title:'1-1-2'})
   const cache=path.join(root,'s2p-preview')
   const dir=path.join(cache,require('node:crypto').createHash('sha256').update('p:clip').digest('hex'))
-  const names=['preview.mp4','preview.png','preview.mp3','cover.jpg']
+  const names=['preview.mp4','preview.png','preview.mp3','cover-224.jpg']
   const day=86400000
   const age=days=>names.forEach(name=>fs.utimesSync(path.join(dir,name),new Date(),new Date(Date.now()-days*day)))
   age(6)

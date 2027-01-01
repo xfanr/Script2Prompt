@@ -374,12 +374,12 @@ async function command(op, x) {
     case 'frameSource': return mediaLink(await cache.fill(x,'preview.mp4')).url
     case 'cacheVideo': await cache.fill(x,'preview.mp4'); return
     case 'videoCover': {
-      const file = await cache.find(x,'cover.jpg')
+      const file = await cache.find(x,'cover-224.jpg')
       return file && mediaLink(file).url
     }
     case 'saveVideoCover':
       if (!x.image.startsWith('data:image/jpeg;base64,') || x.image.length > 128*1024) throw Error('无效的视频缩略图')
-      await cache.fill(x,'cover.jpg',Buffer.from(x.image.slice(23),'base64'))
+      await cache.fill(x,'cover-224.jpg',Buffer.from(x.image.slice(23),'base64'))
       return
     case 'saveFrame':
     case 'openCreations':

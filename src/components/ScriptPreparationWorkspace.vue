@@ -212,22 +212,10 @@
                 </div>
 
                 <template v-if="selectedCharacter">
-                  <div class="preparation-section-heading"><h2>服装分配</h2></div>
-                  <section class="material-card preparation-person-card">
-                    <el-form class="preparation-person-fields" label-position="top">
-                      <CharacterUnitAssignment :units="assignmentUnits" :active-outfit-id="activeOutfitId" @assign-units="assignOutfit">
-                        <template #assignment-label>
-                          <span class="material-card-name-area">
-                            <UiEmoji class="material-card-type" :emoji="characterTypeEmoji(selectedCharacter)" />
-                            <span class="material-card-name" :title="selectedCharacter.name">{{ selectedCharacter.name }}</span>
-                          </span>
-                        </template>
-                        <template #picker>
-                          <CharacterOutfitPicker v-model="activeOutfitId" :outfits="assignmentOutfits" @add="addOutfit" />
-                        </template>
-                      </CharacterUnitAssignment>
-                    </el-form>
-                  </section>
+                  <el-form class="character-outfit-editor has-details preparation-person-fields" label-position="top">
+                    <CharacterOutfitPicker :key="selectedCharacter.id" v-model="activeOutfitId" :outfits="assignmentOutfits"
+                      :assignment-units="assignmentUnits" :can-undo="!!undoOutfit" @assign="assignOutfit" @undo="undoOutfit?.()" @add="addOutfit" />
+                  </el-form>
 
                 </template>
               </div>
@@ -358,7 +346,7 @@
         type="textarea"
         :rows="18"
         aria-label="批量剧本"
-        placeholder="第1集&#10;1-1 日 内 客厅&#10;人物：……"
+        placeholder="第 01 集&#10;1-1 日 内 客厅&#10;人物：……"
       />
       <template #footer>
         <el-button class="circle-toggle" :icon="OrganizeScriptIcon" text circle :bg="organizeOnImport" :aria-pressed="organizeOnImport" aria-label="自动整理正文" title="自动整理正文" @click="organizeOnImport = !organizeOnImport" />
@@ -393,7 +381,6 @@ import { missingLines, prepareLines } from '../translations'
 import PreparationShotExchange from './PreparationShotExchange.vue'
 import ShotDurationLimitMenu from './ShotDurationLimitMenu.vue'
 import CharacterOutfitPicker from './CharacterOutfitPicker.vue'
-import CharacterUnitAssignment from './CharacterUnitAssignment.vue'
 import { mapCharacterUnitReferences } from '../characterScopes'
 import { preparedSceneAssets } from '../sceneAssets'
 import { characterTypeEmoji, characterUnits as formalCharacterUnits, shotOutfitSelection } from '../sharedCharacters'
@@ -776,11 +763,19 @@ async function showUnsplitShot() {
   const card = shotPane.value?.querySelector<HTMLButtonElement>('.preparation-shot-preview-card.selected .preparation-shot-preview-number')
   card?.focus()
 }
+const undoOutfit = ref<() => void>()
+watch(selectedCharacter, () => { undoOutfit.value = undefined })
 function assignOutfit(ids: string[]) {
-  for (const item of characterUnits.value) if (ids.includes(item.unit.id)) item.usage.outfitId = activeOutfitId.value
+  const previous = characterUnits.value.filter(item => ids.includes(item.unit.id)).map(({usage}) => ({usage, outfitId:usage.outfitId}))
+  undoOutfit.value = () => {
+    for (const {usage,outfitId} of previous) usage.outfitId = outfitId
+    undoOutfit.value = undefined
+  }
+  for (const {usage} of previous) usage.outfitId = activeOutfitId.value
 }
 
 function addOutfit(name: string) {
+  undoOutfit.value = undefined
   const asset = selectedCharacter.value!
   const appearanceDescription = asset.isEnsemble ? activeEnsembleAppearanceTemplate(props.state.globalConfig).content.trim() || DEFAULT_ENSEMBLE_APPEARANCE_TEMPLATE : ''
   if (asset.outfits.length < 2) {
@@ -1275,17 +1270,8 @@ function setShotOutfit(characterId: string, outfitId: string) {
   border: 0;
   flex-shrink: 0;
 }
-.preparation-person-card {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 16px;
-  padding: 16px;
-}
-.preparation-person-card:hover {
-  background: var(--el-fill-color-extra-light);
-}
-.preparation-person-fields {
+.character-outfit-editor.has-details.preparation-person-fields {
+  grid-template-areas: "library assignment";
   --character-assignment-unit-bg: var(--el-fill-color-light);
   min-width: 0;
 }

@@ -1,6 +1,6 @@
 import { defineComponent, h, type Component } from 'vue'
 import {
-  ListCheckbox, AddFour, AllApplication, ListTwo, Attention, Baby, Camera, Optimize, Square, CheckCorrect, CheckOne, CheckSmall, CircleRightUp, CityOne,
+  ApplicationOne, WavesLeft, Filter, ListCheckbox, AddFour, AllApplication, ListTwo, Attention, Baby, Camera, Optimize, Square, CheckCorrect, CheckOne, CheckSmall, CircleRightUp, CityOne,
   Close as ParkClose, CloseSmall, ClearFormat, Copy, Creative, Crown, DataArrival, SettingComputer, Delete as ParkDelete, Airplay, Refresh as ParkRefresh, RefreshOne, Down, DownloadTwo,
   FileMusic as ParkFileMusic, Flag as ParkFlag, FolderMinus, FolderSuccess, Format, FormatBrush, GoStart as ParkGoStart, GoEnd as ParkGoEnd, FilePdf as ParkFilePdf, Left, Lightning, ListView, Local, Message, Moon as ParkMoon, More, MoreOne, MovieBoard, Outdoor, Socks,
   FolderConversion as ParkFolderConversion, Peoples, Pause, PlayOne, PlaybackProgress, Plus as ParkPlus, ReduceUser, Right, RightSmallUp, RightUser, Search as ParkSearch, SeoFolder, SettingOne, SettingTwo,
@@ -22,6 +22,9 @@ function icon(component: Component, theme: 'outline' | 'filled' = 'outline', fil
 
 const headerIconFill = 'url(#workbench-header-gradient)'
 
+export const ImageModelIcon = icon(ApplicationOne)
+export const AudioGenerationIcon = icon(WavesLeft)
+export const FilterIcon = icon(Filter)
 export const PromptTextIcon = icon(ParkText)
 export const CreationTabIcon = icon(Optimize, 'filled', headerIconFill)
 export const CameraIcon = icon(Camera)

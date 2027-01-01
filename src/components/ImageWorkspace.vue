@@ -1,26 +1,46 @@
 <template>
-  <main class="main-stage image-studio" aria-label="图片工作区" @dragover.prevent @drop.prevent="drop" @paste="paste">
+  <main class="main-stage image-studio" aria-label="创作工作区" @dragover.prevent @drop.prevent="drop" @paste="paste">
     <header class="canvas-row">
-      <strong>图片</strong>
-      <el-input v-model="query" :prefix-icon="Search" clearable placeholder="搜索提示词或素材"/>
-      <el-select v-model="filter" placeholder="生成状态" clearable>
-        <el-option v-for="(label,value) in statuses" :key="value" :value="value" :label="label"/>
-      </el-select>
-      <el-button text :icon="FolderConversion" @click="openFolder">打开创作目录</el-button>
+      <el-input v-if="searching" ref="searchInput" v-model="query" clearable placeholder="搜索提示词或素材" @keydown.esc="closeSearch"/>
+      <div class="tools">
+        <el-button text :icon="Search" aria-label="搜索创作" title="搜索提示词或素材" :aria-expanded="searching" @click="searching?closeSearch():openSearch()"/>
+        <el-dropdown trigger="click" @command="filter=$event">
+          <el-button text :icon="FilterIcon" aria-label="筛选生成状态" :title="filter?statuses[filter]:'生成状态'" :type="filter?'primary':'default'"/>
+          <template #dropdown><el-dropdown-menu>
+            <el-dropdown-item command="" :aria-current="!filter">全部</el-dropdown-item>
+            <el-dropdown-item v-for="(label,value) in statuses" :key="value" :command="value" :aria-current="filter===value">{{label}}</el-dropdown-item>
+          </el-dropdown-menu></template>
+        </el-dropdown>
+        <el-button text :icon="FolderOpened" title="打开创作目录" aria-label="打开创作目录" @click="openFolder"/>
+      </div>
     </header>
-    <el-scrollbar ref="scroll" class="results">
+    <el-scrollbar ref="scroll" class="results" @scroll="updateScroll">
       <el-empty v-if="!records.length" :image-size="80" :description="query||filter?'没有匹配的图片':'输入画面描述，或从左侧点击素材开始创作'"/>
-      <article v-for="b in records" :key="b.submitId">
+      <template v-for="(b,index) in records" :key="b.submitId">
+      <div class="day" v-if="!index || day(b.started)!==day(records[index-1].started)">{{day(b.started)}}</div>
+      <article>
         <div class="record-head">
-          <div v-if="b.refs.length" class="record-refs">
-            <el-image v-for="r in b.refs" :key="r.id" fit="cover" :title="r.name" :src="urls[r.id]" @click="view=urls[r.id]"/>
+          <div class="record-refs">
+            <el-image v-for="r in b.refs.slice(0,3)" :key="r.id" fit="cover" :title="r.name" :src="urls[r.id]" @click="view=urls[r.id]"/>
+            <button v-if="b.refs.length>3" @click="gallery=b.refs.map(r=>urls[r.id]).filter(Boolean);view=gallery[3]||gallery[0]">+{{b.refs.length-3}}</button>
           </div>
           <div>
-            <div class="selectable-text prompt-copy">{{plain(b)}}</div>
-            <el-text type="info" size="small">{{b.title}}　{{modelName(b.settings.model)}}　{{summary(b.settings)}}　{{new Date(b.started).toLocaleString()}}</el-text>
+            <div class="prompt-slot" @mouseleave="expanded=''">
+              <div class="selectable-text prompt-copy" :class="{expanded:expanded===b.submitId}" @mouseenter="showPrompt($event,b.submitId)">
+              <template v-for="(part,i) in imagePromptParts(b)" :key="i">
+                <template v-if="typeof part==='string'">{{part}}</template>
+                <button v-else class="shot-editor-token manual-reference" @click="view=urls[part.id]"><img class="shot-editor-token-icon" :src="urls[part.id]" alt=""><span>{{part.name}}</span></button>
+              </template>
+              </div>
+            </div>
+            <div class="metadata">
+              <time :title="new Date(b.started).toLocaleString()">{{new Date(b.started).toLocaleTimeString('zh-CN',{hour12:false})}}</time>
+              <span>{{b.title}}</span><span><el-icon><ImageModelIcon/></el-icon>{{modelName(b.settings.model)}}</span>
+              <span><ImageParamSummary :settings="b.settings"/></span>
+            </div>
           </div>
         </div>
-        <div class="outputs" :style="{'--ratio':b.settings.ratio.replace(':','/') || '1/1'}">
+        <div class="outputs">
           <template v-if="b.state==='pending'">
             <VideoTimer v-for="i in b.settings.count" :key="i" :started="b.started"/>
           </template>
@@ -45,8 +65,10 @@
           </el-dropdown>
         </div>
       </article>
+      </template>
     </el-scrollbar>
     <section class="composer panel">
+      <el-button v-if="away" round class="to-bottom" @click="bottom()">回到底部<el-icon><DArrowRight/></el-icon></el-button>
       <div class="canvas-row" :inert="!!stage">
         <el-button class="add-image" :icon="AddIcon" aria-label="添加参考图" @click="choose(false)"/>
         <el-scrollbar class="ref-rail">
@@ -56,17 +78,24 @@
               <el-image v-if="urls[item.id]" :src="urls[item.id]" fit="cover" :draggable="false"/>
               <el-skeleton-item v-else variant="image"/>
               <span>{{i+1}}</span>
-              <el-button :icon="CloseIcon" size="small" circle title="移除引用" @click.stop="remove([item])"/>
+              <el-button :icon="CloseIcon" size="small" circle title="移除引用" @click.stop="remove(item)"/>
             </div>
           </VueDraggable>
         </el-scrollbar>
-        <el-button v-if="draft.refs.length" link @click="remove([...draft.refs])">清空素材</el-button>
+        <el-button v-if="draft.refs.length" link @click="remove()">清空素材</el-button>
       </div>
       <div :inert="!!stage" @input.capture="emit('editPrompt')"><ImagePrompt ref="editor" :draft="draft" :urls="urls" @choose="choose(true)"/></div>
       <footer class="canvas-row">
         <div class="generation-params" :inert="!!stage">
+          <el-dropdown trigger="click" placement="top-start">
+            <button class="param mode" type="button"><el-icon><Picture/></el-icon>图片生成<el-icon><ArrowDown/></el-icon></button>
+            <template #dropdown><el-dropdown-menu>
+              <el-dropdown-item aria-current="true" :icon="Picture">图片生成</el-dropdown-item>
+              <el-dropdown-item disabled :icon="AudioGenerationIcon">音频生成</el-dropdown-item>
+            </el-dropdown-menu></template>
+          </el-dropdown>
           <el-dropdown trigger="click" placement="top-start" :max-height="300" @command="value=>draft.settings.model=value">
-            <button type="button" class="param" aria-label="图片模型">{{modelName(draft.settings.model)}}</button>
+            <button type="button" class="param" aria-label="图片模型"><el-icon><ImageModelIcon/></el-icon>{{modelName(draft.settings.model)}}</button>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item v-for="m in available" :key="m.model" :command="m.model" :class="{'is-active':draft.settings.model===m.model}">
@@ -79,19 +108,14 @@
           <el-popover placement="top-start" :width="466" trigger="click" persistent>
             <template #reference>
               <button type="button" class="param settings" aria-label="图片生成参数">
-                <span>{{draft.settings.count}} 张</span>
-                <span v-if="draft.settings.resolution">{{draft.settings.resolution.toUpperCase()}}</span>
-                <span v-if="draft.settings.ratio">
-                  <svg v-if="draft.settings.ratio.includes(':')" width="18" height="18" viewBox="0 0 24 24"><rect v-bind="ratioBox(draft.settings.ratio)" fill="none" stroke="currentColor" stroke-width="1.6" rx="2"/></svg>
-                  {{draft.settings.ratio}}
-                </span>
+                <ImageParamSummary :settings="draft.settings"/>
               </button>
             </template>
             <el-form label-position="top"><ImageParameters hide-model :mode="mode" :options="draft.settings"/></el-form>
           </el-popover>
         </div>
         <el-dropdown trigger="click" placement="top-start" :max-height="320" :disabled="!!stage" @command="applyPreset">
-          <el-button text :disabled="!!stage">图片预设<el-icon><ArrowDown/></el-icon></el-button>
+          <el-button text :disabled="!!stage">图片预设</el-button>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item v-for="p in presets" :key="p.id" :command="p.content" :title="p.content">{{p.name}}</el-dropdown-item>
@@ -120,18 +144,20 @@
         <el-button round type="primary" :loading="saving" :disabled="!destination" @click="adopt(destination)">确认采用</el-button>
       </template>
     </el-dialog>
-    <el-image-viewer v-if="view" teleported hide-on-click-modal :url-list="[view]" @close="view=''"/>
+    <el-image-viewer v-if="view" teleported hide-on-click-modal :url-list="gallery.length?gallery:[view]" :initial-index="Math.max(0,gallery.indexOf(view))" @close="view='';gallery=[]"/>
   </main>
 </template>
 <script setup lang="ts">
-import {computed,reactive,ref,nextTick,watch,onMounted} from 'vue'
+import {computed,reactive,ref,nextTick,watch,onMounted,onUnmounted} from 'vue'
+import {Picture,FolderOpened,DArrowRight} from '@element-plus/icons-vue'
 import {VueDraggable} from 'vue-draggable-plus'
 import type {ImagePreset} from '../types'
-import {ArrowDown,AddIcon,CloseIcon,Search,FolderConversion,WriteIcon,MoreOneIcon,ReplaceFileIcon} from '../icons'
-import {useCanvas,desktop,invoke,specFor,ratioBox,report,errorText,image,basename,type Material,type LocalFile,type CanvasProject} from '../canvas'
+import ImageParamSummary from './ImageParamSummary.vue'
+import {ImageModelIcon,AudioGenerationIcon,FilterIcon,ArrowDown,AddIcon,CloseIcon,Search,WriteIcon,MoreOneIcon,ReplaceFileIcon} from '../icons'
+import {useCanvas,desktop,invoke,specFor,report,errorText,image,basename,type Material,type LocalFile,type CanvasProject} from '../canvas'
 import GenerationTile from './GenerationTile.vue'
 import GenerationActions from './GenerationActions.vue'
-import {defaultImageOptions,imageTitle,nextImageNumber,type ImageBatch,type ImageOptions,type ImageRef,type ImageDraft} from '../canvasProject'
+import {imagePromptParts,defaultImageOptions,imageTitle,nextImageNumber,type ImageBatch,type ImageRef,type ImageDraft} from '../canvasProject'
 import {notify,notifyAction,notifyUndo} from '../notification'
 import UiEmoji from './UiEmoji.vue'
 import ImagePrompt from './ImagePrompt.vue'
@@ -151,23 +177,58 @@ const mode=computed(()=>draft.value.refs.length?'i2i':'t2i')
 const available=computed(()=>imageModels.value.filter(m=>specFor(m,mode.value)))
 const model=computed(()=>available.value.find(m=>m.model===draft.value.settings.model))
 const modelName=(id:string)=>imageModels.value.find(m=>m.model===id)?.displayName??id
-const summary=(s:ImageOptions)=>[s.ratio,s.resolution,s.count+' 张'].filter(Boolean).join('  ·  ')
+const day=(started:number)=>new Date(started).toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric'})
+const gallery=ref<string[]>([])
 const spec=computed(()=>specFor(model.value,mode.value))
 const statuses={pending:'生成中',done:'已完成',failed:'生成失败',unknown:'待查询'}
-const query=ref(''),filter=ref(''),view=ref('')
-const scroll=ref<{setScrollTop:(v:number)=>void}>(),editor=ref<InstanceType<typeof ImagePrompt>>()
+const query=ref(''),filter=ref<keyof typeof statuses|''>(''),view=ref('')
+const searching=ref(false),searchInput=ref<HTMLInputElement>()
+async function openSearch(){
+  searching.value=true
+  await nextTick()
+  searchInput.value?.focus()
+}
+function closeSearch(){
+  searching.value=false
+  query.value=''
+}
+const scroll=ref<{wrapRef:HTMLElement}>(),editor=ref<InstanceType<typeof ImagePrompt>>()
 const visible=(b:ImageBatch)=>b.results.filter(r=>!r.discarded)
 const filename=(b:ImageBatch,r:Result)=>imageTitle(b.firstNumber+b.results.indexOf(r))
 function sourceNames(b:ImageBatch,r:Result){
   const legacy=/^图片生成-\d+$/.test(b.title) ? b.title+'-'+String(b.results.indexOf(r)+1).padStart(2,'0') : undefined
   return {title:filename(b,r),legacy}
 }
-const plain=(b:ImageDraft)=>b.prompt.replace(/\{\{ref:([\w-]+)\}\}/g,(_,id)=>b.refs.find(r=>r.id===id)?.name??'')
+const plain=(b:ImageDraft)=>imagePromptParts(b).map(part=>typeof part==='string'?part:part.name).join('')
 const records=computed(()=>(c.images??[]).filter(b=>(!b.results.length||visible(b).length) && (!filter.value||filter.value===b.state)
   && [b.title,plain(b),...b.refs.map(r=>r.name),...b.results.map(r=>filename(b,r))].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())))
-const bottom=()=>nextTick(()=>scroll.value?.setScrollTop(1e8))
-onMounted(bottom)
-watch(()=>records.value.at(-1)?.state,()=>{if(props.active)void bottom()})
+const away=ref(false),expanded=ref('')
+function updateScroll(){
+  const wrap=scroll.value!.wrapRef
+  away.value=wrap.scrollHeight-wrap.scrollTop-wrap.clientHeight>72
+}
+function showPrompt(event:MouseEvent,id:string){
+  const el=event.currentTarget as HTMLElement
+  if(el.scrollHeight<=el.clientHeight)return
+  const bounds=scroll.value!.wrapRef.getBoundingClientRect(),rect=el.getBoundingClientRect()
+  el.style.setProperty('--prompt-limit',Math.max(rect.height,bounds.bottom-rect.top-8)+'px')
+  el.parentElement!.style.setProperty('--prompt-height',rect.height+'px')
+  expanded.value=id
+}
+const bottom=()=>nextTick(()=>{
+  const wrap=scroll.value!.wrapRef
+  wrap.scrollTop=wrap.scrollHeight
+  updateScroll()
+})
+const resize=new ResizeObserver(()=>{if(scroll.value?.wrapRef.clientHeight)updateScroll()})
+onMounted(()=>{
+  const wrap=scroll.value!.wrapRef
+  resize.observe(wrap)
+  resize.observe(wrap.firstElementChild!)
+  void bottom()
+})
+onUnmounted(()=>resize.disconnect())
+watch(()=>records.value.at(-1)?.state,()=>{if(props.active && !away.value)void bottom()})
 const urls=reactive<Record<string,string>>({})
 const loading=new Set<string>()
 async function preview(r:ImageRef){
@@ -252,13 +313,13 @@ async function paste(e:ClipboardEvent){
     await addFile({...f,name:'粘贴图片'+(draft.value.refs.length+1)})
   }catch(e){report(e)}
 }
-function remove(items:ImageRef[]){
+function remove(item?:ImageRef){
   if(stage.value)return
   const d=draft.value,refs=d.refs,prompt=d.prompt
-  for(const r of items)d.prompt=d.prompt.replaceAll('{{ref:'+r.id+'}}',r.name)
-  d.refs=refs.filter(r=>!items.includes(r))
+  for(const r of item?[item]:refs)d.prompt=d.prompt.replaceAll('{{ref:'+r.id+'}}',r.name)
+  d.refs=item?refs.filter(r=>r.id!==item.id):[]
   editor.value?.render()
-  if(items.length===refs.length)notifyUndo('已清空引用素材',()=>{
+  if(!item)notifyUndo('已清空引用素材',()=>{
     if(draft.value!==d)return
     if(!d.refs.length && d.prompt===plain({...d,refs,prompt}))d.prompt=prompt
     refs.forEach(r=>add(r))
@@ -393,26 +454,37 @@ async function adopt(name:string){
 }
 </script>
 <style scoped>
-.image-studio{padding-inline:16px;gap:16px}
-header strong{font-size:var(--el-font-size-medium);white-space:nowrap;margin-right:auto}
+.image-studio{width:100%;max-width:1112px;margin-inline:auto;box-sizing:border-box;padding-inline:16px;gap:12px;--shot-icon-size:16px}
+header.canvas-row{justify-content:flex-end}
 header .el-input{width:clamp(160px,26%,300px)}
-header .el-select{width:130px}
-.results{min-height:0;flex:1}
-article{padding:16px 16px 20px 0}
-article+article{border-top:1px solid var(--el-border-color-lighter)}
+.tools{display:flex;align-items:center;border-radius:10px;background:var(--el-fill-color-light);padding:2px}
+.tools .el-button{width:34px;padding:0;font-size:16px;border-radius:8px}
+.tools .el-dropdown{margin:0 2px}
+.results{min-height:0;flex:1;margin-top:0}
+.day{font-size:16px;font-weight:600;margin:4px 0 18px}
+article{padding-bottom:36px}
 .record-actions{justify-content:flex-start}
-.record-head,.record-refs,.refs{display:flex;align-items:center;gap:8px}
-.record-head{gap:16px;margin-bottom:12px}
-.record-refs{flex:none;gap:0}
-.record-refs .el-image{height:38px;width:38px;border-radius:8px;border:2px solid var(--el-bg-color);cursor:zoom-in}
-.record-refs .el-image+.el-image{margin-left:-24px}
-.prompt-copy{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;margin-bottom:4px}
-.outputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:6px;margin-bottom:12px}
-.outputs>*{aspect-ratio:var(--ratio);width:100%;height:auto;max-height:420px;min-height:110px}
-.outputs:has(>:only-child){max-width:560px}
-.outputs:has(>:nth-child(2)):not(:has(>:nth-child(3))){max-width:820px}
-@media(min-width:1320px){.outputs:has(>:nth-child(4)){grid-template-columns:repeat(4,minmax(0,1fr))}}
-.composer{padding:14px 16px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;border:1px solid var(--el-border-color-light);border-radius:18px;background:var(--el-fill-color-lighter)}
+.record-actions .el-button{height:28px}
+.record-head{display:grid;grid-template-columns:88px minmax(0,1fr);gap:10px;margin-bottom:10px}
+.record-refs,.refs,.metadata{display:flex;align-items:center;gap:8px}
+.record-refs{position:relative;align-self:start;gap:0}
+.record-refs .el-image{box-sizing:border-box;height:44px;width:44px;border-radius:8px;border:2px solid var(--el-bg-color);cursor:zoom-in}
+.record-refs .el-image+.el-image{margin-left:-22px}
+.record-refs button{position:absolute;right:0;bottom:0;border:0;padding:2px 5px;background:#172338b8;color:white;border-radius:6px;font-size:11px;cursor:zoom-in}
+.prompt-slot{position:relative;margin-bottom:4px}
+.prompt-slot:has(.expanded){height:var(--prompt-height)}
+.prompt-copy.expanded{position:absolute;z-index:3;top:0;inset-inline:0;max-height:var(--prompt-limit);background:var(--el-bg-color-overlay);box-shadow:0 0 0 7px var(--el-bg-color-overlay),0 5px 18px 7px rgba(31,56,88,.12);border-radius:3px;overflow:auto;scrollbar-width:none;-webkit-line-clamp:unset}
+.prompt-copy{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:22px}
+.metadata{flex-wrap:wrap;gap:4px 0;font-size:12px;line-height:18px;color:var(--el-text-color-secondary);font-variant-numeric:tabular-nums}
+.metadata>span{display:flex;align-items:center}
+.metadata .el-icon{margin-right:5px;font-size:14px}
+.metadata>span:before{content:'';height:10px;margin:0 10px;border-left:1px solid var(--el-border-color)}
+.outputs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.outputs:not(:empty){margin-bottom:10px}
+.outputs>*{aspect-ratio:1;width:100%;height:auto;min-width:0}
+.to-bottom{position:absolute;right:4px;bottom:calc(100% + 22px);box-shadow:var(--el-box-shadow-lighter);font-size:13px;z-index:2}
+.to-bottom .el-icon{transform:rotate(90deg);margin-left:4px}
+.composer{position:relative;overflow:visible;padding:14px 16px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;border:1px solid var(--el-border-color-light);border-radius:18px;background:var(--el-fill-color-light)}
 .ref-rail{flex:1;min-width:0;height:52px}
 .ref-rail :deep(.el-scrollbar__wrap){overflow-y:hidden}
 .ref-rail :deep(.el-scrollbar__view){display:flex;height:100%}
@@ -427,5 +499,10 @@ article+article{border-top:1px solid var(--el-border-color-lighter)}
 .image-actions{display:flex;align-items:center;gap:12px;margin-left:auto}
 .image-actions .generation-tile{background:var(--el-fill-color)}
 footer.canvas-row{flex-wrap:wrap;justify-content:flex-start}
-footer .generation-params{flex-wrap:wrap}
+footer .generation-params{flex-wrap:wrap;gap:12px;font-size:13px}
+footer .param{padding:0;gap:5px}
+footer .param.mode{color:var(--el-color-primary)}
+footer .param.settings>.image-summary{padding:0;border:none;gap:0}
+footer .el-button.el-button--text{font-size:13px;padding-inline:6px}
+footer .param .el-icon{font-size:15px}
 </style>

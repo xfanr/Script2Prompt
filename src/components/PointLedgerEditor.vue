@@ -55,7 +55,9 @@
               @update:model-value="selectEpisodes(usage as PointUsageRecord, $event)"
               @visible-change="handleSelectorVisibleChange"
               @blur="activeUsageId = null"
-            />
+            >
+              <template #default="{data}"><span v-episode-cell="data.episodeCell" :class="{'episode-cell':data.episodeCell}">{{data.label}}</span></template>
+            </el-cascader>
             <el-button v-else class="point-episode-trigger" text :class="{ 'is-placeholder': !usage.episodes.length }" :title="episodeSelectionLabel(usage as PointUsageRecord)" aria-label="制作剧集" @click="openEpisodeSelector(usage as PointUsageRecord)">
               <span class="point-episode-selection">{{ episodeSelectionLabel(usage as PointUsageRecord) || '选择剧集及单集' }}</span>
               <span v-if="usage.episodes.length" class="point-episode-count">，共{{ usage.episodes.length }}集</span>
@@ -84,6 +86,8 @@
 </template>
 
 <script setup lang="ts">
+import { episodeMenuOptions, vEpisodeCell } from '../episodeSplits'
+import { shortEpisodeTitle } from '../episodeContacts'
 import { useActionFeedback } from '../useActionFeedback'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import type { CascaderInstance } from 'element-plus'
@@ -124,12 +128,12 @@ const activeEpisodeOptions = computed(() => {
   const options = episodeOptionGroups.value.map((group) => {
     const groupAllowed = !selectedGroups.size || (selectedGroups.size === 1 && selectedGroups.has(group.value))
     const children = group.children.map((episode) => ({ ...episode, disabled: !groupAllowed && !selectedIds.has(episode.value) }))
-    return { ...group, children, disabled: children.every((episode) => episode.disabled) }
+    return { ...group, children:episodeMenuOptions(children), disabled: children.every((episode) => episode.disabled) }
   })
   const missing = usage.episodes.filter((reference) => !episodeById.value.has(reference.episodeId))
-  if (missing.length) options.push({ value: 'deleted', label: '已删除', disabled: true, children: missing.map((reference) => ({
+  if (missing.length) options.push({ value: 'deleted', label: '已删除', disabled: true, children: episodeMenuOptions(missing.map((reference) => ({
     value: reference.episodeId, label: `${reference.groupTitle} · ${reference.episodeTitle}（已删除）`, disabled: true,
-  })) })
+  }))) })
   return options
 })
 
@@ -147,9 +151,9 @@ function episodeSelectionLabel(usage: PointUsageRecord) {
       group = { id: resolved.groupId, title: resolved.groupTitle, episodes: [] }
       groups.set(resolved.groupId, group)
     }
-    group.episodes.push(`${resolved.episodeTitle}${resolved.deleted ? '（已删除）' : ''}`)
+    group.episodes.push(`${shortEpisodeTitle(resolved.episodeTitle)}${resolved.deleted ? '（已删除）' : ''}`)
   }
-  return [...groups.values()].map((group) => `《${group.title}》${group.episodes.join('/')}`).join('；')
+  return [...groups.values()].map((group) => `《${group.title}》${group.episodes.sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true})).join('/')}`).join('；')
 }
 
 async function openEpisodeSelector(usage: PointUsageRecord) {

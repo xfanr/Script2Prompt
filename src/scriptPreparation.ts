@@ -1,4 +1,5 @@
 import {
+  formatEpisodeTitle,
   createCharacterAsset,
   createCharacterConfig,
   createEpisode,
@@ -756,15 +757,15 @@ export function preparationState(state: AppState, batch: ScriptPreparation, grou
         Number(item.title.match(/\d+/)?.[0]) === ep.number &&
         !selected.some((selected) => selected.episodeId === item.id && selected.number !== ep.number),
     )
-    if (conflict) throw new Error(`第 ${ep.number} 集已存在，请核对集号或将该集设为「更新」`)
+    if (conflict) throw new Error(`${formatEpisodeTitle(ep.number)}已存在，请核对集号或将该集设为「更新」`)
     const original = next.episodes.find((item) => item.id === ep.episodeId)
-    if (original && original.groupId !== groupId) throw new Error(`第 ${ep.number} 集属于其他项目，请在所属项目中处理`)
+    if (original && original.groupId !== groupId) throw new Error(`${formatEpisodeTitle(ep.number)}属于其他项目，请在所属项目中处理`)
     const episode = original ?? {
       ...createEpisode(ep.number, state.globalConfig.dataCollection.defaultPointCost),
       id: ep.episodeId,
       groupId,
     }
-    episode.title = `第 ${String(ep.number).padStart(2, '0')} 集`
+    episode.title = formatEpisodeTitle(ep.number)
     episode.scriptText = ep.scriptText
     episode.units = ep.units.map(({ shots, issues, ...unit }) => JSON.parse(JSON.stringify(unit)))
     episode.scenes = JSON.parse(JSON.stringify(preparedSceneAssets({ ...ep, scenes: ep.scenes ?? episode.scenes })))

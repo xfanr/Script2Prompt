@@ -12,7 +12,7 @@ async function clean(root) {
     const names = await fs.readdir(dir)
     let remaining = names.length
     for (const name of names) {
-      if (!/^(preview\.(png|jpg|mp3|mp4)|cover\.jpg)(\.part)?$/.test(name)) continue
+      if (!/^(preview\.(png|jpg|mp3|mp4)|cover(-224)?\.jpg)(\.part)?$/.test(name)) continue
       const file = path.join(dir,name)
       if (name.endsWith('.part') || (await fs.stat(file)).mtimeMs <= cutoff) {
         await fs.unlink(file).then(()=>remaining--,console.warn)

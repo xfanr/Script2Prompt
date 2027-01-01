@@ -3,6 +3,11 @@ import type { ContactPersonOption, Episode } from './types'
 
 type ContactEpisode = Pick<Episode, 'id' | 'groupId' | 'title'>
 
+export function shortEpisodeTitle(title: string) {
+  const match = /^(?:第\s*)?(\d+)(?:\s*集)?$/.exec(title.trim())
+  return match ? String(Number(match[1])).padStart(2, '0') : title
+}
+
 export function episodeNumber(title: string) {
   const match = title.match(/\d+/)
   const value = match ? Number(match[0]) : 0

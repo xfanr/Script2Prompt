@@ -39,6 +39,10 @@ const imageRef=z.object({id,name:id,nodeId:id.optional(),resourceId:id.optional(
 export type ImageRef=z.infer<typeof imageRef>
 const imageDraft=z.object({prompt:z.string(),refs:z.array(imageRef),settings:imageOptions,nodeId:id.optional()})
 export type ImageDraft=z.infer<typeof imageDraft>
+export function imagePromptParts(draft:ImageDraft){
+  return draft.prompt.split(/(\{\{ref:[\w-]+\}\})/).filter(Boolean).map(part=>
+    draft.refs.find(r=>part==='{{ref:'+r.id+'}}')??part)
+}
 const imageBatch=imageDraft.extend({
   firstNumber:z.number().int().positive().optional(),
   nodeId:id,submitId:id,title:id,started:z.number(),state:z.enum(['pending','done','failed','unknown']),

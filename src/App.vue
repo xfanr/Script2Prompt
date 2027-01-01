@@ -73,8 +73,9 @@
                   <template #dropdown>
                     <div class="episode-switch-panel">
                       <div class="episode-manager-list">
-                        <el-dropdown-menu>
-                          <el-dropdown-item v-for="episode in activeGroupEpisodes" :key="episode.id" :command="episode.id" class="episode-manager-row" :aria-current="episode.id === activeEpisode.id">
+                        <el-dropdown-menu class="dialogue-episode-menu">
+                          <template v-for="(group,column) in dialogueEpisodeGroups" :key="group[0].id">
+                          <el-dropdown-item v-for="(episode,index) in group" :style="{gridColumn:column+1,gridRow:index+1}" :key="episode.id" :command="episode.id" class="episode-manager-row" :aria-current="episode.id === activeEpisode.id">
                             <div v-if="editingEpisodeId === episode.id" class="rename-inline" data-rename-kind="episode" :data-rename-id="episode.id" @click.stop @keydown.stop>
                               <el-input v-model="editingEpisodeNumber" size="small" inputmode="numeric" aria-label="集号"
                                 :formatter="filterEpisodeNumberInput" :parser="filterEpisodeNumberInput"
@@ -109,6 +110,7 @@
                               </el-dropdown>
                             </template>
                           </el-dropdown-item>
+                          </template>
                         </el-dropdown-menu>
                       </div>
                     </div>
@@ -1092,7 +1094,9 @@
                   </el-input>
                 </el-form-item>
                 <el-form-item label="可选范围">
-                  <el-cascader v-model="materialCharacterScopeSelection" class="material-scope" :options="materialScopeOptions" :props="{ multiple: true, emitPath: true }" :show-all-levels="false" collapse-tags collapse-tags-tooltip clearable :disabled="materialCharacterTypeDraft === 'main'" :placeholder="materialCharacterTypeDraft === 'main' ? '全剧所有单元' : '选择单元'" aria-label="角色可选范围" />
+                  <el-cascader v-model="materialCharacterScopeSelection" class="material-scope" :options="materialScopeOptions" :props="{ multiple: true, emitPath: true }" :show-all-levels="false" collapse-tags collapse-tags-tooltip clearable :disabled="materialCharacterTypeDraft === 'main'" :placeholder="materialCharacterTypeDraft === 'main' ? '全剧所有单元' : '选择单元'" aria-label="角色可选范围">
+                <template #default="{data}"><span v-episode-cell="data.episodeCell" :class="{'episode-cell':data.episodeCell}">{{data.label}}</span></template>
+              </el-cascader>
                 </el-form-item>
                 <section v-if="!materialCharacterIsEnsembleDraft">
                   <header class="character-editor-section-heading">
@@ -1162,7 +1166,9 @@
             </el-form-item>
             <el-form-item label="可选范围">
               <el-cascader v-model="materialSceneScopeSelection" class="material-scope" :options="materialScopeOptions" :props="{ multiple: true, emitPath: true }"
-                :show-all-levels="false" collapse-tags collapse-tags-tooltip clearable placeholder="选择单元" aria-label="场景可选范围" />
+                :show-all-levels="false" collapse-tags collapse-tags-tooltip clearable placeholder="选择单元" aria-label="场景可选范围">
+                <template #default="{data}"><span v-episode-cell="data.episodeCell" :class="{'episode-cell':data.episodeCell}">{{data.label}}</span></template>
+              </el-cascader>
             </el-form-item>
           </template>
         </el-form>
@@ -1214,8 +1220,8 @@ import { AddIcon, ArrowDown, Check, SquareIcon, CheckCorrectIcon, CircleCheckFil
 import { englishLines } from './englishTiming'
 import { initializeEnglish, languageOptions, spokenLines } from './translations'
 import { expandDialogueRules, applyDialogueReplacementRules, createOutputReplacer, extractDialogueText, replaceDialogueText, replacementRuleError } from './dialogue'
-import { episodeNumber as parseEpisodeNumber, clearInteriorEpisodeContacts, contactEditableEpisodeIds, renameEpisodeContacts } from './episodeContacts'
-import { clearInteriorSplitEpisodeNumbers, consecutiveEpisodeGroups, episodePreviewRanges } from './episodeSplits'
+import { shortEpisodeTitle, episodeNumber as parseEpisodeNumber, clearInteriorEpisodeContacts, contactEditableEpisodeIds, renameEpisodeContacts } from './episodeContacts'
+import { clearInteriorSplitEpisodeNumbers, consecutiveEpisodeGroups, episodeMenuOptions, vEpisodeCell, episodePreviewRanges } from './episodeSplits'
 import { effectiveProductionData, formatPoints, invoiceUsedPoints, mergePointInvoices, remapPointInvoices } from './pointLedger'
 import { pendingGroupResults } from './groupResults'
 import { isHistoricalEpisodeGroup, latestGroupProductionDate as groupProductionDate } from './groupHistory'
@@ -1559,15 +1565,16 @@ const materialScopeEpisodes = computed(() => {
   const owner = materialEditingEpisode.value
   return owner ? state.episodes.filter(episode => owner.groupId ? episode.groupId === owner.groupId : episode.id === owner.id) : []
 })
-const materialScopeOptions = computed(() => {
+const scopeEpisodes = computed(() => {
   if (preparationMaterialTargetIds.value) return preparationBatch.value.episodes.filter(episode => materialDialogKind.value === 'characters' || (episode.action !== 'skip' && episode.units.length > 0)).map(episode => ({
-    value: episode.episodeId, label: `第 ${String(episode.number).padStart(2, '0')} 集`,
+    value: episode.episodeId, label: formatEpisodeTitle(episode.number),
     children: episode.units.map(unit => ({ value: unit.unitNumber, label: `${episode.number}-${unit.unitNumber}` })),
   }))
   return [...materialScopeEpisodes.value]
     .sort((a, b) => parseEpisodeNumber(a.title) - parseEpisodeNumber(b.title))
     .map(episode => ({ value: episode.id, label: episode.title, children: episodeCharacterUnits(episode).map(unit => ({ value: unit.unitNumber, label: `${parseEpisodeNumber(episode.title)}-${unit.unitNumber}` })) }))
 })
+const materialScopeOptions = computed(() => episodeMenuOptions(scopeEpisodes.value))
 const materialOutfitEditorRef = ref<InstanceType<typeof CharacterOutfitEditor> | null>(null)
 const materialCharacterUnits = computed(() => {
   if (preparationMaterialTargetIds.value) return preparationBatch.value.episodes.flatMap(episode => episode.units
@@ -1921,7 +1928,7 @@ const episodeShotCounts = computed(() => {
   return counts
 })
 const currentEpisodeUnfinishedCount = computed(() => episodeShotCounts.value.get(activeEpisode.value?.id ?? '')?.unfinished ?? 0)
-const scriptScope = ref('nearby')
+const scriptScope = ref('邻集')
 const scriptSearch = ref('')
 const completionHint = computed(() => {
   const shots = episodeShotCounts.value.get(activeEpisode.value?.id ?? '')?.shots ?? []
@@ -1930,7 +1937,8 @@ const completionHint = computed(() => {
 const scriptPanel = ref<{ wrapRef: HTMLElement }>()
 const nearbyEpisodes = computed(() => activeEpisode.value ? continuousEpisodes(activeGroupEpisodes.value, activeEpisode.value) : [])
 function sidebarEpisodes(scope: string) {
-  if (scope === 'nearby') return nearbyEpisodes.value
+  if (scope === '本集') return activeEpisode.value ? [activeEpisode.value] : []
+  if (scope === '邻集') return nearbyEpisodes.value
   const selected = activeGroupEpisodes.value.find(ep => ep.id === scope)
   return selected ? [selected] : activeGroupEpisodes.value
 }
@@ -1951,7 +1959,7 @@ watch([scriptSearch, scriptScope, activeEpisode], () => {
   panel.scrollTop = match ? panel.scrollTop + match.getBoundingClientRect().top - panel.getBoundingClientRect().top - 32 : 0
 }, { flush: 'post' })
 const materialEpisodes = computed(() => sidebarEpisodes(materialLibraryEpisodeId.value))
-const materialLibraryEpisode = computed(() => materialEpisodes.value.find(ep => ep.id === materialLibraryEpisodeId.value))
+const materialLibraryEpisode = computed(() => materialLibraryEpisodeId.value === '本集' ? activeEpisode.value : materialEpisodes.value.find(ep => ep.id === materialLibraryEpisodeId.value))
 const relativeEpisodes = computed(() => {
   const episodes = activeGroupEpisodes.value
   const index = episodes.findIndex(episode => episode.id === activeEpisode.value?.id)
@@ -2118,8 +2126,8 @@ const projectCards = computed(() => {
       title: group.title,
       fullName: group.fullName.trim(),
       dateRange: production.dates.length ? `${production.dates[0].slice(2)} ~ ${production.dates[production.dates.length - 1].slice(2)}` : '未设置制作日期',
-      originalNumbers: episodes.map(episode => episode.title).join(', '),
-      contacts: episodes.filter(episode => episode.contactPerson).map(episode => `${episode.title} · ${episode.contactPerson}`),
+      originalNumbers: episodes.map(episode => shortEpisodeTitle(episode.title)).join(', '),
+      contacts: episodes.filter(episode => episode.contactPerson).map(episode => `${shortEpisodeTitle(episode.title)} · ${episode.contactPerson}`),
       splitNumbers: splits.map(number => String(number).padStart(2, '0')).join(', '),
       splitCount: splits.length,
       totalCost: production.totalCost,
@@ -2222,7 +2230,7 @@ const materialDialogConfirmText = computed(() => materialDialogMode.value === 'a
 const shouldShowMaterialCharacters = computed(() => materialDialogKind.value === 'characters')
 const shouldShowMaterialScenes = computed(() => materialDialogKind.value === 'scenes')
 const groupSummarySubtitle = computed(() => {
-  const episodeNumbers = groupSummaryEpisodes.value.map(episode => episode.title).join('/')
+  const episodeNumbers = groupSummaryEpisodes.value.map(episode => shortEpisodeTitle(episode.title)).join('/')
   return `${episodeNumbers || '无'}，共${groupSummaryEpisodes.value.length}集`
 })
 const groupSummaryStats = computed(() => summarizeEpisodeGroup(groupSummaryEpisodes.value))
@@ -2887,11 +2895,11 @@ watch(
       materialLibraryType.value = 'all'
       materialLibrarySearch.value = ''
       scriptSearch.value = ''
-      scriptScope.value = 'nearby'
+      scriptScope.value = '邻集'
       materialLibraryEpisodeId.value = ''
     } else if (previousEpisode && episode.id !== previousEpisode.id) {
       for (const scope of [materialLibraryEpisodeId, scriptScope]) {
-        if (scope.value && scope.value !== 'nearby') scope.value = episode.id
+        if (scope.value && scope.value !== '邻集' && scope.value !== '本集') scope.value = episode.id
       }
     }
     initializeSharedCharacters(state, episode)

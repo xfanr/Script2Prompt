@@ -21,15 +21,16 @@ async function cover(){
   if(cached){src.value=cached;return}
   const remote=gen.covers.get(x.projectId+':'+x.resourceId)
   const pic=document.createElement('canvas')
-  pic.width=pic.height=112
+  pic.width=pic.height=224
   const ctx=pic.getContext('2d')!
+  ctx.imageSmoothingQuality='high'
   if(remote){
     const img=new Image()
     img.crossOrigin='anonymous'
     img.src=remote
     try{await img.decode()}catch{src.value=remote;return}
     const size=Math.min(img.width,img.height)
-    ctx.drawImage(img,(img.width-size)/2,(img.height-size)/2,size,size,0,0,112,112)
+    ctx.drawImage(img,(img.width-size)/2,(img.height-size)/2,size,size,0,0,pic.width,pic.height)
   }else{
     const v=document.createElement('video')
     v.crossOrigin='anonymous';v.muted=true;v.preload='metadata'
@@ -42,11 +43,11 @@ async function cover(){
         v.src=src
       })
       const size=Math.min(v.videoWidth,v.videoHeight)
-      ctx.drawImage(v,(v.videoWidth-size)/2,(v.videoHeight-size)/2,size,size,0,0,112,112)
+      ctx.drawImage(v,(v.videoWidth-size)/2,(v.videoHeight-size)/2,size,size,0,0,pic.width,pic.height)
     }catch{return}
     finally{v.removeAttribute('src');v.load()}
   }
-  src.value=pic.toDataURL('image/jpeg',0.8)
+  src.value=pic.toDataURL('image/jpeg',0.92)
   await invoke('saveVideoCover',{...x,image:src.value}).catch(()=>{})
 }
 </script>
