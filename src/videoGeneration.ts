@@ -13,9 +13,9 @@ type Quote = {credits:number;draft:number;subject:unknown}
 type Clip = NonNullable<VersionVideo['history']>[number]
 type Job = NonNullable<VersionVideo['task']>
 type Prepared = {references:{nodeId:string;resourceId:string}[];quote:Quote;projectId:string;nodeId:string;signature:string;files:string}
-type Progress = {stage:number;sync?:string;prepared?:Prepared;failure?:'提交前中断'|'待查询生成结果'|'生成失败';error?:string;summary?:string;started?:number}
-type Result = {state:string;quote?:Quote;submissionOutcome?:string;message?:string;resources?:{state:string;resourceId:string;message?:string}[]}
-export const stages=['','同步中','报价中','报价就绪','提交中','生成中']
+type Progress = {stage:number;sync?:string;prepared?:Prepared;previous?:number;failure?:'提交前中断'|'待查询生成结果'|'生成失败';error?:string;summary?:string;started?:number}
+type Result = {state:string;quote?:Quote;summary?:string;submissionOutcome?:string;message?:string;resources?:{state:string;resourceId:string;message?:string}[]}
+export const stages=['','同步中','报价中','报价就绪','提交中','生成中','查询中']
 
 function snapshotOf(shot:Shot, v:VersionVideo, group:EpisodeGroup):VideoSnapshot {
   const detail=JSON.parse(JSON.stringify(shotDetailFields(shot)))
@@ -73,7 +73,7 @@ export function provideGeneration(canvas:ReturnType<typeof useCanvas>,groups:()=
   }
   const playing = reactive<Record<string,boolean>>({})
   const covers = new Map<string,string>()
-  function addClip(v:VersionVideo,clip:Clip) {
+  function addClip(v:VersionVideo,clip:Omit<Clip,'serial'>) {
     if (v.discarded?.includes(clip.resourceId)) return
     const history=v.history ??= []
     const existing=history.find(r=>r.resourceId===clip.resourceId)
@@ -81,7 +81,8 @@ export function provideGeneration(canvas:ReturnType<typeof useCanvas>,groups:()=
       if(clip.snapshot) Object.assign(existing,{snapshot:clip.snapshot,signature:clip.signature})
       return
     }
-    history.push(clip)
+    // A discard moves one ID out of history, keeping the total stable even after undo.
+    history.push({...clip,serial:history.length+(v.discarded?.length??0)+1})
     history.sort((a,b)=>a.createdAt-b.createdAt)
   }
   async function history(c:CanvasProject,id:string) {
@@ -94,11 +95,11 @@ export function provideGeneration(canvas:ReturnType<typeof useCanvas>,groups:()=
   }
   function mergeHistory(c:CanvasProject,id:string,remote:NodeDetail) {
     const v=videoRecord(c,id)
-    for (const r of remote.resources) {
+    for (const r of [...remote.resources].sort((a,b)=>a.createdAt-b.createdAt)) {
       if (r.status!=='success') continue
       if (r.coverUrl && !v.discarded?.includes(r.resourceId)) covers.set(c.projectId+':'+r.resourceId,r.coverUrl)
       const task=r.submitId && r.submitId===v.task?.submitId ? v.task : undefined
-      addClip(v,{resourceId:r.resourceId,createdAt:Number(r.createdAt)||0,snapshot:task?.snapshot,
+      addClip(v,{resourceId:r.resourceId,createdAt:task?.started ?? (Number(r.createdAt)||0),snapshot:task?.snapshot,
         signature:task?.signature ?? signature(remote.title,remote.generation)})
     }
   }
@@ -106,7 +107,7 @@ export function provideGeneration(canvas:ReturnType<typeof useCanvas>,groups:()=
   function finish(c:CanvasProject,id:string,v:VersionVideo,job:Job,result:Result) {
     const resource=result.resources?.[0]
     if (resource && ['success','succeeded'].includes(resource.state) && resource.resourceId) {
-      addClip(v,{resourceId:resource.resourceId,createdAt:Date.now(),signature:job.signature,snapshot:job.snapshot})
+      addClip(v,{resourceId:resource.resourceId,createdAt:job.started ?? Date.now(),signature:job.signature,snapshot:job.snapshot})
       if (!v.discarded?.includes(resource.resourceId)) {
         void invoke('cacheVideo',{projectId:c.projectId,resourceId:resource.resourceId}).catch(()=>{})
         v.selected=resource.resourceId
@@ -115,16 +116,16 @@ export function provideGeneration(canvas:ReturnType<typeof useCanvas>,groups:()=
       delete progress[id]
       notify.success(job.title+' 视频已生成')
     } else {
-      progress[id]={stage:0,failure:'生成失败',error:resource?.message || result.message || '生成失败'}
-      notify.error(job.title+' · '+progress[id].error)
+      const summary=(resource?.state??result.state)==='canceled'?'已取消':'生成失败'
+      progress[id]={stage:0,failure:'生成失败',summary,error:resource?.message || result.message || (summary==='已取消'?'原任务已取消。':'即梦未生成视频，请检查内容后重新准备。')}
     }
     delete v.task
   }
 
-  async function waitForVideo(c:CanvasProject,id:string) {
+  async function waitForVideo(c:CanvasProject,id:string,query=false) {
     const v=c.videos![id], job=v.task!
     job.started ??= Date.now()
-    progress[id]={stage:5,started:job.started}
+    progress[id]=query?{stage:6}:{stage:5,started:job.started}
     try {
       const result=await invoke<Result>('wait',{projectId:c.projectId,submitId:job.submitId})
       const state=result.resources?.[0]?.state ?? result.state
@@ -170,15 +171,20 @@ export function provideGeneration(canvas:ReturnType<typeof useCanvas>,groups:()=
     const id=activeShotVersion(shot).id
     const v=videoRecord(c,id)
     if (progress[id]?.stage) return
-    if (v.task) return waitForVideo(c,id)
-    progress[id]={stage:1,sync:'检查'}
+    if (v.task) return waitForVideo(c,id,true)
+    progress[id]={stage:1,sync:'检查中'}
     try {
       const saved=await canvas.syncShot(shot,anchor,async()=>{
         if(canvas.config.value===c && activeShotVersion(shot).id===id)await prepare(shot,anchor)
       },(done,total)=>{
-        progress[id].sync=done<total ? done+'/'+total : '同步'
+        progress[id].sync=done<total ? done+'/'+total : '同步中'
       },node=>mergeHistory(c,id,node))
-      if (!saved) {progress[id]={stage:0,failure:'提交前中断',error:'缺少素材'};return}
+      if (Array.isArray(saved)) {
+        const summary=saved.some(item=>canvas.state(item).startsWith('请选择'))?'素材冲突':'缺少素材'
+        const error=saved.map(item=>item.name+'（'+(item.type==='audio'?'音频':'图片')+'）').join('、')
+        progress[id]={stage:0,failure:'提交前中断',summary,error}
+        return
+      }
       const {nodeId,signature:snapshot}=saved
       const target={nodeId,projectId:c.projectId}
       const files=materialKey(shot)
@@ -192,8 +198,10 @@ export function provideGeneration(canvas:ReturnType<typeof useCanvas>,groups:()=
       if(!valid(shot,id,prepared)) throw Error('内容已变更，请重新报价')
       progress[id]={stage:3,prepared}
     } catch(e) {
-      const summary=progress[id].stage===1?'同步失败':'报价失败'
-      progress[id]={stage:0,failure:'提交前中断',summary,error:errorText(e)}
+      const error=errorText(e)
+      if(error==='已保留云端修改'){delete progress[id];return}
+      const summary=progress[id].stage===2?'报价失败':progress[id].sync?.includes('/')?'上传失败':'同步失败'
+      progress[id]={stage:0,failure:'提交前中断',summary,error}
     }
   }
 
@@ -213,15 +221,18 @@ export function provideGeneration(canvas:ReturnType<typeof useCanvas>,groups:()=
       const result=await invoke<Result>('generate',{nodeId,projectId,submitId:job.submitId,quote,signature:snapshot,references:prepared.references})
       if(result.state==='repriced'){
         delete v.task
-        progress[id]={stage:3,prepared:{...prepared,quote:result.quote!}}
-        notify.warning(title+' 报价已更新，请重新确认积分')
+        progress[id]={stage:3,previous:quote.credits,prepared:{...prepared,quote:result.quote!}}
         return
       }
-      if(result.state==='rejected') return finish(c,id,v,job,result)
+      if(result.state==='rejected'){
+        delete v.task
+        progress[id]={stage:0,failure:'提交前中断',summary:result.summary??'提交失败',error:result.message||'即梦未接受本次提交。'}
+        return
+      }
       await waitForVideo(c,id)
     } catch(e) {
       if(v.task) return waitForVideo(c,id)
-      progress[id]={stage:0,failure:'提交前中断',summary:'提交失败',error:errorText(e)}
+      progress[id]={stage:0,failure:'提交前中断',summary:'保存失败',error:errorText(e)}
     }
   }
   const api={progress,downloads,changed,restore,playing,covers,history,mergeHistory,prepare,submit,valid}

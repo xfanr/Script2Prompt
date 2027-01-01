@@ -17,6 +17,7 @@ async function bootstrap() {
     console.error('Failed to load runtime default config.', error)
     showConfigLoadError(error)
   }
+  window.s2pDesktop?.ready?.()
 }
 
 function showConfigLoadError(error: unknown) {

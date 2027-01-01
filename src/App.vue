@@ -22,6 +22,20 @@
         <span>短剧工作台</span>
         <button v-for="label in ['工作台','视图']" :key="label" type="button" aria-haspopup="menu"
           @click="desktop.showMenu(label, ($event.currentTarget as HTMLElement).getBoundingClientRect().left)">{{ label }}</button>
+        <div class="window-actions">
+          <button type="button" title="最小化" aria-label="最小化" @click="desktop.windowAction('minimize')">
+            <svg viewBox="0 0 12 12"><path d="M1 6.5h10"/></svg>
+          </button>
+          <button type="button" :title="maximizeLabel" :aria-label="maximizeLabel" @click="desktop.windowAction('toggle')">
+            <svg viewBox="0 0 12 12">
+              <path v-if="maximized" d="M3.5 2.5v-2h8v8h-2 M.5 3.5h8v8h-8z"/>
+              <rect v-else x="1" y="1" width="10" height="10"/>
+            </svg>
+          </button>
+          <button type="button" title="关闭" aria-label="关闭" @click="desktop.windowAction('close')">
+            <svg viewBox="0 0 12 12"><path d="M1 1l10 10M11 1 1 11"/></svg>
+          </button>
+        </div>
       </header>
       <div class="workspace">
         <header v-if="workspaceView !== 'preparation'" class="workspace-header" :class="{ 'is-library': workspaceView === 'library' }">
@@ -3017,15 +3031,15 @@ function confirmMaterialDialog() {
   }
   if (commitMaterialDialog()) {
     if (desktop && materialDialogKind.value === 'scenes') {
-      canvas.applyFile(canvasImage(sceneImageName.value), fileDrafts.value.scene)
+      canvas.applyFile(canvasImage(sceneImageName.value), fileDrafts.value.scene)?.catch(canvasError)
       imageCreated?.(sceneImageName.value)
     } else if (desktop) {
       const name = materialCharacterDraft.value.trim()
-      if (!materialCharacterIsEnsembleDraft.value) canvas.applyFile(canvasAudio(name), fileDrafts.value.voice)
+      if (!materialCharacterIsEnsembleDraft.value) canvas.applyFile(canvasAudio(name), fileDrafts.value.voice)?.catch(canvasError)
       const outfits = materialCharacterOutfitsDraft.value.length > 1 ? materialCharacterOutfitsDraft.value
         : [{ id: materialOutfitEditorRef.value!.singleOutfitId, note: materialCharacterNoteDraft.value }]
       if(outfits.length)imageCreated?.(canvasOutfit(name,outfits[0].note))
-      for (const outfit of outfits) canvas.applyFile(canvasImage(canvasOutfit(name, outfit.note)), fileDrafts.value[outfit.id])
+      for (const outfit of outfits) canvas.applyFile(canvasImage(canvasOutfit(name, outfit.note)), fileDrafts.value[outfit.id])?.catch(canvasError)
     }
     materialDialogVisible.value = false
   }
@@ -4648,6 +4662,9 @@ function handleDrawerOutsideClick(event: MouseEvent) {
   if (target.querySelector('.outfit-assignment-drawer')) outfitAssignmentVisible.value = false
 }
 
+const maximized=ref(false)
+const maximizeLabel=computed(()=>maximized.value?'向下还原':'最大化')
+const stopWindowListener=desktop?.onMaximized?.(value=>maximized.value=value)
 onMounted(() => {
   refreshHistoryDate()
   window.addEventListener('focus', refreshHistoryDate)
@@ -4659,6 +4676,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  stopWindowListener?.()
   cancelAnimationFrame(shotScrollAnimation)
   groupSummaryTableObserver?.disconnect()
   window.clearTimeout(historyDateTimer)

@@ -53,13 +53,24 @@ async function start() {
   const win = new BrowserWindow({
     title: '短剧工作台', icon: path.join(__dirname, 'icon.ico'),
     width: 1600, height: 960, show: false,
-    titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#202020', symbolColor: '#fafafa', height: titleHeight },
+    frame: false,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },
   })
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', event => event.preventDefault())
-  win.once('ready-to-show', () => { win.maximize(); win.show() })
+  ipcMain.on('workbench-ready', event => {
+    if (event.senderFrame.url !== home) return
+    if (!win.isVisible()) { win.maximize(); win.show() }
+    win.webContents.send('maximized',win.isMaximized())
+  })
+  win.on('maximize',()=>win.webContents.send('maximized',true))
+  win.on('unmaximize',()=>win.webContents.send('maximized',false))
+  ipcMain.on('window-action',(event,action)=>{
+    if (event.senderFrame.url !== home) return
+    if (action==='minimize') win.minimize()
+    if (action==='toggle') win.isMaximized() ? win.unmaximize() : win.maximize()
+    if (action==='close') win.close()
+  })
   const menu = Menu.buildFromTemplate([
     { label: '工作台', submenu: [
       { label: '迁移数据', click: () => dialog.showMessageBox(win, {

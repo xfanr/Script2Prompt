@@ -39,16 +39,16 @@
           <div v-for="group in SHOT_CAMERA_GROUPS" :key="group.key" class="camera-field" role="group" :aria-label="group.label">
             <span>{{ group.label }}</span>
             <div class="shot-camera-options">
-              <el-button v-for="option in group.options" :key="option" size="small" text
-                :type="cameraDraft[group.key] === option ? 'primary' : 'default'"
-                :aria-pressed="cameraDraft[group.key] === option"
-                @click="setCameraField(group.key, cameraDraft[group.key] === option ? '' : option)">{{ option }}</el-button>
               <el-input v-if="editing === group.key" v-model="custom[group.key]" size="small"
                 :aria-label="`自定义${group.label}`" @keydown.enter.stop.prevent="commitInput"
                 @change="value => setCameraField(group.key, value)" @blur="editing = undefined" />
               <el-button v-else size="small" text :aria-label="`自定义${group.label}`" :title="custom[group.key]"
                 :type="custom[group.key] ? 'primary' : 'default'" :aria-pressed="!!custom[group.key]"
                 @click="editCustom(group.key)">{{ custom[group.key] || '自定义' }}</el-button>
+              <el-button v-for="option in group.options" :key="option" size="small" text
+                :type="cameraDraft[group.key] === option ? 'primary' : 'default'"
+                :aria-pressed="cameraDraft[group.key] === option"
+                @click="setCameraField(group.key, cameraDraft[group.key] === option ? '' : option)">{{ option }}</el-button>
             </div>
           </div>
         </div>
@@ -413,7 +413,6 @@ function commitInput(event: Event) {
 .shot-camera-characters { grid-template-columns: repeat(auto-fill, calc(4em + 12px)); }
 .shot-camera-shortcuts { grid-template-columns: repeat(auto-fill, minmax(82px, 1fr)); }
 .shot-camera-options { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.shot-camera-options > :last-child { grid-column: -2; }
 .camera-field .el-button { min-width: 0; margin: 0; padding-inline: 6px 2px; justify-content: flex-start; }
 .shot-camera-shortcuts .el-button { padding-inline: 3px; justify-content: center; }
 .camera-field .el-button :deep(> span) { overflow: hidden; text-overflow: ellipsis; }

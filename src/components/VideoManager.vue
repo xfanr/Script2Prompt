@@ -44,14 +44,14 @@
             :indeterminate="row.items.some(checked) && !row.items.every(checked)" @change="setChecked(row.items,!!$event)"/>
           <el-button type="primary" link @click="locate(row)">{{row.title}}</el-button>
           <div class="clips">
-            <div v-for="(item,i) in row.items" :key="item.resourceId" class="clip">
-              <button class="thumb" :class="{current:item.resourceId===row.current}" :title="'播放 '+row.title+' 第 '+(i+1)+' 条'"
+            <div v-for="item in row.items" :key="item.resourceId" class="clip">
+              <button class="thumb video-thumb" :aria-pressed="item.resourceId===row.current" :title="'播放 '+row.title+' · '+videoHint(item)"
                 @click="locate(row,item.resourceId)">
-                <VideoCover :resource="item.resourceId" :index="i+1"/>
+                <VideoCover :resource="item.resourceId" :index="item.serial"/>
               </button>
-              <el-checkbox :model-value="checked(item)" :aria-label="'下载 '+row.title+' 第 '+(i+1)+' 条'" @change="setChecked([item],!!$event)"/>
+              <el-checkbox :model-value="checked(item)" :aria-label="'下载 '+row.title+' 第 '+item.serial+' 条'" @change="setChecked([item],!!$event)"/>
               <el-button link :type="downloads.status(item)==='下载失败'?'danger':'default'" :disabled="pending(item)"
-                :title="downloads.status(item)+' · 点击下载'" @click="downloads.run([item])">{{ downloads.status(item)==='下载失败'?'重试下载':downloads.status(item) }}</el-button>
+                :title="downloads.status(item)==='已下载'?'定位本地文件':downloads.status(item)+' · 点击下载'" @click="downloads.run([item])">{{ downloads.status(item)==='下载失败'?'重试下载':downloads.status(item) }}</el-button>
             </div>
             <VideoTimer v-if="row.job?.started" :started="row.job.started"/>
             <span v-else-if="errors.has(row.id)" class="error">读取失败</span>
@@ -94,7 +94,7 @@ import {continuousEpisodes,formatShotNumber} from '../shotNumber'
 import {shotVersionLetter} from '../shotVersions'
 import {invoke,useCanvas,type NodeDetail} from '../canvas'
 import {useGeneration,stages} from '../videoGeneration'
-import type {DownloadItem} from '../videoDownloads'
+import {videoHint,type DownloadItem} from '../videoDownloads'
 import {ShotVideoIcon,CloseIcon} from '../icons'
 import VideoTimer from './VideoTimer.vue'
 import VideoCover from './VideoCover.vue'
@@ -173,8 +173,8 @@ const rows=computed(()=>range.value.flatMap(row=>{
   else if(record?.discarded?.length) status='已全部丢弃'
   if(generationFilter.value && generationFilter.value!==status)return []
   const counts=new Map<string,number>()
-  const items=history.flatMap(({resourceId})=>{
-    const item={resourceId,versionId:id,title}
+  const items=history.flatMap(({resourceId,serial,createdAt})=>{
+    const item={resourceId,serial,createdAt,versionId:id,title}
     const state=downloads.status(item)
     if(downloadFilter.value && downloadFilter.value!==state)return []
     counts.set(state,(counts.get(state)??0)+1)
@@ -211,9 +211,8 @@ function locate(row:typeof range.value[number],resource?:string,retry=false){
 .heading{background:var(--el-fill-color-light);border-radius:6px;padding-block:0}
 .clips{gap:8px}
 .clips .video-timer{width:62px;height:62px;align-self:flex-start}
-.clip{display:grid;position:relative;justify-items:center;gap:3px}
-.thumb{border:0;border-radius:6px;overflow:hidden;width:62px;height:62px;cursor:pointer;padding:0;background:var(--el-fill-color)}
-.thumb.current,.thumb:hover{outline:2px solid var(--el-color-primary);outline-offset:-2px}
+.clip{display:grid;position:relative;justify-items:center;gap:7px}
+.thumb{border-radius:6px;width:62px;height:62px}
 .clip .el-checkbox{position:absolute;top:0;right:0;height:24px;padding:5px;margin:0}
 .clip .el-button{font-size:12px}
 .download-counts{display:grid;gap:4px}

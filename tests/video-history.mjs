@@ -61,6 +61,10 @@ try{
   const config={projectId:'p',spaceId:'s',model:'model',ratio:'9:16',resolution:'720p',nodes:{},materials:{},
     videos:{A:{selected:'r1',history:[{resourceId:'r1',createdAt:1,signature:'abc',snapshot},{resourceId:'r2',createdAt:2,signature:'old'}]},
     B:{selected:'r3',task:{submitId:'t',nodeId:'n',title:'1-1-1B',signature:'other',snapshot}}}}
-  assert.deepEqual(canvasSchema.parse(JSON.parse(JSON.stringify(config))),config)
+  const migrated=canvasSchema.parse(JSON.parse(JSON.stringify(config)))
+  assert.deepEqual(migrated.videos.A.history.map(c=>c.serial),[1,2])
+  migrated.videos.A.history.shift()
+  migrated.videos.A.discarded=['r1']
+  assert.deepEqual(canvasSchema.parse(JSON.parse(JSON.stringify(migrated))),migrated)
   console.log('Shot adjustments, snapshot and selection persistence OK')
 }finally{await server.close()}

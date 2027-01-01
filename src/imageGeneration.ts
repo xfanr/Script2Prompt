@@ -20,7 +20,7 @@ export function useImageTasks(canvas:ReturnType<typeof useCanvas>,groups:()=>Epi
         if(b.results.length<b.settings.count)b.error='已生成 '+b.results.length+' / '+b.settings.count+' 张'
       }else if(['failed','rejected','canceled'].includes(result.state)){
         b.state='failed'
-        b.error=result.message||resources[0]?.message||'图片生成失败'
+        b.error=result.state==='canceled'?'任务已取消':result.message||resources[0]?.message||'图片生成失败'
       }else throw Error('暂未取得图片结果')
     }catch(e){
       const node=await canvas.show(b.nodeId,c.projectId).catch(()=>undefined)

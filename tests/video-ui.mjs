@@ -25,6 +25,8 @@ await page.addInitScript((tone)=>{
  case 'downloadImage':window.imageDownload=x;return {name:x.title+'.png',exists:false}
  case 'models':return [{model:'seedance_2.5',displayName:'Seedance',modes:[{name:'m2v',flags:[{flag:'--duration',min:4,max:15},{flag:'--ratio',values:['21:9','16:9','4:3','1:1','3:4','9:16']},{flag:'--resolution',values:['480p','720p','1080p','4k']}]}]}]
  case 'canvases':return [{projectId:'fixture',name:'test'}]
+ case 'pickerFiles':return [{id:'local',name:x.creation?'图片-创作-001.png':'雨伞.png',type:'image',url:'/src/assets/twemoji/23f0.svg'}]
+ case 'bind':case 'hash':return x.id
  case 'create':return {projectId:'new',name:x.title}
  case 'local':return {files:[{id:'umbrella',name:'雨伞.png',type:'image',url:'/src/assets/twemoji/23f0.svg'}],manual:[]}
  case 'nodes':await new Promise(r=>setTimeout(r,450));return listings
@@ -40,11 +42,16 @@ await page.addInitScript((tone)=>{
    return {nodeId:'frame1',resourceId:'img1'}
  case 'openVideos':window.openedFolder=x.folder;return
  case 'downloadVideo':
+   if(x.previous){window.located=x.previous;return {name:x.previous,exists:true}}
+   window.downloadNames??=[]
+   window.downloadNames.push(x.title)
    window.downloads??=[]
    window.downloads.push(x.resourceId)
    if(x.resourceId==='r2' && window.downloads.length===2)throw Error('test')
-   return x.title+'.mp4'
- case 'quote': return {credits:120}
+   return {name:x.title+'.mp4',exists:false}
+ case 'quote':
+   if(window.failQuote){window.failQuote=false;throw Error('获取报价超时')}
+   return {credits:120}
  case 'video': window.videoParams=x.settings; return saved[x.nodeId??'v1']={nodeId:'v1',generation:x.settings,title:x.title,type:'video',resources:[]}
  case 'generate':
    if(window.holdSubmit)await new Promise(resolve=>window.releaseSubmit=resolve)
@@ -54,6 +61,8 @@ await page.addInitScript((tone)=>{
  case 'wait':
    if(x.submitId===window.imageSubmit)return {state:'succeeded',resources:['im1','im2'].map(resourceId=>({resourceId,state:'succeeded'}))}
    if(x.submitId==='recover'){await new Promise(resolve=>window.resume=resolve);throw Error('expired')}
+   if(window.interruptWait){window.interruptWait=false;await new Promise(resolve=>window.finishGeneration=resolve);window.originalTask=x.submitId;throw Error('等待超时')}
+   if(window.originalTask===x.submitId)window.queriedOriginal=true
    if(window.submits<=2)await new Promise(resolve=>window.finishGeneration=resolve)
    return {state:'succeeded',resources:[{resourceId:'r'+window.submits,state:'succeeded'}]}
  case 'cacheVideo': (window.fills??=[]).push(x.resourceId);return
@@ -511,7 +520,20 @@ await params.click()
 assert.match(await params.innerText(),/8s/)
 const tile=row.locator('.prepare-video')
 assert.ok(await btn.isDisabled())
+assert.equal((await btn.innerText()).trim(),await btn.locator('.jimeng-glyph').innerText())
+assert.equal(await btn.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)')
+await page.evaluate(()=>window.failQuote=true)
 await tile.click()
+await tile.getByText('报价失败').waitFor()
+assert.equal(await row.locator('.stage').count(),0)
+await page.mouse.move(1,1)
+await tile.hover()
+const detail=page.locator('.generation-pop:visible')
+await detail.getByText('获取报价超时').waitFor()
+await tile.click()
+await page.mouse.move(1,1)
+await page.waitForTimeout(300)
+await detail.getByText('重新报价').click()
 
 const manager=page.locator('.manager')
 const toggleManager=page.getByRole('button',{name:'视频管理',exact:true})
@@ -543,6 +565,7 @@ await ready.waitFor()
 await page.evaluate(()=>window.reprice=true)
 await btn.click()
 await btn.getByText('150',{exact:true}).waitFor()
+await tile.getByText('新报价').waitFor()
 assert.equal(await page.evaluate(()=>window.submits),0)
 await testSubmit(page,btn)
 await toggleManager.locator('.is-loading').waitFor()
@@ -586,12 +609,20 @@ await height()
 assert.ok(await btn.isDisabled())
 await tile.click()
 await ready.waitFor()
+await page.evaluate(()=>window.interruptWait=true)
 await btn.click()
 await row.locator('.rail .video-timer').waitFor()
 assert.equal(await row.locator('.rail .clips button').count(),1)
 await row.locator('.video-switch').click()
 await row.locator('.preview-cell pre').waitFor()
 assert.equal(await row.locator('.video-timer').count(),1)
+await page.evaluate(()=>window.finishGeneration())
+await tile.getByText('待查询').waitFor()
+assert.ok(await btn.isDisabled())
+await tile.click()
+await detail.getByRole('button',{name:'查询原任务'}).click()
+await tile.getByText('查询中').waitFor()
+assert.deepEqual(await page.evaluate(()=>[window.queriedOriginal,window.submits]),[true,2])
 await page.evaluate(()=>window.finishGeneration())
 await row.locator('.rail .clips button').nth(1).waitFor()
 assert.equal(await row.locator('.video-timer').count(),0)
@@ -645,6 +676,8 @@ await manager.getByText('下载所选（3）',{exact:true}).waitFor()
 await manager.getByText('重试下载（1）').click()
 await manager.getByText('下载所选（2）',{exact:true}).waitFor()
 assert.deepEqual(await page.evaluate(()=>window.downloads),['r1','r2','r2'])
+assert.deepEqual(await page.evaluate(()=>window.downloadNames),['1-1-1A-001','1-1-1A-002','1-1-1A-002'])
+assert.match(await row.locator('.rail .clips button').first().getAttribute('title'),/流水号 001 · 生成时间/)
 await closeManager.click()
 await manager.waitFor({state:'hidden'})
 await page.evaluate(()=>window.broken=true)
@@ -663,9 +696,7 @@ for(const name of ['下载视频','丢弃视频']){
   assert.equal(await action.evaluate(b=>getComputedStyle(b).backgroundColor),'rgba(64, 64, 64, 0.85)')
 }
 await row.locator('[aria-label=下载视频]').click()
-const downloadNote=page.locator('.notification-action').filter({hasText:'.mp4'})
-await downloadNote.getByText('打开目录').click()
-assert.equal(await page.evaluate(()=>window.openedFolder),'test')
+await page.waitForFunction(()=>window.located==='1-1-1A-001.mp4')
 await row.locator('.screen').hover()
 await row.locator('[aria-label=丢弃视频]').click()
 await row.locator('.screen').hover();await row.locator('[aria-label=丢弃视频]').click()

@@ -74,7 +74,11 @@ try {
   assert.equal(await app.evaluate(({app}) => app.getPath('userData')), profile)
   const bar = page.locator('.desktop-titlebar')
   await bar.waitFor()
-  assert.deepEqual(await bar.locator('button').allTextContents(), ['工作台','视图'])
+  assert.deepEqual(await bar.locator('button[aria-haspopup]').allTextContents(), ['工作台','视图'])
+  assert.equal(await bar.locator('.window-actions button').count(),3)
+  await bar.getByTitle('向下还原').click()
+  await bar.getByTitle('最大化').click()
+  await bar.getByTitle('向下还原').waitFor()
   assert.equal((await bar.boundingBox()).height,36)
   await app.evaluate(({BrowserWindow})=>{
     const {webContents}=BrowserWindow.getAllWindows()[0]
@@ -82,6 +86,9 @@ try {
   })
   assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isMenuBarVisible()),false)
   await page.getByRole('button', {name:'WebDAV 设置'}).click()
+  await page.locator('.el-overlay:visible').first().waitFor()
+  assert.equal((await page.locator('.el-overlay:visible').first().boundingBox()).y,36)
+  await bar.getByTitle('关闭').hover()
   console.log('Desktop loaded', page.url())
   const playback = await page.evaluate(async () => {
     const {manual} = await window.s2pDesktop.canvas('local', {ids:['voice']})

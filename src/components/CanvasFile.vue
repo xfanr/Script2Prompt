@@ -71,7 +71,7 @@ function change(value: FileChoice) {
 }
 function choose() {
   player.value?.pause()
-  picker.value = { ...props.item, onPick: change }
+  picker.value = props.live ? props.item : { ...props.item, onPick: change }
 }
 function toggle() {
   if (playing.value) player.value!.pause()

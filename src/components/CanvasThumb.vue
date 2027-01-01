@@ -91,6 +91,5 @@ async function copy(){await navigator.clipboard.writeText(props.item.name);notif
 </script>
 
 <style scoped>
-.referenced .canvas-face{outline:2px solid var(--el-color-primary);outline-offset:-2px}
-.reference-index{position:absolute;top:3px;right:3px;background:var(--el-color-primary);color:white;font-size:12px;text-align:center;line-height:18px;width:18px;border-radius:50%;pointer-events:none}
+.reference-index{position:absolute;top:6px;right:6px;background:var(--el-color-primary);color:white;font-size:12px;text-align:center;line-height:18px;width:18px;border-radius:50%;pointer-events:none}
 </style>

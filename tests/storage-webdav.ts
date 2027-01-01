@@ -240,7 +240,7 @@ export async function runTests() {
         'image:林晚': { nodeId: 'role', resourceId: 'image', fileHash: 'hash' },
       },
       videos: { [shot.detailVersions[0].id]: { duration:8,ratio:'16:9',discarded:['old'],
-        history:[{resourceId:'result',createdAt:200,signature:'snapshot'}],
+        history:[{resourceId:'result',serial:2,createdAt:200,signature:'snapshot'}],
         task:{nodeId:'video',submitId:'submit',title:'1-1-1',signature:'snapshot'} } },
       nodes: { [shot.detailVersions[0].id]: { nodeId: 'video', signature: 'snapshot' } },
     }

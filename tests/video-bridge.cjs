@@ -9,7 +9,7 @@ let invoke, credits=12, submits=0, refuse=false,draft=2,subject='user',waitDone,
 const video={nodeId:'v',title:'1-1-1',generation:{mode:'m2v',prompt:'test'}}
 const asset={nodeId:'a',resources:[{status:'success',resourceId:'r'}]}
 require.cache[require.resolve('electron')]={loaded:true,exports:{
-  shell:{openPath:async dir=>{opened=dir;return ''}},
+  shell:{showItemInFolder:file=>{opened=file},openPath:async dir=>{opened=dir;return ''}},
   app:{getPath:()=>root},dialog:{showOpenDialog:async()=>({filePaths:[root]})},
   ipcMain:{handle:(_,fn)=>invoke=(op,data={})=>fn({senderFrame:{url:'test'}},op,data)}
 }}
@@ -76,13 +76,28 @@ async function test(){
   assert.equal(opened,path.join(root,'素材'))
   fs.writeFileSync(path.join(root,'old.jpg'),'old')
   fs.writeFileSync(path.join(root,'素材','new.jpg'),'new')
-  assert.deepEqual((await invoke('local',{folder,ids:[]})).files.map(f=>f.name),['new.jpg'])
-  for(const suffix of ['','+','++']){
-    const title='20-1-1A'
-    const name=await invoke('downloadVideo',{folder,title,resourceId:'test'+suffix})
-    assert.equal(name,title+suffix+'.mp4')
+  const dialog=require('electron').dialog
+  dialog.showOpenDialog=async()=>({filePaths:[path.join(root,'素材','new.jpg')]})
+  await invoke('pick',{type:'image'})
+  dialog.showOpenDialog=async options=>{
+    assert.equal(options.defaultPath,path.join(root,'素材'))
+    return {filePaths:[]}
   }
-  assert.equal(fs.readFileSync(path.join(root,'视频','20-1-1A.mp4'),'utf8'),'test')
+  await invoke('pick',{type:'audio'})
+  await invoke('pick',{type:'image'})
+  assert.deepEqual((await invoke('local',{folder,ids:[]})).files.map(f=>f.name),['new.jpg'])
+  for(const serial of ['003','001','002']){
+    const title='20-1-1A-'+serial
+    const result=await invoke('downloadVideo',{folder,title,resourceId:'test'+serial})
+    assert.deepEqual(result,{name:title+'.mp4',exists:false})
+    assert.equal(fs.readFileSync(path.join(root,'视频',result.name),'utf8'),'test'+serial)
+  }
+  const legacyVideo='20-1-1++.mp4'
+  fs.writeFileSync(path.join(root,'视频',legacyVideo),'old')
+  const beforeLegacy=downloads
+  assert.deepEqual(await invoke('downloadVideo',{folder,title:'20-1-1A-004',previous:legacyVideo,resourceId:'old'}),{name:legacyVideo,exists:true})
+  assert.equal(opened,path.join(root,'视频',legacyVideo))
+  assert.equal(downloads,beforeLegacy)
   const clip={projectId:'p',resourceId:'clip'}
   const other={...clip,projectId:'other'}
   assert.equal(await invoke('videoUrl',clip),'https://remote/video')
@@ -118,7 +133,7 @@ async function test(){
   assert.equal(await invoke('videoCover',clip),cover)
   await invoke('cacheVideo',clip)
   for(const type of ['image','audio'])await invoke('preview',{...clip,type})
-  assert.equal(await invoke('downloadVideo',{...clip,folder,title:'1-1-1'}),'1-1-1+.mp4')
+  assert.deepEqual(await invoke('downloadVideo',{...clip,folder,title:'1-1-1'}),{name:'1-1-1.mp4',exists:true})
   assert.equal(downloads,0)
   assert.equal(fs.statSync(file).mtimeMs,mtime)
   assert.ok(!fs.readdirSync(cache,{recursive:true}).some(name=>name.endsWith('.part')))
@@ -221,6 +236,23 @@ async function test(){
   assert.ok(!fs.existsSync(path.join(opened,legacy.legacy+'.png')))
   assert.equal(fs.readFileSync(path.join(old,'keep.png'),'utf8'),'keep')
   assert.ok(!(await invoke('local',{folder,ids:[],force:true})).files.some(f=>f.name.startsWith('图片-')))
+  fs.writeFileSync(path.join(opened,'音频-截取-001.mp3'),'voice')
+  const [voice]=await invoke('pickerFiles',{folder,type:'audio',creation:true})
+  assert.equal(voice.name,'音频-截取-001.mp3')
+  assert.equal((await invoke('pickerFiles',{folder,type:'audio'})).length,0)
+  await assert.rejects(invoke('adoptCreation',{folder,id:voice.id,name:'../bad'}))
+  await invoke('bind',{id:voice.id})
+  const adopted=await invoke('adoptCreation',{folder,id:voice.id,name:'小明'})
+  assert.equal(adopted.name,'小明.mp3')
+  assert.equal((await invoke('local',{folder,ids:[voice.id]})).manual[0].name,adopted.name)
+  assert.equal((await invoke('pickerFiles',{folder,type:'audio',creation:true})).length,0)
+  assert.equal((await invoke('pickerFiles',{folder,type:'audio'}))[0].id,adopted.id)
+  fs.writeFileSync(path.join(opened,'图片-截取-001.png'),'frame')
+  const pickedFrame=(await invoke('pickerFiles',{folder,type:'image',creation:true})).find(f=>f.name==='图片-截取-001.png')
+  const copy=await invoke('adoptCreation',{folder,id:pickedFrame.id,name:'夏装'})
+  assert.equal(copy.name,'夏装-2.png')
+  assert.equal(fs.readFileSync(path.join(root,'素材','夏装.png'),'utf8'),'another')
+  assert.equal(fs.readFileSync(path.join(root,'素材',copy.name),'utf8'),'frame')
   const freshRoot=path.join(root,'new-project')
   fs.mkdirSync(path.join(freshRoot,'图片'),{recursive:true})
   require('electron').dialog.showOpenDialog=async()=>({filePaths:[freshRoot]})

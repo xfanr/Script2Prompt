@@ -1,10 +1,5 @@
 <template>
   <div class="generation" @dblclick.stop>
-    <el-tooltip v-if="job?.error" :content="job.error" placement="top">
-      <span class="stage" :class="{pending:job.failure==='待查询生成结果'}">
-        {{ job.failure==='待查询生成结果' ? '待查询' : job.error.includes('积分不足') ? '积分不足' : job.summary ?? (job.failure==='提交前中断' ? job.error : job.failure) }}
-      </span>
-    </el-tooltip>
     <span v-if="config && connected" class="generation-params" :inert="!!job?.stage && job.stage!==3">
       <el-dropdown trigger="click" :max-height="300" @command="value=>change('model',value)">
         <button class="param" aria-label="视频模型">
@@ -53,13 +48,7 @@
         </div>
       </el-popover>
     </span>
-    <el-button-group class="generation-actions" :aria-busy="job?.stage===4">
-      <slot/>
-      <el-button class="canvas-action" round :icon="JimengIcon"
-        :disabled="job?.stage!==3" :title="hint" :aria-label="hint" @click="gen.submit(shot)">
-        {{ job?.stage===4 ? '提交中' : credits ?? '—' }}
-      </el-button>
-    </el-button-group>
+    <GenerationActions :credits="job?.prepared?.quote.credits" :submitting="job?.stage===4" @submit="gen.submit(shot)"><slot/></GenerationActions>
   </div>
 </template>
 <script setup lang="ts">
@@ -68,7 +57,7 @@ import UiEmoji from './UiEmoji.vue'
 import { computed, watch } from 'vue'
 import { choices, resolutionOptions, durationValues, specFor, useCanvas, references, ratioBox, report } from '../canvas'
 import { useGeneration,videoRecord } from '../videoGeneration'
-import { JimengIcon } from '../icons'
+import GenerationActions from './GenerationActions.vue'
 import type { Shot } from '../types'
 const props=defineProps<{shot:Shot;id:string}>()
 const canvas=useCanvas()
@@ -76,8 +65,6 @@ const {config,connected,models,nodes}=canvas
 const gen=useGeneration()
 const job=computed(()=>gen.progress[props.id])
 const record=computed(()=>config.value?.videos?.[props.id])
-const credits=computed(()=>job.value?.prepared?.quote.credits)
-const hint=computed(()=>job.value?.stage===4 ? '提交中' : job.value?.stage===3 ? '消耗 '+credits.value+' 积分生成视频' : job.value?.stage ? '请等待当前操作完成' : '请先在视频栏获取报价')
 watch(()=>job.value?.stage===3 && !gen.valid(props.shot,props.id,job.value.prepared!),invalid=>{
   if(invalid)delete gen.progress[props.id]
 },{immediate:true})
@@ -120,9 +107,6 @@ watch([connected,listedNode,canvas.refreshEpoch],([ok,id])=>{
 <style scoped>
 .generation{display:flex;align-items:center;min-width:0}
 .generation{gap:10px;justify-content:flex-end;height:32px;margin-top:12px;font-weight:400;font-size:var(--el-font-size-base)}
-.stage{color:var(--el-color-danger);margin-left:calc(var(--output-width) / .9 + 42px);font-size:14px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;margin-right:auto}
-@media (max-width:760px){.stage{margin-left:0}}
-.stage.pending{color:var(--el-color-warning)}
 .generation-settings{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;color:var(--el-text-color-regular)}
 .generation-settings > span{margin-top:6px}
 .generation-settings :deep(.el-segmented__item-label){overflow:visible}

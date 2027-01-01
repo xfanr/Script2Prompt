@@ -1,13 +1,13 @@
 import { h, computed, inject, provide, reactive, ref, shallowReactive, shallowRef, watch, type ComputedRef, type InjectionKey } from 'vue'
 import { ElMessageBox, ElNotification } from 'element-plus'
 import { restoreLiteralShotReferences } from './shotBlocks'
-import type { CanvasProject } from './canvasProject'
+import { imageTitle, type CanvasProject } from './canvasProject'
 import { notify } from './notification'
 import type { EpisodeGroup, Shot } from './types'
 import { activeShotVersion } from './shotVersions'
 
 export type Media = 'image' | 'audio'
-export interface LocalFile { id: string; type: Media; name: string; url: string }
+export interface LocalFile { id: string; type: Media; name: string; url: string; creation?:boolean }
 export interface Material { name: string; type: Media; voice?: string; reference?:boolean; edit?: () => void; onPick?: (value: FileChoice) => void }
 export type { CanvasProject }
 type Link = CanvasProject['materials'][string]
@@ -279,6 +279,17 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
   if (desktop) refreshAccount().catch(() => {})
   async function bind(item:Material, f:LocalFile) {
     if (item.type !== f.type) throw Error('文件类型与素材不符')
+    if (item.reference) return choose(item,f)
+    if (f.creation) {
+      if (item.onPick) return choose(item,f)
+      const original=basename(f.name)
+      f=await invoke<LocalFile>('adoptCreation',{folder:prefs.value.folder,id:f.id,name:item.name})
+      if (item.type==='image') for (const batch of config.value?.images??[]) {
+        const result=batch.results.find((_,i)=>imageTitle(batch.firstNumber+i)===original)
+        if (result) result.adopted=item.name
+      }
+      await refreshLocal()
+    }
     await invoke('bind',{id:f.id})
     await hash(f)
     manual.value = [...manual.value,f]
@@ -294,6 +305,7 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
   }
   function applyFile(item:Material, choice?:FileChoice) {
     if (choice === undefined) return
+    if (choice && 'id' in choice && choice.creation) return bind(item,choice)
     const k = key(item)
     if (choice === null) {
       delete config.value?.materials[k]
@@ -505,7 +517,7 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
     const id=activeShotVersion(shot).id
     preparing.value++
     try {
-      if (!await submit(c,shot,anchor,retry,progress,history)) return
+      if (!await submit(c,shot,anchor,retry,progress,history)) return blocked.get(id)!.items
       return c.nodes[id]
     } finally { preparing.value-- }
   }
@@ -545,8 +557,8 @@ export function provideCanvas(project: ComputedRef<EpisodeGroup | undefined>, ma
       if(retry && config.value===c)await batch(failed,mode)
     } else notify.success(items.length===1 ? (count ? '已同步到即梦画布' : '画布节点已是最新') : summary)
   }
-  const api={imageModels,loadImageModels,upload,project,refreshEpoch,conflict,activeId:computed(()=>project.value?.id),account,version,models,nodes,config,connected,prefs,busy,operation,picker,missing,clearMissing:()=>blocked.clear(),grid,refreshAccount,refresh,refreshLocal,preview,previewSource,
-    hashes,file,link,state,bind,bindCloud,applyFile,rename,hasNode,plan,currentSettings,currentSignature,syncShot,configure,show,open,batch,readLocal,storageKey,candidates,unavailable,store}
+  const api={imageModels,loadImageModels,upload,project,refreshEpoch,conflict,activeId:computed(()=>project.value?.id),account,version,models,nodes,config,connected,prefs,busy,operation,picker,missing,clearMissing:()=>blocked.clear(),grid,refreshAccount,refresh,refreshLocal,refreshCloud,preview,previewSource,
+    hashes,file,link,state,bind,bindCloud,applyFile,rename,hasNode,plan,currentSettings,currentSignature,syncShot,configure,show,open,batch,readLocal,storageKey,unavailable,store}
   provide(canvasKey,api)
   return api
 }

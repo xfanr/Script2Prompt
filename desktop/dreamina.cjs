@@ -17,6 +17,7 @@ exports.stopWaiting = () => {
 }
 let cache
 const settingsPath = path.join(app.getPath('userData'), 'material-folders.json')
+const pickerPath = path.join(app.getPath('userData'), 'last-material-directory.txt')
 let folders = {}
 
 // No shell or arbitrary CLI arguments cross the renderer boundary.
@@ -65,12 +66,19 @@ function mediaLink(file, id = createHash('sha256').update(file).digest('hex')) {
   return { id, url: 's2p://workbench/media/' + id }
 }
 
-async function scan(folder, force) {
+async function scan(folder, force, pickerType) {
   if (!folder || !existsSync(folder)) return []
   const {mtimeMs} = await fs.stat(folder)
-  if (!force && directory?.folder===folder && directory.mtimeMs===mtimeMs) return directory.files
+  if (!pickerType && !force && directory?.folder===folder && directory.mtimeMs===mtimeMs) return directory.files
   const entries = await fs.readdir(folder, { withFileTypes: true })
-  directory = {folder,mtimeMs,files:entries.filter(e => e.isFile()).map(e => register(path.join(folder, e.name))).filter(Boolean)}
+  const items=entries.filter(e => e.isFile()).map(e => register(path.join(folder, e.name))).filter(Boolean)
+  if (pickerType) {
+    const dated=await Promise.all(items.filter(f=>f.type===pickerType).map(async f=>({
+      ...f,modified:(await fs.stat(path.join(folder,f.name))).mtimeMs
+    })))
+    return dated.sort((a,b)=>b.modified-a.modified)
+  }
+  directory = {folder,mtimeMs,files:items}
   return directory.files
 }
 
@@ -98,12 +106,18 @@ async function fileHash(file) {
 }
 
 async function pick(type) {
+  const previous = type && existsSync(pickerPath) ? await fs.readFile(pickerPath,'utf8') : ''
   const { filePaths } = await dialog.showOpenDialog(type ? {
+    defaultPath: existsSync(previous) ? previous : undefined,
     properties: ['openFile'], filters: [{name: type === 'image' ? '图片' : '音频', extensions: fileTypes[type]}],
   } : { properties: ['openDirectory'] })
   const file = filePaths[0]
   if (!file) return
-  if (type) return register(file)
+  if (type) {
+    const selected = register(file)
+    if (selected && path.dirname(file)!==previous) await fs.writeFile(pickerPath,path.dirname(file))
+    return selected
+  }
   await fs.mkdir(path.join(file, '素材'), {recursive:true})
   await fs.mkdir(path.join(file, '视频'), {recursive:true})
   await creationDir(file)
@@ -154,6 +168,26 @@ async function command(op, x) {
     case 'drop': return register(x)
     case 'pick': return pick(x.type)
     case 'bind': return saveBinding(x.id)
+    case 'pickerFiles': {
+      const root=folders[x.folder]
+      if (!root || !existsSync(root)) return []
+      return scan(x.creation ? await creationDir(root) : path.join(root,'素材'),false,x.type)
+    }
+    case 'adoptCreation': {
+      const root=folders[x.folder],source=files.get(x.id)
+      if (!root || !source || path.dirname(source)!==path.join(root,'创作')) throw Error('请选择当前项目的创作文件')
+      if (!x.name || /[<>:"/\\|?*\x00-\x1f]/.test(x.name)) throw Error('素材名称包含不可用字符')
+      const dir=path.join(root,'素材'),ext=path.extname(source)
+      await fs.mkdir(dir,{recursive:true})
+      let target=path.join(dir,x.name+ext)
+      for(let i=2;existsSync(target);i++) target=path.join(dir,x.name+'-'+i+ext)
+      await fs.rename(source,target)
+      if (folders[x.id]===source) {
+        files.set(x.id,target)
+        await saveBinding(x.id)
+      }
+      return register(target)
+    }
     case 'local': {
       const folder = folders[x.folder]
       if (folder && existsSync(folder)) await creationDir(folder)
@@ -238,12 +272,13 @@ async function command(op, x) {
     }
     case 'generate': {
       const {credits,draft,subject} = x.quote
-      let auth
+      let auth, summary='报价失败'
       try {
         const fresh = await command('quote',x)
         if (JSON.stringify(fresh.subject)!==JSON.stringify(subject))
           return {state:'rejected',message:'消费主体已变更，请重新报价'}
         if (fresh.draft !== draft) {
+          summary='同步失败'
           const ids = [x.nodeId,...x.references.map(r=>r.nodeId)]
           const nodes = await command('details',{...x,ids:[...new Set(ids)]})
           const video = nodes.find(node=>node.nodeId===x.nodeId)
@@ -253,9 +288,10 @@ async function command(op, x) {
             return {state:'rejected',message:'画布内容已变更，请重新同步'}
         }
         if (fresh.credits > credits) return {state:'repriced',quote:fresh}
+        summary='授权失败'
         auth = await run(['node','confirm',p,n,'--credit-ceiling='+credits,'--yes'])
       } catch (error) {
-        return {state:'rejected',message:error.message}
+        return {state:'rejected',summary,message:error.message}
       }
       const result = await run(['node','run',p,n,'--submit-id='+x.submitId,'--credit-token='+auth.creditConfirmationToken])
       const item = result.items[0]
@@ -377,18 +413,29 @@ async function command(op, x) {
         }
       }
       if (!/^[0-9A-Za-z_-]+$/.test(x.title)) throw Error('分镜编号无效')
+      if (x.previous && /^[0-9A-Za-z_-]+(?:\+*| \(\d+\))\.mp4$/.test(x.previous)) {
+        const file=path.join(dir,x.previous)
+        if (existsSync(file)) {
+          if (!x.batch) shell.showItemInFolder(file)
+          return {name:x.previous,exists:true}
+        }
+      }
       const cached = await cache.find(x,'preview.mp4',true)
       const tmp = cached || path.join(dir,randomUUID()+'.mp4')
       try {
         if (!cached) await run(['resource','download',p,'--output='+tmp,'--',x.resourceId])
-        let name = x.title
-        for (;;) {
+        for (let i=1;;i++) {
+          const name=x.title+(i===1?'':' ('+i+')')+'.mp4'
+          const file=path.join(dir,name)
           try {
-            await fs.copyFile(tmp,path.join(dir,name+'.mp4'),fs.constants.COPYFILE_EXCL)
-            return name+'.mp4'
+            await fs.copyFile(tmp,file,fs.constants.COPYFILE_EXCL)
+            return {name,exists:false}
           } catch (e) {
             if (e.code !== 'EEXIST') throw e
-            name += '+'
+            if (await fileHash(file)===await fileHash(tmp)) {
+              if (!x.batch) shell.showItemInFolder(file)
+              return {name,exists:true}
+            }
           }
         }
       } finally { if (!cached) await fs.rm(tmp,{force:true}) }

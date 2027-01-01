@@ -1,5 +1,5 @@
 <template>
-  <el-scrollbar v-if="items.length" ref="scrollbar" class="shot-prop-row" :class="{ scrollable: items.length > 3 }" view-class="shot-prop-grid" role="group" aria-label="引用道具" @wheel="scrollProps">
+  <el-scrollbar v-if="items.length" ref="scrollbar" class="shot-prop-row" :class="{ scrollable: items.length > 3 }" view-class="shot-prop-grid" role="group" aria-label="引用道具" @wheel="scrollHorizontal($event, scrollbar!.wrapRef!)">
     <div v-for="(reference, index) in items" :key="reference.name" class="shot-material-control shot-prop-item">
       <button type="button" :class="reference.thumb ? 'shot-prop-thumb' : 'shot-reference-emoji'"
         :aria-label="'更换道具「' + reference.label + '」'" title="更换道具"
@@ -22,6 +22,7 @@ import type { ShotTextToken } from '../shotTextTokens'
 import CanvasThumb from './CanvasThumb.vue'
 import { basename, type Material } from '../canvas'
 import { useActionFeedback } from '../useActionFeedback'
+import { scrollHorizontal } from '../scrollHorizontal'
 import UiEmoji from './UiEmoji.vue'
 
 type PropItem = { name: string; label: string; thumb?: Material }
@@ -37,11 +38,4 @@ const emit = defineEmits<{ edit: [tokens: ShotTextToken[], anchor: HTMLElement] 
 const { feedback, copyWithFeedback } = useActionFeedback()
 
 const scrollbar = ref<ScrollbarInstance>()
-function scrollProps(event: WheelEvent) {
-  if (event.deltaX || event.shiftKey || event.ctrlKey) return
-  const track = scrollbar.value!.wrapRef!
-  const before = track.scrollLeft
-  track.scrollLeft += event.deltaY
-  if (track.scrollLeft !== before) event.preventDefault()
-}
 </script>

@@ -22,8 +22,8 @@ const time=computed(()=>[...(hours.value?[hours.value]:[]),minutes.value,seconds
 <style scoped>
 .video-timer{
   display:flex;flex:none;flex-direction:column;align-items:center;justify-content:center;gap:4px;
-  box-sizing:border-box;width:52px;height:52px;border:1px dashed var(--el-border-color);
-  border-radius:var(--el-border-radius-base);background:var(--el-fill-color-light);
+  box-sizing:border-box;width:52px;height:52px;
+  border-radius:9px;background:var(--el-fill-color-light);
   color:var(--el-text-color-regular);font:12px/1.2 var(--el-font-family);font-variant-numeric:tabular-nums
 }
 .long{font-size:10px}

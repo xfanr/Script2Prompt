@@ -28,11 +28,13 @@
             @reference="add({id:r.resourceId,resourceId:r.resourceId,name:filename(b,r)})"
             @adopt="adopting=r;destination=''" @download="download(b,[r])" @discard="discard([r])"/>
         </div>
-        <el-text v-if="b.error" type="warning">{{b.error}}</el-text>
+        <el-text v-if="b.state==='done' && b.error" type="warning">{{b.error}}</el-text>
         <div class="canvas-row record-actions">
+          <GenerationTile v-if="b.state==='unknown'||b.state==='failed'" :pending="b.state==='unknown'"
+            :error="b.error||'未取得图片结果'" :summary="b.error==='任务已取消'?'已取消':'生成失败'"
+            retry-text="重新编辑" @prepare="b.state==='unknown'?wait(config,b):edit(b)"/>
           <el-button size="small" text bg :disabled="!!stage" :icon="WriteIcon" @click="edit(b)">重新编辑</el-button>
-          <el-button v-if="b.state==='unknown'" size="small" text bg @click="wait(config,b)">查询结果</el-button>
-          <el-button v-else-if="b.state!=='pending'" size="small" text bg :disabled="!!stage" :icon="ReplaceFileIcon" @click="edit(b,true)">重新生成</el-button>
+          <el-button v-if="b.state==='done'||b.state==='failed'" size="small" text bg :disabled="!!stage" :icon="ReplaceFileIcon" @click="edit(b,true)">重新生成</el-button>
           <el-dropdown trigger="click">
             <el-button size="small" text :icon="MoreOneIcon" aria-label="更多图片操作"/>
             <template #dropdown><el-dropdown-menu>
@@ -46,13 +48,7 @@
     </el-scrollbar>
     <section class="composer panel">
       <div class="canvas-row" :inert="!!stage">
-        <el-dropdown trigger="click">
-          <el-button class="add-image" :icon="AddIcon" aria-label="添加参考图"/>
-          <template #dropdown><el-dropdown-menu>
-            <el-dropdown-item @click="local">本地图片</el-dropdown-item>
-            <el-dropdown-item @click="choose(false)">画布图片与截取画面</el-dropdown-item>
-          </el-dropdown-menu></template>
-        </el-dropdown>
+        <el-button class="add-image" :icon="AddIcon" aria-label="添加参考图" @click="choose(false)"/>
         <el-scrollbar class="ref-rail">
           <VueDraggable v-model="draft.refs" class="refs" :animation="180" :bubble-scroll="false" direction="horizontal"
             ghost-class="character-drag-ghost" :disabled="!!stage" :force-fallback="true" :fallback-tolerance="4" :fallback-on-body="true">
@@ -103,12 +99,12 @@
             </el-dropdown-menu>
           </template>
         </el-dropdown>
-        <el-text type="info" class="progress">{{stage==='提交中'?'':stage}}</el-text>
-        <el-button-group class="generation-actions" :aria-busy="stage==='提交中'">
-          <el-button circle :icon="draft.nodeId?ReplaceFileIcon:AddIcon" :loading="!!stage && stage!=='提交中'" :disabled="!!stage" aria-label="创建或更新并报价" title="创建或更新并报价" @click="prepare"/>
-          <el-button round class="canvas-action" :icon="JimengIcon" :disabled="!prepared || !!stage"
-            :title="stage==='提交中'?'提交中':prepared?'确认消耗 '+prepared.quote.credits+' 积分生成':'请先获取报价'" @click="submit">{{stage==='提交中'?'提交中':prepared?.quote.credits??'—'}}</el-button>
-        </el-button-group>
+        <div class="image-actions">
+          <GenerationTile idle-hint="创建或更新并报价" :update="!!draft.nodeId" :stage="stage"
+            :credits="prepared?.quote.credits" :previous="prepared?.previous" :error="issue?.error" :summary="issue?.summary"
+            @prepare="prepare" @cancel="prepared=undefined"/>
+          <GenerationActions :credits="prepared?.quote.credits" :submitting="stage==='提交中'" @submit="submit"/>
+        </div>
       </footer>
     </section>
     <el-dialog v-model="adoptOpen" class="app-modal" title="采用图片" width="460px" align-center append-to-body>
@@ -131,8 +127,10 @@
 import {computed,reactive,ref,nextTick,watch,onMounted} from 'vue'
 import {VueDraggable} from 'vue-draggable-plus'
 import type {ImagePreset} from '../types'
-import {ArrowDown,AddIcon,CloseIcon,Search,FolderConversion,WriteIcon,MoreOneIcon,JimengIcon,ReplaceFileIcon} from '../icons'
-import {useCanvas,desktop,invoke,specFor,ratioBox,report,image,basename,type Material,type LocalFile,type CanvasProject} from '../canvas'
+import {ArrowDown,AddIcon,CloseIcon,Search,FolderConversion,WriteIcon,MoreOneIcon,ReplaceFileIcon} from '../icons'
+import {useCanvas,desktop,invoke,specFor,ratioBox,report,errorText,image,basename,type Material,type LocalFile,type CanvasProject} from '../canvas'
+import GenerationTile from './GenerationTile.vue'
+import GenerationActions from './GenerationActions.vue'
 import {defaultImageOptions,imageTitle,nextImageNumber,type ImageBatch,type ImageOptions,type ImageRef,type ImageDraft} from '../canvasProject'
 import {notify,notifyAction,notifyUndo} from '../notification'
 import UiEmoji from './UiEmoji.vue'
@@ -182,8 +180,9 @@ async function preview(r:ImageRef){
 }
 watch(()=>[...draft.value.refs,...records.value.flatMap(b=>b.refs)],refs=>refs.forEach(preview),{immediate:true})
 const stage=ref('')
-const prepared=ref<{quote:Quote;signature:string;nodeId:string;references:{nodeId:string;resourceId:string}[]}>()
-watch([draft,connected],()=>prepared.value=undefined,{deep:true,flush:'sync'})
+const issue=ref<{summary:string;error:string}>()
+const prepared=ref<{quote:Quote;previous?:number;signature:string;nodeId:string;references:{nodeId:string;resourceId:string}[]}>()
+watch([draft,connected],()=>{prepared.value=undefined;issue.value=undefined},{deep:true,flush:'sync'})
 function applyPreset(content:string){
   const d=draft.value,previous=d.prompt
   if(previous===content)return
@@ -238,10 +237,6 @@ function choose(mention:boolean){
     }
   }}
 }
-async function local(){
-  const file=await invoke<LocalFile>('pick',{type:'image'}).catch(report)
-  if(file)await addFile(file).catch(report)
-}
 async function drop(e:DragEvent){
   for(const file of e.dataTransfer?.files??[]){
     const f=await desktop!.dropped(file).catch(report)
@@ -279,21 +274,27 @@ const firstNumber=computed(()=>nextImageNumber(c.images))
 async function prepare(){
   if(!connected.value)return canvas.configure()
   const d=draft.value
-  if(!d.prompt.trim() && (!d.refs.length || spec.value?.flags.find(f=>f.flag==='--prompt')?.required))return notify.warning('请输入图片提示词')
-  if(!spec.value)return notify.warning('请先选择可用的图片模型')
+  if(!d.prompt.trim() && (!d.refs.length || spec.value?.flags.find(f=>f.flag==='--prompt')?.required)){issue.value={summary:'缺提示词',error:'请输入图片提示词'};return}
+  if(!spec.value){issue.value={summary:'参数异常',error:'请先选择可用的图片模型'};return}
   const max=spec.value.references?.max
-  if(max!==undefined && d.refs.length>max)return notify.warning('当前模型最多引用 '+max+' 张图片')
+  if(max!==undefined && d.refs.length>max){issue.value={summary:'引用超限',error:'当前模型最多引用 '+max+' 张图片'};return}
+  issue.value=undefined
   prepared.value=undefined
   stage.value='同步中'
   try{
     const projectId=c.projectId
-    const uploads=await Promise.allSettled(d.refs.filter(r=>!r.resourceId).map(async r=>{
+    const pending=d.refs.filter(r=>!r.resourceId)
+    let done=0
+    if(pending.length)stage.value='0/'+pending.length
+    const uploads=await Promise.allSettled(pending.map(async r=>{
       await invoke('imageFile',{id:r.fileId})
       const uploaded=await invoke<{resourceId:string}>('upload',{projectId,title:r.name,id:r.fileId,defer:true})
       r.resourceId=uploaded.resourceId
+      stage.value=++done+'/'+pending.length
     }))
     const failed=uploads.find(result=>result.status==='rejected')
     if(failed)throw failed.reason
+    stage.value='同步中'
     const refs=d.refs.map(r=>r.nodeId?'node:'+r.nodeId:'res:'+r.resourceId)
     const prompt=d.prompt.split(/(\{\{ref:[\w-]+\}\})/).map(part=>{
       const i=d.refs.findIndex(r=>part==='{{ref:'+r.id+'}}')
@@ -306,7 +307,9 @@ async function prepare(){
     stage.value='报价中'
     const quote=await invoke<Quote>('quote',{projectId,nodeId:d.nodeId})
     prepared.value={...saved,quote,references:d.refs.flatMap(r=>r.nodeId?[{nodeId:r.nodeId,resourceId:r.resourceId!}]:[])}
-  }catch(e){report(e)}finally{stage.value=''}
+  }catch(e){
+    issue.value={summary:stage.value==='报价中'?'报价失败':stage.value==='同步中'?'同步失败':'上传失败',error:errorText(e)}
+  }finally{stage.value=''}
 }
 async function submit(){
   const p=prepared.value
@@ -316,12 +319,15 @@ async function submit(){
   const submitId=crypto.randomUUID()
   const b:ImageBatch={...JSON.parse(JSON.stringify(draft.value)),nodeId:p.nodeId,firstNumber:firstNumber.value,title:imageTitle(firstNumber.value),started:Date.now(),submitId,results:[],state:'pending'}
   try{
-    const result=await invoke<{state:string;message?:string;quote?:Quote}>('generate',{...p,submitId,projectId:c.projectId,kind:'image'})
+    const result=await invoke<{state:string;message?:string;summary?:string;quote?:Quote}>('generate',{...p,submitId,projectId:c.projectId,kind:'image'})
     if(result.state==='repriced' && result.quote){
-      prepared.value={...p,quote:result.quote}
-      return notify.warning('报价已更新，请重新确认积分')
+      prepared.value={...p,previous:p.quote.credits,quote:result.quote}
+      return
     }
-    if(result.state==='rejected')return notify.warning(result.message||'请重新获取报价')
+    if(result.state==='rejected'){
+      issue.value={summary:result.summary??'提交失败',error:result.message||'请重新获取报价'}
+      return
+    }
     if(!['accepted','running','succeeded','success'].includes(result.state))throw Error(result.message||'提交结果待查询')
   }catch(e){b.state='unknown';b.error=String(e)}
   finally{stage.value=''}
@@ -418,7 +424,8 @@ article+article{border-top:1px solid var(--el-border-color-lighter)}
 .ref-tile span{position:absolute;bottom:2px;left:2px;padding:0 4px;background:#0008;color:white;border-radius:4px;font-size:12px}
 .ref-tile .el-button{position:absolute;right:1px;top:1px;opacity:0;width:19px;height:19px}
 .ref-tile:is(:hover,:focus-within) .el-button{opacity:1}
-.progress{margin-left:auto}
+.image-actions{display:flex;align-items:center;gap:12px;margin-left:auto}
+.image-actions .generation-tile{background:var(--el-fill-color)}
 footer.canvas-row{flex-wrap:wrap;justify-content:flex-start}
 footer .generation-params{flex-wrap:wrap}
 </style>

@@ -24,7 +24,11 @@ const video = z.object({
   selected:id.optional(),
   model: id.optional(), ratio: id.optional(), resolution: id.optional(), duration: z.number().int().positive().optional(),
   discarded: z.array(id).optional(),
-  history: z.array(z.object({resourceId:id, createdAt:z.number(), signature:z.string(), snapshot:snapshot.optional()})).optional(),
+  history: z.array(z.object({
+    resourceId:id, createdAt:z.number(), signature:z.string(), snapshot:snapshot.optional(),
+    serial:z.number().int().positive().optional(),
+  })).transform(clips=>clips.sort((a,b)=>a.createdAt-b.createdAt)
+    .map((clip,i)=>({...clip,serial:clip.serial ?? i+1}))).optional(),
   task: z.object({submitId:id, started:z.number().optional(), nodeId:id, title:id, signature:id, snapshot:snapshot.optional()}).optional(),
 })
 export type VersionVideo = z.infer<typeof video>
