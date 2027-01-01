@@ -1800,22 +1800,38 @@ body:has(.desktop-titlebar) :is(.el-overlay,.el-overlay-dialog) { top:36px; }
 }
 
 .material-dialog.el-dialog {
-  min-height: min(480px, calc(100vh - 48px));
-  max-height: min(780px, calc(100vh - 48px));
+  max-height: calc(100vh - 24px);
 }
 
 .material-dialog.el-dialog > .el-dialog__body {
+  padding-block: 16px 4px;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
 }
 
-.material-character-details {
+@media (max-height: 799px) and (min-width: 761px) {
+  .material-dialog.el-dialog > .el-dialog__body { padding-block: 8px 0; }
+  .material-dialog .character-outfit-editor.has-details { row-gap: 8px; }
+  .material-dialog .material-character-details { gap: 4px; padding-block: 6px; }
+  .material-dialog .material-character-details .el-form-item__label { margin-bottom: 4px; }
+  .material-dialog .has-details > .character-outfit-details { padding-block: 6px; }
+  .material-dialog .character-outfit-card .canvas-file.is-image { max-width: clamp(340px, (100vh - 520px) * 16 / 9, 100%); margin: 0 auto 6px; }
+}
+
+.delete-edited-character { margin-right: auto; }
+
+.material-character-details, .outfit-library {
+  padding: 12px 14px;
+  background: var(--el-fill-color-light);
+  border-radius: 14px;
   display: flex;
   min-width: 0;
   flex-direction: column;
   gap: 12px;
 }
+
+.material-character-details .canvas-file .media-field { background: var(--el-bg-color); }
 
 .material-character-details .el-form-item {
   margin-bottom: 0;
@@ -1868,7 +1884,7 @@ body:has(.desktop-titlebar) :is(.el-overlay,.el-overlay-dialog) { top:36px; }
 
 .material-scene-row {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 8px;
 }
@@ -3964,16 +3980,16 @@ body:has(.desktop-titlebar) :is(.el-overlay,.el-overlay-dialog) { top:36px; }
 }
 .character-outfit-editor.has-details {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-columns: minmax(0, 38fr) minmax(0, 62fr);
   grid-template-areas:
     "details outfit"
-    "details assignment";
+    "library assignment";
   align-items: start;
-  gap: 16px 24px;
+  gap: 16px;
   overflow: visible;
 }
-.character-outfit-editor.has-details > .material-character-details { grid-area: details; }
-.character-outfit-editor.has-details > .character-outfit-details { grid-area: outfit; }
+.character-outfit-editor.has-details > .material-character-details { grid-area: details; align-self: stretch; justify-content: space-between; }
+.character-outfit-editor.has-details > .character-outfit-details { grid-area: outfit; padding: 12px 0; align-self: stretch; justify-content: space-between; }
 .character-outfit-assignment {
   grid-area: assignment;
   display: flex;
@@ -4038,9 +4054,40 @@ body:has(.desktop-titlebar) :is(.el-overlay,.el-overlay-dialog) { top:36px; }
   line-height: 22px;
 }
 .character-outfit-editor.has-details .character-editor-section-title {
-  color: var(--el-text-color-regular);
-  font-size: var(--el-form-label-font-size);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-size: var(--el-font-size-medium);
 }
+.has-details .character-editor-section-heading { min-height: 24px; }
+.has-details .character-editor-section-heading .character-editor-section-title { margin-right: auto; }
+.material-character-details .el-checkbox { height: 24px; }
+.character-outfit-assignment .el-link { font-size: var(--el-font-size-small); }
+.outfit-library { grid-area: library; gap: 0; }
+.outfit-library .character-editor-section-heading { margin-bottom: 8px; }
+.outfit-list { display: grid; gap: 4px; }
+.outfit-row { display: flex; align-items: center; min-width: 0; height: 40px; border-radius: 7px; padding-right: 5px; }
+.outfit-row.selected { position: relative; background: var(--el-bg-color); color: var(--el-color-primary); }
+.outfit-row.selected::before { content: ''; position: absolute; left: 0; width: 3px; height: 16px; border-radius: 2px; background: currentColor; pointer-events: none; }
+.outfit-select, .inline-description {
+  text-align: left; color: inherit; font: inherit; border: none; background: none; cursor: pointer;
+}
+.outfit-select { flex: 1; min-width: 0; padding: 0 10px; height: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.outfit-select:hover { color: var(--el-color-primary); }
+@media (hover:hover) {
+  .outfit-row:not(:hover):not(:focus-within) .character-outfit-card-actions { opacity: 0; pointer-events: none; }
+}
+.inline-description {
+  display: flex; align-items: center; gap: 6px; height: var(--el-component-size); width: 100%;
+  color: var(--el-text-color-regular); font-size: var(--el-font-size-small); border-radius: var(--el-border-radius-base);
+}
+.inline-description span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inline-description:hover { background: var(--el-fill-color); }
+.has-details .character-outfit-card { padding: 0; background: transparent; }
+.outfit-description { display: flex; align-items: center; gap: 8px; }
+.outfit-description .el-input { flex: 1; min-width: 0; }
+
 .character-unit-assignment > .el-form-item__content { min-height: 0; align-items: stretch; }
 .character-assignment-content { display: flex; width: 100%; min-width: 0; min-height: 0; flex-direction: column; gap: 10px; line-height: 1.5; }
 .character-assignment-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-content: start; gap: 8px; max-height: 280px; overflow-y: auto; }
@@ -4093,6 +4140,11 @@ body:has(.desktop-titlebar) :is(.el-overlay,.el-overlay-dialog) { top:36px; }
   border-radius: var(--el-border-radius-round);
   background: var(--el-fill-color-light);
 }
+.character-outfit-assignment { padding: 12px 0; }
+.character-outfit-assignment .character-assignment-grid button { position: relative; text-align: left; padding-block: 5px; }
+.character-outfit-assignment .character-assignment-grid .el-icon { position: absolute; right: 8px; top: 8px; color: var(--el-color-primary); }
+.character-outfit-assignment .has-fixed-rows .character-assignment-grid { max-height: 172px; grid-auto-rows: 52px; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.character-outfit-assignment .has-fixed-rows .character-assignment-grid:hover { scrollbar-color: var(--el-border-color) transparent; }
 .character-outfit-assignment .character-assignment-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
@@ -4118,6 +4170,7 @@ body:has(.desktop-titlebar) :is(.el-overlay,.el-overlay-dialog) { top:36px; }
   flex: 1;
 }
 .character-outfit-card-actions {
+  margin-left: auto;
   display: flex;
   flex-shrink: 0;
   align-items: center;
@@ -4144,7 +4197,7 @@ body:has(.desktop-titlebar) :is(.el-overlay,.el-overlay-dialog) { top:36px; }
   .material-dialog.el-dialog { height: min(780px, calc(100vh - 48px)); }
   .character-outfit-editor.has-details {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "details" "outfit" "assignment";
+    grid-template-areas: "details" "outfit" "library" "assignment";
   }
 }
 

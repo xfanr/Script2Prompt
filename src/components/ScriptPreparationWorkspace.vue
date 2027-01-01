@@ -677,6 +677,7 @@ function deleteScene(key: string) {
     }
   }
 }
+defineExpose({ deleteCharacter })
 function deleteCharacter(asset: CharacterAsset) {
   const editedEpisodeIds = new Set(batch.value.episodes.filter(episode => episode.action !== 'skip').map(episode => episode.episodeId))
   const hasRetainedUsage = props.state.episodes.some(episode => !editedEpisodeIds.has(episode.id) && (

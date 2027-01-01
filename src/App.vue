@@ -222,7 +222,7 @@
           </div>
         </main>
 
-        <ScriptPreparationWorkspace v-else-if="workspaceView === 'preparation' && preparationGroup?.preparation"
+        <ScriptPreparationWorkspace ref="preparationWorkspace" v-else-if="workspaceView === 'preparation' && preparationGroup?.preparation"
           v-model="preparationBatch" :state="state" :group-id="preparationGroup.id"
           :applied-episode="preparationEpisode" :applied-characters="preparationGroup.characters ?? preparationEpisode?.characters ?? []" :saving="preparationSaving"
           @close="leavePreparation" @apply="applyPreparation" @add-material="openPreparationMaterialAdd" @edit-character="openPreparationCharacterEdit" @edit-scene="openPreparationSceneEdit">
@@ -1069,6 +1069,7 @@
           <CharacterOutfitEditor v-if="shouldShowMaterialCharacters && materialDialogVisible" ref="materialOutfitEditorRef" :initial-outfit-id="initialOutfitId" v-model:outfits="materialCharacterOutfitsDraft" v-model:description="materialCharacterAppearanceDraft" v-model:note="materialCharacterNoteDraft" :units="materialCharacterUnits" :assigned-units="materialCharacterAssignedUnitsDraft" :ensemble="materialCharacterIsEnsembleDraft">
             <template #details>
               <div class="material-character-details">
+                <h3 class="character-editor-section-title">角色信息</h3>
                 <el-form-item label="角色">
                   <el-input
                     v-model="materialCharacterDraft"
@@ -1093,19 +1094,14 @@
                 <el-form-item label="可选范围">
                   <el-cascader v-model="materialCharacterScopeSelection" class="material-scope" :options="materialScopeOptions" :props="{ multiple: true, emitPath: true }" :show-all-levels="false" collapse-tags collapse-tags-tooltip clearable :disabled="materialCharacterTypeDraft === 'main'" :placeholder="materialCharacterTypeDraft === 'main' ? '全剧所有单元' : '选择单元'" aria-label="角色可选范围" />
                 </el-form-item>
-                <el-form-item label="音色">
-                  <CanvasFile v-if="desktop && !materialCharacterIsEnsembleDraft" v-model="fileDrafts.voice" label="音频文件" :item="canvasAudio(materialCharacterDraft.trim())" />
-                  <el-input
-                    v-model="materialCharacterVoiceDraft"
-                    :disabled="materialCharacterIsEnsembleDraft"
-                    aria-label="音色"
-                    type="textarea"
-                    :rows="2"
-                    resize="vertical"
-                    placeholder="输入角色的音色描述（选填）"
-                  />
-                  <el-checkbox v-if="materialCharacterTypeDraft === 'main'" v-model="materialCharacterNarratorDraft">设为旁白</el-checkbox>
-                </el-form-item>
+                <section v-if="!materialCharacterIsEnsembleDraft">
+                  <header class="character-editor-section-heading">
+                    <h3 class="character-editor-section-title">音色</h3>
+                    <el-checkbox v-if="materialCharacterTypeDraft === 'main'" v-model="materialCharacterNarratorDraft">设为旁白</el-checkbox>
+                  </header>
+                  <CanvasFile v-if="desktop" v-model="fileDrafts.voice" label="音频文件" :item="canvasAudio(materialCharacterDraft.trim())" />
+                  <InlineDescription v-model="materialCharacterVoiceDraft" label="音色描述" />
+                </section>
               </div>
             </template>
             <template #outfit-image="{ outfit }">
@@ -1126,6 +1122,12 @@
             <CanvasFile v-if="desktop" v-model="fileDrafts.scene" label="场景图片" :item="canvasImage(sceneImageName)" />
             <el-form-item label="场景">
               <div class="material-scene-row scene-dialog-row">
+                <el-input
+                  v-model="materialSceneDraft.name"
+                  clearable
+                  placeholder="请输入场景名称"
+                  @keyup.enter="confirmMaterialDialog"
+                />
                 <el-segmented
                   v-model="materialSceneDraft.time"
                   :options="materialSceneTimeOptions"
@@ -1156,12 +1158,6 @@
                     </el-icon>
                   </template>
                 </el-segmented>
-                <el-input
-                  v-model="materialSceneDraft.name"
-                  clearable
-                  placeholder="请输入场景名称"
-                  @keyup.enter="confirmMaterialDialog"
-                />
               </div>
             </el-form-item>
             <el-form-item label="可选范围">
@@ -1171,6 +1167,12 @@
           </template>
         </el-form>
         <template #footer>
+          <el-popconfirm v-if="editingMaterial?.kind === 'characters'" :title="characterRemovalTitle" :width="300"
+            confirm-button-text="删除" confirm-button-type="danger" @confirm="deleteEditedCharacter">
+            <template #reference>
+              <el-button class="delete-edited-character" :icon="Delete" text type="danger">删除角色</el-button>
+            </template>
+          </el-popconfirm>
           <el-button type="primary" @click="confirmMaterialDialog">{{ materialDialogConfirmText }}</el-button>
         </template>
       </el-dialog>
@@ -1287,6 +1289,7 @@ import CanvasHover from './components/CanvasHover.vue'
 import CanvasThumb from './components/CanvasThumb.vue'
 import UiEmoji from './components/UiEmoji.vue'
 import CharacterAddMenu from './components/CharacterAddMenu.vue'
+import InlineDescription from './components/InlineDescription.vue'
 import CharacterOutfitEditor from './components/CharacterOutfitEditor.vue'
 import ScriptPreparationWorkspace from './components/ScriptPreparationWorkspace.vue'
 import { createPreparation, preparationState, outfitOptions, stripScriptMetadata } from './scriptPreparation'
@@ -1505,6 +1508,7 @@ const preparationTarget = ref<{ groupId: string; episodeId?: string } | null>(nu
 const preparationSaving = ref(false)
 const preparationEpisode = computed(() => state.episodes.find(episode => episode.id === preparationTarget.value?.episodeId))
 const preparationGroup = computed(() => state.episodeGroups.find(group => group.id === preparationTarget.value?.groupId))
+const preparationWorkspace = useTemplateRef<InstanceType<typeof ScriptPreparationWorkspace>>('preparationWorkspace')
 const preparationBatch = computed<ScriptPreparation>({ get: () => preparationGroup.value!.preparation!, set: value => { preparationGroup.value!.preparation = value } })
 const projectSections: { id: ProjectSection; title: string; icon: Component; filledIcon: Component }[] = [
   { id: 'projects', title: '项目', icon: ProjectFolder, filledIcon: ProjectFolderFilled },
@@ -1569,7 +1573,7 @@ const materialCharacterUnits = computed(() => {
   if (preparationMaterialTargetIds.value) return preparationBatch.value.episodes.flatMap(episode => episode.units
     .filter(unit => preparationMaterialTargetIds.value!.includes(unit.id))
     .map(unit => ({ episodeId: episode.episodeId, unitNumber: unit.unitNumber, label: `${episode.number}-${unit.unitNumber}`,
-      voiceOnly: !materialCharacterIsEnsembleDraft.value && materialDialogMode.value === 'edit' && unit.characters.find(usage => usage.characterId === preparationBatch.value.characters.find(asset => asset.name === editingMaterial.value?.value)?.id)?.voiceOnly,
+      voiceOnly: !materialCharacterIsEnsembleDraft.value && materialDialogMode.value === 'edit' && unit.characters.find(usage => usage.characterId === editedDraftCharacter.value?.id)?.voiceOnly,
     })))
   const episode = materialEditingEpisode.value
   const asset = (episode ? assetsFor(state, episode) : []).find(item => item.name === editingMaterial.value?.value)
@@ -3663,16 +3667,44 @@ function deleteShot(id: string) {
     .map(unit => unit.episodeId === episode.id ? { ...unit, unitNumber: unitMap.get(unit.unitNumber)! } : unit))
 }
 
+const editedDraftCharacter = computed(() => preparationBatch.value.characters.find(asset => asset.name === editingMaterial.value!.value)!)
+const characterRemovalTitle = computed(() => {
+  const name = editingMaterial.value!.value
+  const preparing = preparationMaterialTargetIds.value !== null
+  const count = preparing
+    ? preparationBatch.value.episodes.flatMap(episode => episode.units).flatMap(unit => unit.shots)
+      .filter(shot => shot.characters.some(character => character.characterId === editedDraftCharacter.value.id)).length
+    : materialScopeEpisodes.value.flatMap(episode => episode.shots)
+      .filter(shot => shotDetails(shot).some(detail => detail.characters.some(character => character.name === name))).length
+  return '确认从' + (preparing ? '本次导入' : '本项目') + '删除角色「' + name + '」？将移除 ' + count + ' 条分镜中的角色配置，保留正文和素材文件。'
+})
+
+function deleteEditedCharacter() {
+  const name = editingMaterial.value!.value
+  if (preparationMaterialTargetIds.value) {
+    preparationWorkspace.value!.deleteCharacter(editedDraftCharacter.value)
+  } else {
+    removeMaterial('characters', name, materialEditingEpisode.value)
+  }
+  materialDialogVisible.value = false
+}
+
 function removeMaterial(kind: MaterialKind, value: string, episode = activeEpisode.value) {
   if (!episode) {
     return
   }
 
   if (kind === 'characters') {
-    assetsFor(state, episode).splice(0, assetsFor(state, episode).length, ...assetsFor(state, episode).filter((item) => item.name !== value))
+    const assets = assetsFor(state, episode)
+    const index = assets.findIndex(asset => asset.name === value)
+    if (index < 0) return
+    const [removed] = assets.splice(index, 1)
     const scope = state.episodes.filter(item => episode.groupId ? item.groupId === episode.groupId : item.id === episode.id)
-    for (const item of scope) for (const shot of item.shots) for (const detail of shotDetails(shot)) {
-      detail.characters = detail.characters.filter(character => character.name !== value)
+    for (const item of scope) {
+      for (const unit of item.units) unit.characters = unit.characters.filter(usage => usage.characterId !== removed.id)
+      for (const shot of item.shots) for (const detail of shotDetails(shot)) {
+        detail.characters = detail.characters.filter(character => character.name !== value)
+      }
     }
     return
   }
